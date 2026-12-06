@@ -425,3 +425,16 @@
     grid-template-columns: 1fr !important;
   }
 }
+
+.checkout-availability {
+  max-inline-size: 40rem;
+  border: 1px solid var(--sh-rule);
+  padding: clamp(18px, 4vw, 28px);
+}
+.checkout-availability h2 {
+  margin: 0;
+  font-size: clamp(1.25rem, 3vw, 1.7rem);
+}
+.checkout-availability p {
+  margin-block: 8px 16px;
+}
