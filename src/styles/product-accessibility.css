@@ -1,0 +1,4 @@
+/* The legacy brand lockup sets its connector color with !important. */
+.pdx-buy .pdx-brand-lockup > span {
+  color: var(--sh-ink-70, #4a4a4c) !important;
+}
