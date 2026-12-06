@@ -723,11 +723,18 @@ export default function CheckoutPage(): ReactElement {
             </div>
             {checkoutUnavailable && hasCartItems ? (
               <div className="notice notice--info checkout-availability" role="status">
-                <h2>{pick({ en: 'Checkout is temporarily unavailable', ar: 'إتمام الطلب غير متاح مؤقتًا' })}</h2>
-                <p>{pick({
-                  en: 'Orders can’t be placed right now. Your items are still in your bag.',
-                  ar: 'لا يمكن إرسال الطلبات حاليًا. منتجاتك ما زالت في السلة.',
-                })}</p>
+                <h2>
+                  {pick({
+                    en: 'Checkout is temporarily unavailable',
+                    ar: 'إتمام الطلب غير متاح مؤقتًا',
+                  })}
+                </h2>
+                <p>
+                  {pick({
+                    en: 'Orders can’t be placed right now. Your items are still in your bag.',
+                    ar: 'لا يمكن إرسال الطلبات حاليًا. منتجاتك ما زالت في السلة.',
+                  })}
+                </p>
                 <Link to="/cart" className="btn-secondary">
                   {pick({ en: 'Back to bag', ar: 'العودة إلى السلة' })}
                 </Link>
