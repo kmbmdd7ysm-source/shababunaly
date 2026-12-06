@@ -94,6 +94,7 @@ export default function CheckoutPage(): ReactElement {
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState('');
+  const [checkoutUnavailable, setCheckoutUnavailable] = useState(false);
   const [savedAddresses, setSavedAddresses] = useState<Array<Record<string, unknown>>>([]);
   const [selectedAddressId, setSelectedAddressId] = useState('');
   const idempotencyRef = useRef(sessionStorage.getItem(CHECKOUT_KEY) || createIdempotencyKey());
@@ -123,6 +124,36 @@ export default function CheckoutPage(): ReactElement {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- intentional dependency scope
   }, []);
+
+  const hasCartItems = items.length > 0;
+  useEffect(() => {
+    if (!hasCartItems) return undefined;
+    const controller = new AbortController();
+    const timeout = globalThis.setTimeout(() => controller.abort(), 4500);
+    void (async () => {
+      try {
+        const response = await fetch('/api/readiness', {
+          signal: controller.signal,
+          cache: 'no-store',
+          headers: { Accept: 'application/json' },
+        });
+        // The endpoint returns 503 with useful feature details when readiness is partial.
+        if (!response.headers.get('content-type')?.includes('application/json')) return;
+        const readiness = (await response.json()) as { features?: { core_commerce?: boolean } };
+        if (!controller.signal.aborted) {
+          setCheckoutUnavailable(readiness.features?.core_commerce === false);
+        }
+      } catch {
+        // An unavailable probe isn't an order result. The server still validates submission.
+      } finally {
+        globalThis.clearTimeout(timeout);
+      }
+    })();
+    return () => {
+      controller.abort();
+      globalThis.clearTimeout(timeout);
+    };
+  }, [hasCartItems]);
 
   const set = (key: string) => (event: ChangeEvent<HTMLInputElement>) =>
     setForm((current) => ({ ...current, [key]: event.target.value }));
@@ -520,6 +551,7 @@ export default function CheckoutPage(): ReactElement {
   };
 
   const submit = async () => {
+    if (checkoutUnavailable) return;
     setFailed('');
     if (!validate()) return;
     setBusy(true);
@@ -672,7 +704,7 @@ export default function CheckoutPage(): ReactElement {
     }
   };
 
-  if (items.length === 0)
+  if (items.length === 0 || checkoutUnavailable)
     return (
       <>
         <Seo
@@ -689,7 +721,18 @@ export default function CheckoutPage(): ReactElement {
                 {checkout.title}
               </h1>
             </div>
-            {orderConfirmed ? (
+            {checkoutUnavailable && hasCartItems ? (
+              <div className="notice notice--info checkout-availability" role="status">
+                <h2>{pick({ en: 'Checkout is temporarily unavailable', ar: 'إتمام الطلب غير متاح مؤقتًا' })}</h2>
+                <p>{pick({
+                  en: 'Orders can’t be placed right now. Your items are still in your bag.',
+                  ar: 'لا يمكن إرسال الطلبات حاليًا. منتجاتك ما زالت في السلة.',
+                })}</p>
+                <Link to="/cart" className="btn-secondary">
+                  {pick({ en: 'Back to bag', ar: 'العودة إلى السلة' })}
+                </Link>
+              </div>
+            ) : orderConfirmed ? (
               <div className="order-confirmed">
                 <span>
                   <Icon name="check" size={18} />

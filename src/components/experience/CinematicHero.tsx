@@ -120,6 +120,12 @@ export default function CinematicHero(): ReactElement {
           {pick({ en: 'Shababuna Basketball', ar: 'شبابنا لكرة السلة' })}
         </p>
         <h1 id="s2-home-title">{pick({ en: 'Built for the game.', ar: 'مصنوع للعبة.' })}</h1>
+        <p className="s2-hero__description">
+          {pick({
+            en: 'Basketball footwear, apparel and custom team gear.',
+            ar: 'أحذية وملابس كرة سلة وأطقم مخصصة للفرق.',
+          })}
+        </p>
         <div className="s2-hero__actions">
           <Link to="/shop">{pick({ en: 'Shop now', ar: 'تسوق الآن' })}</Link>
           <Link to="/discover">{pick({ en: 'Discover', ar: 'اكتشف' })}</Link>

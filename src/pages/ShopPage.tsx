@@ -11,6 +11,7 @@ import Filters from '../components/shop/Filters';
 import SortSelect from '../components/shop/SortSelect';
 import ProductCard from '../components/shop/ProductCard';
 import EmptyState from '../components/common/EmptyState';
+import { hit, localizedValues } from '../utils/search';
 import Icon from '../components/icons/Icon';
 import { useCatalog } from '../context/CatalogContext';
 import { categories, getCategory, getSubcategory } from '../data/categories';
@@ -35,7 +36,7 @@ export default function ShopPage(): ReactElement {
   const common = (t.common || {}) as Record<string, string>;
   const shopCopy = (t.shop || {}) as Record<string, string>;
   const { countryCode } = useCommerce();
-  const { products, featuredProducts } = useCatalog();
+  const { products } = useCatalog();
   const [drawerOpen, setDrawerOpen] = useState(false);
   const drawerRef = useRef<HTMLDivElement | null>(null);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
@@ -131,7 +132,7 @@ export default function ShopPage(): ReactElement {
   const filtered = useMemo(() => {
     const min = numberOrNull(filters.priceMin);
     const max = numberOrNull(filters.priceMax);
-    const query = filters.q.trim().toLowerCase();
+    const query = filters.q.trim();
     let list = baseProducts.filter((product) => {
       if (filters.sizes.length && !(product.sizes || []).some((size) => filters.sizes.includes(String(size)))) return false;
       if (filters.colors.length && !(product.colors || []).some((color) => filters.colors.includes(String(color.key)))) return false;
@@ -145,10 +146,13 @@ export default function ShopPage(): ReactElement {
       if (filters.newOnly && !product.newArrival) return false;
       if (filters.bestOnly && !product.bestSeller) return false;
       if (filters.customizableOnly && !product.customizable) return false;
-      if (query) {
-        const haystack = `${nameEn(product.name)} ${pick(product.description as { en?: string; ar?: string })} ${product.brand || ''} ${product.productType || ''}`.toLowerCase();
-        if (!haystack.includes(query)) return false;
-      }
+      if (query && !hit(
+        query,
+        localizedValues(product.name),
+        localizedValues(product.description),
+        product.brand,
+        product.productType,
+      )) return false;
       return true;
     });
     if (sort === 'price-asc') list = [...list].sort((a, b) => Number(a.price || 0) - Number(b.price || 0));
@@ -158,7 +162,7 @@ export default function ShopPage(): ReactElement {
     else if (sort === 'newest') list = [...list].sort((a, b) => Number(b.newArrival) - Number(a.newArrival));
     else list = [...list].sort((a, b) => Number(b.featured) - Number(a.featured) || Number(b.bestSeller) - Number(a.bestSeller));
     return list;
-  }, [baseProducts, filters, pick, sort]);
+  }, [baseProducts, filters, sort]);
 
   useEffect(() => {
     if (!drawerOpen) return undefined;
@@ -201,8 +205,7 @@ export default function ShopPage(): ReactElement {
   const world = CATEGORY_WORLDS.find((entry) => entry.slug === category);
   const categoryHeroMap = { footwear: LOCAL_HERO_MEDIA.footwear, clothing: LOCAL_HERO_MEDIA.clothing, accessories: LOCAL_HERO_MEDIA.accessories, basketballs: LOCAL_HERO_MEDIA.basketballs, equipment: LOCAL_HERO_MEDIA.equipment } as const;
   const categoryHero = category ? categoryHeroMap[category as keyof typeof categoryHeroMap] || null : null;
-  const showShopHero = !category && activeCount === 0 && sort === 'featured';
-  const featured = featuredProducts().slice(0, 4);
+  const showShopHero = !category && !filters.q.trim() && activeCount === 0 && sort === 'featured';
 
   return (
     <>
@@ -226,6 +229,9 @@ export default function ShopPage(): ReactElement {
             <span className="s2-overline">Shababuna</span>
             <h1 id="s2-shop-title">{pick({ en: 'Shop basketball.', ar: 'تسوق كرة السلة.' })}</h1>
             <p>{pick(SHOP_CAMPAIGN.copy)}</p>
+            <a className="s2-shop-hero__browse" href="#shop-catalog">
+              {pick({ en: 'Browse products', ar: 'تصفّح المنتجات' })}
+            </a>
           </div>
         </section>
       ) : (
@@ -235,7 +241,6 @@ export default function ShopPage(): ReactElement {
               <span className="s2-overline">{pick({ en: 'Shop', ar: 'تسوق' })}</span>
               <h1>{heading}</h1>
             </div>
-            <span className="s2-plp-head__count">{filtered.length} {filtered.length === 1 ? common.result : common.results}</span>
           </div>
         </header>
       )}
@@ -256,16 +261,16 @@ export default function ShopPage(): ReactElement {
       <div className="s2-plp-toolbar-wrap">
         <div className="s2-plp-toolbar s2-container">
           <nav className="s2-plp-categories" aria-label={pick({ en: 'Product categories', ar: 'فئات المنتجات' })}>
-            <button type="button" className={!category ? 'is-active' : ''} onClick={() => navigate('/shop')}>{common.all}</button>
+            <Link to="/shop" aria-current={!category ? 'page' : undefined}>{common.all}</Link>
             {categories.filter((entry) => entry.slug !== 'ready-to-ship').map((entry) => (
-              <button key={entry.slug} type="button" className={category === entry.slug ? 'is-active' : ''} onClick={() => navigate(`/shop/${entry.slug}`)}>
+              <Link key={entry.slug} to={`/shop/${entry.slug}`} aria-current={category === entry.slug ? 'page' : undefined}>
                 {pick(entry.name)}
-              </button>
+              </Link>
             ))}
           </nav>
           <div className="s2-plp-actions">
-            <button ref={triggerRef} type="button" className="s2-filter-trigger" onClick={() => setDrawerOpen(true)}>
-              <Icon name="filter" size={19} />
+            <button ref={triggerRef} type="button" className="s2-filter-trigger" aria-haspopup="dialog" aria-expanded={drawerOpen} onClick={() => setDrawerOpen(true)}>
+              <span aria-hidden="true"><Icon name="filter" size={19} /></span>
               <span>{common.filters}</span>
               {activeCount > 0 ? <b>{activeCount}</b> : null}
             </button>
@@ -294,19 +299,16 @@ export default function ShopPage(): ReactElement {
         </div>
       ) : null}
 
-      {showShopHero && featured.length > 0 ? (
-        <section className="s2-section s2-section--compact">
-          <div className="s2-section__head s2-container">
-            <div><span className="s2-overline">{pick({ en: 'Featured', ar: 'مختارات' })}</span><h2>{pick({ en: 'Start here', ar: 'ابدأ من هنا' })}</h2></div>
-            <Link className="s2-text-link" to="/discover/shababuna-selects">{pick({ en: 'Explore', ar: 'اكتشف' })}</Link>
-          </div>
-          <div className="s2-product-rail s2-container">
-            {featured.map((product, index) => <ProductCard key={product.id} product={product} eager={index < 4} />)}
-          </div>
-        </section>
-      ) : null}
-
-      <section className="s2-plp s2-container" aria-label={heading}>
+      <section id="shop-catalog" className="s2-plp s2-container" aria-labelledby="shop-catalog-title" tabIndex={-1}>
+        <div className="s2-plp__heading">
+          <h2 id="shop-catalog-title">{pick({ en: 'Products', ar: 'المنتجات' })}</h2>
+          <span className="s2-plp__count" role="status" aria-atomic="true">
+            {pick({
+              en: `${filtered.length} ${filtered.length === 1 ? 'product' : 'products'}`,
+              ar: `${filtered.length} منتج`,
+            })}
+          </span>
+        </div>
         {filtered.length ? (
           <div className="s2-product-grid">
             {filtered.map((product, index) => (
