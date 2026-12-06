@@ -18,6 +18,27 @@ for (const path of routes) {
       await page.addInitScript((lang) => localStorage.setItem('shababuna-language', lang), locale);
       await page.goto(path);
       await expect(page.locator('html')).toHaveAttribute('dir', locale === 'ar' ? 'rtl' : 'ltr');
+      if (path === '/products/all-i-know-is-win-tee') {
+        const thumbnails = page.getByRole('group', {
+          name: locale === 'ar' ? 'صور المنتج' : 'Product images',
+        });
+        await expect(thumbnails).toBeVisible();
+        const first = thumbnails.getByRole('button', {
+          name: locale === 'ar' ? 'اعرض الصورة 1' : 'Show image 1',
+          exact: true,
+        });
+        const second = thumbnails.getByRole('button', {
+          name: locale === 'ar' ? 'اعرض الصورة 2' : 'Show image 2',
+          exact: true,
+        });
+        await expect(first).toHaveAttribute('aria-pressed', 'true');
+        await expect(second).toHaveAttribute('aria-pressed', 'false');
+        await second.press('Enter');
+        await expect(second).toHaveAttribute('aria-pressed', 'true');
+        await expect(first).toHaveAttribute('aria-pressed', 'false');
+        await first.press('Enter');
+        await expect(first).toHaveAttribute('aria-pressed', 'true');
+      }
       const colorSwatches = page.locator('.s2-product-card__colors[aria-label]');
       if (await colorSwatches.count()) {
         await expect(colorSwatches.first()).toHaveAttribute('role', 'img');
