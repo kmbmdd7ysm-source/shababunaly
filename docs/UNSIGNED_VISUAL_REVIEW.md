@@ -23,9 +23,10 @@ write missing references, and retains its existing thresholds and approval gate.
 
 ## Supplying photos
 
-Replace temporary product photo files in `public/images/catalog/`, keeping
-the filenames or updating the matching product references in `src/data/`.
-Home video posters are separate under `public/media/hero-posters/`. Use
-product-owned photos and send a filename or SKU plus angle for each image so
-it can be placed accurately. The [production activation guide](PRODUCTION_ACTIVATION.md)
+Store final product-owned WebP photos under `public/images/products/` and
+update the matching product’s `image` and `gallery` in `src/data/`. Use the
+SKU and angle in each filename. Do not overwrite the shared SVGs in
+`public/images/catalog/`: both the storefront and release validator always
+classify that directory as placeholder media. Home hero stills are separate
+under `public/media/hero-posters/`. The [production activation guide](PRODUCTION_ACTIVATION.md)
 lists the separate poster and video requirements.

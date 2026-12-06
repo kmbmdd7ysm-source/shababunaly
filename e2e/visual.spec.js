@@ -35,11 +35,25 @@ for (const route of routes)
           for (const image of images) image.loading = 'eager';
           await Promise.allSettled(images.map((image) => image.decode()));
           await document.fonts.ready;
+
+          // Prime the compositor at every vertical band. A decoded image can
+          // still be absent from the first offscreen full-page raster tile.
+          const settlePaint = () =>
+            new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+          const step = Math.max(1, Math.floor(innerHeight * 0.8));
+          const scrollHeight = document.documentElement.scrollHeight;
+          for (let y = 0; y < scrollHeight; y += step) {
+            scrollTo({ top: y, left: 0, behavior: 'instant' });
+            await settlePaint();
+          }
+          scrollTo({ top: 0, left: 0, behavior: 'instant' });
+          await settlePaint();
         });
         const slug = route === '/' ? 'home' : route.slice(1).replaceAll('/', '-');
         await expect(page).toHaveScreenshot(`${slug}-${locale}-${viewport.name}.png`, {
           fullPage: true,
           animations: 'disabled',
+          timeout: 20_000,
           maxDiffPixelRatio: 0.015,
         });
       });
