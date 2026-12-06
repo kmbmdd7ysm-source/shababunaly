@@ -12,3 +12,6 @@ coverage-project
 
 # Local PWA upgrade harness artifacts
 reports/pwa-upgrade/
+
+# Unsigned visual review packets are never release references.
+/unsigned-visual-candidates/

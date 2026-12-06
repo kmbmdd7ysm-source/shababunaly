@@ -24,8 +24,18 @@ for (const route of routes)
           (lang) => localStorage.setItem('shababuna-language', lang),
           locale,
         );
-        await page.goto(route);
         await page.emulateMedia({ reducedMotion: 'reduce' });
+        await page.goto(route);
+        await expect(page.locator('main h1').first()).toBeVisible();
+        await expect(page.locator('html')).toHaveAttribute('lang', locale);
+        // Decode offscreen images before a full-page screenshot. Reduced motion
+        // is set before scripts start so decorative videos use the static state.
+        await page.evaluate(async () => {
+          const images = Array.from(document.images);
+          for (const image of images) image.loading = 'eager';
+          await Promise.allSettled(images.map((image) => image.decode()));
+          await document.fonts.ready;
+        });
         const slug = route === '/' ? 'home' : route.slice(1).replaceAll('/', '-');
         await expect(page).toHaveScreenshot(`${slug}-${locale}-${viewport.name}.png`, {
           fullPage: true,
