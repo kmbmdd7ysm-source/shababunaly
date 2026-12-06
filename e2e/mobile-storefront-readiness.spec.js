@@ -133,12 +133,13 @@ test('cash plans are visible only on eligible Libya delivery', async ({ page }) 
   await page.route('**/api/order-intake', (route) => route.abort());
   await page.goto('/checkout');
   await page.locator('input[value="cash"]').check();
-  await expect(page.getByRole('radio', { name: /50%/ })).toBeVisible();
-  await expect(page.getByRole('radio', { name: /100%/ })).toBeVisible();
+  const paymentPlan = page.getByRole('group', { name: 'Payment amount' });
+  await expect(paymentPlan.getByRole('radio', { name: /50%/ })).toBeVisible();
+  await expect(paymentPlan.getByRole('radio', { name: /100%/ })).toBeVisible();
   await page.locator('.country-combobox__trigger').click();
   const countrySearch = page.getByRole('combobox', { name: /Search countries/i });
   await countrySearch.fill('United States');
   await countrySearch.press('Enter');
   await expect(page.locator('input[value="cash"]')).toHaveCount(0);
-  await expect(page.getByRole('radio', { name: /50%/ })).toHaveCount(0);
+  await expect(paymentPlan).toHaveCount(0);
 });
