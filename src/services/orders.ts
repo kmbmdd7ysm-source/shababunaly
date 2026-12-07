@@ -1,3 +1,4 @@
+import { normalizeTrackingEmail, normalizeTrackingNumber } from '../utils/guestTracking.ts';
 type Row = Record<string, unknown>;
 
 const STORAGE_KEY = 'shababuna-orders-v4';
@@ -662,17 +663,23 @@ export async function lookupGuestOrder(
   turnstileToken = '',
   accessToken = '',
 ): Promise<Row> {
-  const number = clean(orderNumber).toUpperCase();
-  const normalizedEmail = emailKey(email);
-  if (!number || (!normalizedEmail && !accessToken))
-    return { state: 'invalid', order: null, source: 'none', error: null, accessToken: '' };
+  const number = normalizeTrackingNumber(orderNumber);
+  const normalizedEmail = normalizeTrackingEmail(email);
+  const empty = (state: string, error: unknown = null): Row => ({
+    state,
+    order: null,
+    source: 'none',
+    error,
+    accessToken: '',
+  });
+  if (!number || (!normalizedEmail && !accessToken)) return empty('invalid');
 
-  let remoteError: unknown = null;
   try {
     const response = await fetch('/api/guest-order-access', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
       credentials: 'same-origin',
+      cache: 'no-store',
       body: JSON.stringify({
         orderNumber: number,
         email: normalizedEmail,
@@ -680,68 +687,29 @@ export async function lookupGuestOrder(
         accessToken,
       }),
     });
-    const data = await response.json().catch(() => ({}));
-    if (!response.ok) {
-      const error = new Error(
-        String((data as Row)?.error || `guest_order_lookup_failed:${response.status}`),
-      ) as Error & { status?: number };
-      error.status = response.status;
-      if (response.status === 400) {
-        return {
-          state: 'invalid',
-          order: null,
-          source: 'none',
-          error,
-          accessToken: '',
-        };
-      }
-      remoteError = error;
-    } else if (data?.order) {
-      return {
-        state: 'success',
-        order: await withCenterVisionStatus(
-          normalizeOrder({
-            ...(data.order as Row),
-            source: 'cloud',
-            syncState: 'synced',
-          }),
-          clean(normalizedEmail || (data.order as Row).email),
-        ),
-        source: 'cloud',
-        error: null,
-        accessToken: clean(data.accessToken),
-        expiresAt: data.expiresAt || null,
-      };
-    }
+    if (response.status === 400 || response.status === 422) return empty('invalid');
+    if (response.status === 429) return empty('rate-limited');
+    if ([401, 403, 404].includes(response.status)) return empty('not-found');
+    if (!response.ok) return empty('error');
+
+    const data = await response.json();
+    if (data?.ok !== true) return empty('error');
+    if (data.order === null) return empty('not-found');
+    if (!data.order || typeof data.order !== 'object') return empty('error');
+    const order = normalizeOrder({ ...(data.order as Row), source: 'cloud', syncState: 'synced' });
+    if (!order || normalizeTrackingNumber(order.orderNumber) !== number) return empty('error');
+    return {
+      state: 'success',
+      order: await withCenterVisionStatus(order, clean(normalizedEmail || order.email)),
+      source: 'cloud',
+      error: null,
+      accessToken: clean(data.accessToken),
+      expiresAt: data.expiresAt || null,
+    };
   } catch (error) {
-    remoteError = error;
+    // Cached local rows cannot prove guest access. Fail closed even if offline.
+    return empty('error', error);
   }
-
-  if (allowLocalOrderStorage && normalizedEmail) {
-    const local = readLocalOrders();
-    const order =
-      local.orders.find((item) => {
-        const row = item as Row;
-        return (
-          clean(row.orderNumber).toUpperCase() === number && emailKey(row.email) === normalizedEmail
-        );
-      }) || null;
-    if (order) {
-      return {
-        state: 'success',
-        order,
-        source: 'local',
-        error: null,
-        accessToken: '',
-      };
-    }
-    if (local.error && !remoteError) remoteError = local.error;
-  }
-
-  if (remoteError) {
-    return { state: 'error', order: null, source: 'none', error: remoteError, accessToken: '' };
-  }
-  return { state: 'not-found', order: null, source: 'none', error: null, accessToken: '' };
 }
 
 export async function getOrderDetails({

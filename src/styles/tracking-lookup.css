@@ -1,0 +1,45 @@
+.tracking-lookup.cc-tracking {
+  padding-block-start: clamp(10px, 2vw, 26px) !important;
+  padding-block-end: calc(92px + env(safe-area-inset-bottom, 0px)) !important;
+}
+
+.tracking-lookup .cc-tracking__inner > .tracking-lookup__card {
+  border: 1px solid var(--sh-rule);
+  background: var(--sh-chalk);
+  padding: clamp(16px, 3vw, 36px) !important;
+}
+
+.tracking-lookup .tracking-lookup__card > p {
+  max-inline-size: 45ch;
+  margin-block: 8px 16px !important;
+}
+
+.tracking-lookup .tracking-lookup__card .track-form {
+  margin-block-start: 16px !important;
+  gap: 12px;
+}
+
+.tracking-lookup__card input[aria-invalid='true'] {
+  outline: 2px solid var(--sh-ink) !important;
+  outline-offset: 2px;
+}
+
+@media (max-width: 640px) {
+  .tracking-lookup-header .sb-pagehead__inner {
+    min-block-size: 0;
+    padding-block: 18px 16px;
+  }
+
+  .tracking-lookup-header .sb-pagehead__title {
+    font-size: clamp(2rem, 9vw, 3rem);
+    line-height: 1.08;
+  }
+
+  .tracking-lookup-header .sb-pagehead__lede {
+    margin-block-start: 7px;
+  }
+
+  .tracking-lookup .tracking-lookup__card .btn-primary {
+    min-block-size: 48px;
+  }
+}
