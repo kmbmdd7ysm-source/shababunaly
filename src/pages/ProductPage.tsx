@@ -9,6 +9,7 @@ import { useRecentlyViewed } from '../hooks/useRecentlyViewed';
 import { trackEvent } from '../utils/analytics';
 import Seo from '../components/common/Seo';
 import { resolveProductMediaMode } from '../utils/productViewerTier';
+import ShoppingPath from '../components/shop/ShoppingPath';
 import Breadcrumbs from '../components/common/Breadcrumbs';
 import Price from '../components/common/Price';
 import Badge from '../components/common/Badge';
@@ -339,10 +340,12 @@ export default function ProductPage(): ReactElement {
         type="product"
       />
 
-      <main className="pdx-page">
+      <div className="pdx-page">
         <div className="pdx-breadcrumb">
           <Breadcrumbs items={crumbs} />
         </div>
+
+        <ShoppingPath stage="product" />
 
         <section className="pdx-main" aria-labelledby="pdx-product-title">
           <div className="pdx-media" aria-label={pick({ en: 'Product media', ar: 'صور المنتج' })}>
@@ -739,7 +742,7 @@ export default function ProductPage(): ReactElement {
             </div>
           </section>
         ) : null}
-      </main>
+      </div>
 
       {purchasable ? (
         <div className="pdx-mobile-buybar">

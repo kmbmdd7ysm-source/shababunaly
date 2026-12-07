@@ -8,7 +8,9 @@ import { useCommerce } from '../context/CommerceContext';
 import Seo from '../components/common/Seo';
 import EditorialMedia from '../components/common/EditorialMedia';
 import Filters from '../components/shop/Filters';
-import SortSelect from '../components/shop/SortSelect';
+import SortSelect, { SORT_OPTIONS } from '../components/shop/SortSelect';
+import ShoppingPath from '../components/shop/ShoppingPath';
+import { readCatalogSearchParams } from '../utils/catalogSearchParams';
 import ProductCard from '../components/shop/ProductCard';
 import EmptyState from '../components/common/EmptyState';
 import { hit, localizedValues } from '../utils/search';
@@ -43,26 +45,27 @@ export default function ShopPage(): ReactElement {
   const cat = category ? getCategory(category) : null;
   const sub = cat && subcategory ? getSubcategory(String(category), String(subcategory)) : null;
 
+  const parsed = useMemo(() => readCatalogSearchParams(params, SORT_OPTIONS), [params]);
   const filters = useMemo(
     () => ({
       category: category || '',
       subcategory: subcategory || '',
-      sizes: params.getAll('size'),
-      colors: params.getAll('color'),
-      brands: params.getAll('brand'),
-      productTypes: params.getAll('type'),
-      priceMin: params.get('min') || '',
-      priceMax: params.get('max') || '',
+      sizes: parsed.sizes,
+      colors: parsed.colors,
+      brands: parsed.brands,
+      productTypes: parsed.productTypes,
+      priceMin: parsed.priceMin,
+      priceMax: parsed.priceMax,
       inStock: params.get('instock') === '1',
       readyOnly: params.get('ready') === '1' || category === 'ready-to-ship',
       newOnly: params.get('new') === '1',
       bestOnly: params.get('best') === '1',
       customizableOnly: params.get('custom') === '1',
-      q: params.get('q') || '',
+      q: parsed.q,
     }),
-    [category, subcategory, params],
+    [category, subcategory, params, parsed],
   );
-  const sort = params.get('sort') || 'featured';
+  const sort = parsed.sort;
 
   const updateParams = useCallback(
     (mutate: (query: URLSearchParams) => void) => {
@@ -344,6 +347,8 @@ export default function ShopPage(): ReactElement {
           <strong>{pick(world.title)}</strong>
         </Link>
       ) : null}
+
+      <ShoppingPath stage="shop" />
 
       <div className="s2-plp-toolbar-wrap">
         <div className="s2-plp-toolbar s2-container">

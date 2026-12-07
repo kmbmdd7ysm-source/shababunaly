@@ -165,16 +165,18 @@ jobs:
         run: npm run test:e2e:contracts
       - name: Mobile storefront, on-demand video and checkout states
         run: node scripts/run-browser-tests.mjs e2e/mobile-storefront-readiness.spec.js --project=mobile-chromium --project=mobile-webkit
+      - name: English and Arabic shopping path
+        run: node scripts/run-browser-tests.mjs e2e/shopping-path-polish.spec.js --project=desktop-chromium --project=mobile-webkit
       - name: WCAG, keyboard, focus, zoom, reduced-motion and RTL
         run: npm run test:a11y:run
       # Candidate generation is draft-only and writes outside the approved baseline directory.
       - name: Generate and replay unsigned visual candidates
-        if: github.event_name == 'pull_request' && github.head_ref == 'dot/unsigned-visual-review' && github.event.pull_request.draft == true && github.event.pull_request.head.repo.full_name == github.repository
+        if: github.event_name == 'pull_request' && (github.head_ref == 'dot/unsigned-visual-review' || github.head_ref == 'dot/cohesive-shopping-path') && github.event.pull_request.draft == true && github.event.pull_request.head.repo.full_name == github.repository
         env:
           SHABABUNA_PULL_HEAD: ${{ github.event.pull_request.head.sha }}
         run: node scripts/generate-unsigned-visual-candidates.mjs
       - name: Upload unsigned visual candidates
-        if: always() && github.event_name == 'pull_request' && github.head_ref == 'dot/unsigned-visual-review' && github.event.pull_request.draft == true && github.event.pull_request.head.repo.full_name == github.repository
+        if: always() && github.event_name == 'pull_request' && (github.head_ref == 'dot/unsigned-visual-review' || github.head_ref == 'dot/cohesive-shopping-path') && github.event.pull_request.draft == true && github.event.pull_request.head.repo.full_name == github.repository
         uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
         with:
           name: shababuna-unsigned-visual-candidates

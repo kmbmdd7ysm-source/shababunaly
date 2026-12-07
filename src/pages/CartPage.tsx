@@ -4,6 +4,7 @@ import { useLanguage } from '../context/LanguageContext';
 import { useCart } from '../context/CartContext';
 import { useCommerce } from '../context/CommerceContext';
 import { getLibyaFreeShippingProgress, SHIPPING_MESSAGES } from '../config/shipping';
+import ShoppingPath from '../components/shop/ShoppingPath';
 import Seo from '../components/common/Seo';
 import SmartImage from '../components/common/SmartImage';
 import QuantitySelector from '../components/common/QuantitySelector';
@@ -25,7 +26,8 @@ export default function CartPage(): ReactElement {
   const { items, updateQuantity, removeItem, subtotal, hasPhysical } = useCart();
   const hasReservation = items.some((item) => item.reservationAvailable === true);
   const hasReadyItems = items.some(
-    (item) => item.type === 'product' && item.readyToShip === true && item.reservationAvailable !== true,
+    (item) =>
+      item.type === 'product' && item.readyToShip === true && item.reservationAvailable !== true,
   );
 
   // Ready-to-ship is a Libya-only department; the empty-bag gates honour the
@@ -43,6 +45,7 @@ export default function CartPage(): ReactElement {
 
       <section className="cc-cart-page" aria-labelledby="gw-cart-title">
         <div className="cc-cart-inner">
+          <ShoppingPath stage="bag" />
           <header className="cc-page-head cc-cart-head">
             <p className="gw-kicker">{nav.cart}</p>
             <div className="cc-cart-head__row">
@@ -53,8 +56,8 @@ export default function CartPage(): ReactElement {
                 <span className="gw-figure gw-isolate-ltr">{items.length}</span>
                 <span className="gw-kicker">
                   {items.length === 1
-                    ? pick({ en: 'line', ar: 'سطر' })
-                    : pick({ en: 'lines', ar: 'أسطر' })}
+                    ? pick({ en: 'item type', ar: 'نوع منتج' })
+                    : pick({ en: 'item types', ar: 'أنواع المنتجات' })}
                 </span>
               </p>
             </div>
@@ -136,14 +139,18 @@ export default function CartPage(): ReactElement {
 
                 <ul className="gw-lines">
                   {items.map((item, index) => {
-                    const product = item.type === 'product' && item.slug ? getProduct(String(item.slug)) : null;
+                    const product =
+                      item.type === 'product' && item.slug ? getProduct(String(item.slug)) : null;
                     return (
                       <li key={item.key} className="gw-line">
                         <span className="gw-line-index" aria-hidden="true">
                           {String(index + 1).padStart(2, '0')}
                         </span>
                         <Link to={item.href || '#'} className="gw-line-media">
-                          <SmartImage src={String(item.image || '')} alt={pick(item.name as { en?: string; ar?: string })} />
+                          <SmartImage
+                            src={String(item.image || '')}
+                            alt={pick(item.name as { en?: string; ar?: string })}
+                          />
                         </Link>
                         <div className="gw-line-body">
                           <Link to={item.href || '#'} className="gw-line-name">
@@ -167,18 +174,26 @@ export default function CartPage(): ReactElement {
                             {item.type === 'product' && item.size && item.size !== 'OS' ? (
                               <span>{` · ${String(item.size)}`}</span>
                             ) : null}
-                            {item.type === 'training' ? <span>{cartCopy.digital || ''}</span> : null}
+                            {item.type === 'training' ? (
+                              <span>{cartCopy.digital || ''}</span>
+                            ) : null}
                             {item.type === 'event' ? <span>{cartCopy.event || ''}</span> : null}
                           </p>
                           {item.type === 'product' ? (
                             <div className="cc-cart-fulfillment">
                               {item.reservationAvailable === true ? (
                                 <span className="cc-cart-fulfillment__chip is-reservation">
-                                  {pick({ en: 'Reservation · 14–18 days', ar: 'حجز · 14–18 يومًا' })}
+                                  {pick({
+                                    en: 'Reservation · 14–18 days',
+                                    ar: 'حجز · 14–18 يومًا',
+                                  })}
                                 </span>
                               ) : item.readyToShip === true ? (
                                 <span className="cc-cart-fulfillment__chip is-ready">
-                                  {pick({ en: 'Ready to ship · 24–72h', ar: 'تسليم فوري · 24–72 ساعة' })}
+                                  {pick({
+                                    en: 'Ready to ship · 24–72h',
+                                    ar: 'تسليم فوري · 24–72 ساعة',
+                                  })}
                                 </span>
                               ) : null}
                             </div>
@@ -219,7 +234,7 @@ export default function CartPage(): ReactElement {
 
               <aside className="cc-cart-summary" aria-labelledby="cc-cart-summary-title">
                 <h2 id="cc-cart-summary-title" className="cc-cart-summary__title">
-                  {cartCopy.title}
+                  {pick({ en: 'Order summary', ar: 'ملخص الطلب' })}
                 </h2>
                 <dl className="cc-cart-summary__rows">
                   <div>
@@ -246,13 +261,23 @@ export default function CartPage(): ReactElement {
                   {hasReservation ? (
                     <div>
                       <strong>{pick({ en: 'Reservation', ar: 'حجز' })}</strong>
-                      <span>{pick({ en: 'Estimated 14–18 days after confirmation', ar: 'المدة المتوقعة 14–18 يومًا بعد التأكيد' })}</span>
+                      <span>
+                        {pick({
+                          en: 'Estimated 14–18 days after confirmation',
+                          ar: 'المدة المتوقعة 14–18 يومًا بعد التأكيد',
+                        })}
+                      </span>
                     </div>
                   ) : null}
                   {hasReadyItems ? (
                     <div>
                       <strong>{pick({ en: 'Ready to ship', ar: 'تسليم فوري' })}</strong>
-                      <span>{pick({ en: 'Libya delivery in 24–72 hours', ar: 'التوصيل داخل ليبيا خلال 24–72 ساعة' })}</span>
+                      <span>
+                        {pick({
+                          en: 'Libya delivery in 24–72 hours',
+                          ar: 'التوصيل داخل ليبيا خلال 24–72 ساعة',
+                        })}
+                      </span>
                     </div>
                   ) : null}
                 </div>
