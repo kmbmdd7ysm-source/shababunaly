@@ -217,7 +217,7 @@ export default function HelpPage(): ReactElement {
             <h2>
               {auth.user
                 ? pick({ en: 'Personalized support', ar: 'دعم مخصص' })
-                : pick({ en: 'Get a personalized experience', ar: 'احصل على تجربة مخصصة' })}
+                : pick({ en: 'Already placed an order?', ar: 'عندك طلب؟' })}
             </h2>
             <p>
               {auth.user
@@ -226,19 +226,19 @@ export default function HelpPage(): ReactElement {
                     ar: 'راجع طلباتك وبيانات حسابك المحفوظة من مكان واحد.',
                   })
                 : pick({
-                    en: 'Sign in to access your orders and saved details.',
-                    ar: 'سجّل الدخول للوصول إلى طلباتك وبياناتك المحفوظة.',
+                    en: 'Track it with your order number and the email you used at checkout. No account needed.',
+                    ar: 'تتبّع طلبك برقم الطلب والبريد اللي استخدمته عند الشراء. ما تحتاجش حساب.',
                   })}
             </p>
             <div className="button-row">
-              <Link className="btn-primary" to={auth.user ? '/order-tracking' : '/account'}>
+              <Link className="btn-primary" to="/order-tracking">
                 {auth.user
                   ? pick({ en: 'My Orders', ar: 'طلباتي' })
-                  : pick({ en: 'Sign In', ar: 'تسجيل الدخول' })}
+                  : pick({ en: 'Track an order', ar: 'تتبّع طلبك' })}
               </Link>
               {!auth.user && (
-                <Link className="btn-secondary" to="/account?mode=signup">
-                  {pick({ en: 'Create Account', ar: 'إنشاء حساب' })}
+                <Link className="btn-secondary" to="/account">
+                  {pick({ en: 'Sign In', ar: 'تسجيل الدخول' })}
                 </Link>
               )}
             </div>

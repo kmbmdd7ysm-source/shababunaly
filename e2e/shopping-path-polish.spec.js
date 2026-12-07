@@ -59,3 +59,36 @@ test('malformed public price filter and sort do not hide the catalog', async ({ 
   await expect(page.locator('#shop-catalog article').first()).toBeVisible();
   await expect(page.locator('.sort-select select')).toHaveValue('featured');
 });
+
+test('cold Home and Shop do not request unused marketplace listings', async ({ page }) => {
+  const marketRequests = [];
+  page.on('request', (request) => {
+    const { pathname } = new URL(request.url());
+    if (/^\/api\/kobe-.*-catalog$/.test(pathname)) marketRequests.push(pathname);
+  });
+
+  await page.goto('/');
+  await expect(page.getByRole('link', { name: 'Shop now', exact: true })).toBeVisible();
+  // A bounded negative check spans the former idle callback's 2.2s deadline.
+  await page.waitForTimeout(2400);
+  await page.getByRole('link', { name: 'Shop now', exact: true }).click();
+  await expect(page.locator('#shop-catalog article').first()).toBeVisible();
+  await page.waitForTimeout(2400);
+  expect(marketRequests).toEqual([]);
+});
+
+for (const [locale, tracking, orderNumber, email] of [
+  ['en', 'Track an order', 'Order number', 'Email'],
+  ['ar', 'تتبّع طلبك', 'رقم الطلب', 'البريد الإلكتروني'],
+]) {
+  test(`Help opens guest order tracking without sign-in (${locale})`, async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.addInitScript((lang) => localStorage.setItem('shababuna-language', lang), locale);
+    await page.goto('/help');
+    await page.getByRole('link', { name: tracking, exact: true }).click();
+    await expect(page).toHaveURL(/\/order-tracking$/);
+    await expect(page.getByRole('textbox', { name: orderNumber, exact: true })).toBeVisible();
+    await expect(page.getByRole('textbox', { name: email, exact: true })).toBeVisible();
+    // This deliberately stops before supplying or submitting any order data.
+  });
+}
