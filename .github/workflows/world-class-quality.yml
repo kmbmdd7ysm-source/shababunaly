@@ -159,7 +159,8 @@ jobs:
           echo "SUPABASE_SERVICE_ROLE_KEY=${SERVICE_ROLE_KEY}" >> "$GITHUB_ENV"
           echo "INBUCKET_URL=${INBUCKET_URL:-http://127.0.0.1:54324}" >> "$GITHUB_ENV"
       - run: npx playwright install --with-deps chromium firefox webkit
-      - run: npm run build
+      - id: browser_build
+        run: npm run build
       - name: End-to-end customer, staff, payment and B2B workflows
         run: npm run test:e2e:contracts
       - name: Mobile storefront, on-demand video and checkout states
@@ -181,10 +182,15 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
       - name: Visual regression against reviewed baselines
+        env:
+          REQUIRE_REVIEWED_VISUAL_BASELINES: 'true'
         run: npm run visual:run
+      # Report independent gates even when visual review is pending; failures still fail the job.
       - name: Service-worker two-version upgrade test
+        if: ${{ !cancelled() && steps.browser_build.outcome == 'success' }}
         run: npm run test:pwa-upgrade
       - name: Lighthouse mobile and desktop
+        if: ${{ !cancelled() && steps.browser_build.outcome == 'success' }}
         run: npm run lighthouse
       - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
         if: always()
