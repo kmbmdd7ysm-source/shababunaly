@@ -1,9 +1,17 @@
 import type { FormEvent, ReactElement, ChangeEvent } from 'react';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useLanguage } from '../context/LanguageContext';
 import { useAuth } from '../context/AuthContext';
 import { getMyOrders, lookupGuestOrder } from '../services/orders';
+import {
+  guestTrackingMessages,
+  normalizeTrackingEmail,
+  normalizeTrackingNumber,
+  rememberGuestHandoff,
+  saveGuestAccessToken,
+} from '../utils/guestTracking';
+import '../styles/tracking-lookup.css';
 import Seo from '../components/common/Seo';
 import PublicPageHeader from '../components/content/PublicPageHeader';
 import '../styles/composition.css';
@@ -35,10 +43,20 @@ export default function OrderTrackingPage(): ReactElement {
   }[lang];
   const auth = useAuth();
   const navigate = useNavigate();
+  const numberInput = useRef<HTMLInputElement>(null);
+  const emailInput = useRef<HTMLInputElement>(null);
   const [orderNumber, setOrderNumber] = useState('');
   const [email, setEmail] = useState('');
-  const [lookup, setLookup] = useState<{ state: string; order: Record<string, unknown> | null; error: string | null }>({ state: 'idle', order: null, error: null });
-  const [ordersState, setOrdersState] = useState<{ state: string; orders: unknown[]; error: string | null }>({ state: 'idle', orders: [], error: null });
+  const [lookup, setLookup] = useState<{
+    state: string;
+    order: Record<string, unknown> | null;
+    error: string | null;
+  }>({ state: 'idle', order: null, error: null });
+  const [ordersState, setOrdersState] = useState<{
+    state: string;
+    orders: unknown[];
+    error: string | null;
+  }>({ state: 'idle', orders: [], error: null });
 
   const load = useCallback(async () => {
     if (!auth.user) return;
@@ -60,48 +78,50 @@ export default function OrderTrackingPage(): ReactElement {
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (!orderNumber.trim() || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    if (lookup.state === 'loading') return;
+    const number = normalizeTrackingNumber(orderNumber);
+    const address = normalizeTrackingEmail(email);
+    if (!number || !address) {
       setLookup({ state: 'invalid', order: null, error: null });
+      (!number ? numberInput : emailInput).current?.focus();
       return;
     }
     setLookup({ state: 'loading', order: null, error: null });
-    const result = await lookupGuestOrder(orderNumber, email);
+    const result = await lookupGuestOrder(number, address);
     setLookup({
-      state: String(result.state || 'idle'),
+      state: String(result.state || 'error'),
       order: (result.order as Record<string, unknown> | null) || null,
-      error: result.error ? String(result.error) : null,
+      error: null,
     });
-    const order = result.order as Record<string, unknown> | null | undefined;
-    const accessToken = result.accessToken;
-    if (order) {
-      const number = String(order.orderNumber || order.order_number || orderNumber).trim();
-      if (accessToken) {
-        sessionStorage.setItem(`shababuna-order-access:${number}`, String(accessToken));
-      } else {
-        sessionStorage.setItem(`shababuna-order-snapshot:${number}`, JSON.stringify(order));
-      }
+    if (result.source === 'cloud' && result.order) {
+      const order = result.order as Record<string, unknown>;
+      const token = typeof result.accessToken === 'string' ? result.accessToken : '';
+      if (token) saveGuestAccessToken(number, token);
+      else rememberGuestHandoff(order);
       navigate(`/order-tracking/${encodeURIComponent(number)}`, {
-        state: accessToken ? { accessToken } : { verifiedOrder: order },
+        state: token ? { accessToken: token } : null,
       });
     }
   };
 
+  const message = guestTrackingMessages[lookup.state as keyof typeof guestTrackingMessages];
   return (
     <>
-      <Seo
-        title={ot.title || ''}
-        description={ot.sub || ''}
-        path="/order-tracking"
-        noindex
-      />
-      <PublicPageHeader
-        eyebrow={ot.label}
-        title={ot.title}
-        lede={ot.sub}
-        trail={[{ label: ot.title || pick({ en: 'Order tracking', ar: 'تتبع الطلب' }) }]}
-        figure={auth.user && ordersState.orders.length ? { value: ordersState.orders.length, label: pick({ en: 'orders', ar: 'طلب' }) } : null}
-      />
-      <section className="cc-tracking" data-locale={lang} key={lang}>
+      <Seo title={ot.title || ''} description={ot.sub || ''} path="/order-tracking" noindex />
+      <div className="tracking-lookup-header">
+        <PublicPageHeader
+          eyebrow={ot.label}
+          title={ot.title}
+          lede={ot.sub}
+          trail={[{ label: ot.title || pick({ en: 'Order tracking', ar: 'تتبع الطلب' }) }]}
+          figure={
+            auth.user && ordersState.orders.length
+              ? { value: ordersState.orders.length, label: pick({ en: 'orders', ar: 'طلب' }) }
+              : null
+          }
+        />
+      </div>
+      <section className="cc-tracking tracking-lookup" data-locale={lang} key={lang}>
         <div className="cc-tracking__inner">
           {auth.user && (
             <section aria-labelledby="my-orders-title">
@@ -160,14 +180,14 @@ export default function OrderTrackingPage(): ReactElement {
                 ))}
             </section>
           )}
-          <section aria-labelledby="guest-lookup-title">
+          <section className="tracking-lookup__card" aria-labelledby="guest-lookup-title">
             <h2 id="guest-lookup-title">
               {pick({ en: 'Guest Order Lookup', ar: 'البحث عن طلب ضيف' })}
             </h2>
             <p>
               {pick({
-                en: 'Use the order number and the same email used at checkout.',
-                ar: 'استخدم رقم الطلب ونفس البريد المستخدم عند الدفع.',
+                en: 'Enter your order number and checkout email. You don’t need an account.',
+                ar: 'حط رقم الطلب والبريد اللي استخدمته عند الشراء. ما تحتاجش حساب.',
               })}
             </p>
             <form
@@ -181,12 +201,19 @@ export default function OrderTrackingPage(): ReactElement {
                 <span className="field__label">{ot.orderNumber}</span>
                 <div className="field__control field__control--latin">
                   <input
-                  value={orderNumber}
-                  onChange={(event: ChangeEvent<HTMLInputElement>) =>
-                    setOrderNumber(event.target.value)
-                  }
-                  autoComplete="off"
-                  required
+                    ref={numberInput}
+                    aria-invalid={
+                      lookup.state === 'invalid' && !normalizeTrackingNumber(orderNumber)
+                    }
+                    value={orderNumber}
+                    onChange={(event: ChangeEvent<HTMLInputElement>) =>
+                      setOrderNumber(event.target.value)
+                    }
+                    autoComplete="off"
+                    autoCapitalize="characters"
+                    spellCheck={false}
+                    maxLength={40}
+                    required
                   />
                 </div>
               </label>
@@ -194,13 +221,16 @@ export default function OrderTrackingPage(): ReactElement {
                 <span className="field__label">{ot.email}</span>
                 <div className="field__control field__control--latin">
                   <input
-                  type="email"
-                  value={email}
-                  onChange={(event: ChangeEvent<HTMLInputElement>) =>
-                    setEmail(event.target.value)
-                  }
-                  autoComplete="email"
-                  required
+                    ref={emailInput}
+                    aria-invalid={lookup.state === 'invalid' && !normalizeTrackingEmail(email)}
+                    type="email"
+                    maxLength={254}
+                    value={email}
+                    onChange={(event: ChangeEvent<HTMLInputElement>) =>
+                      setEmail(event.target.value)
+                    }
+                    autoComplete="email"
+                    required
                   />
                 </div>
               </label>
@@ -214,28 +244,9 @@ export default function OrderTrackingPage(): ReactElement {
                   : ot.track}
               </button>
             </form>
-            {lookup.state === 'invalid' && (
-              <div className="notice notice--info" role="alert">
-                {pick({
-                  en: 'Enter both a valid order number and order email.',
-                  ar: 'أدخل رقم طلب وبريد إلكتروني صحيحين.',
-                })}
-              </div>
-            )}
-            {lookup.state === 'not-found' && (
-              <div className="notice notice--info" role="alert">
-                {pick({
-                  en: 'No matching order was found. Check both details or contact support.',
-                  ar: 'لم يتم العثور على طلب مطابق. تحقق من البيانات أو تواصل مع الدعم.',
-                })}
-              </div>
-            )}
-            {lookup.state === 'error' && (
-              <div className="notice notice--info" role="alert">
-                {pick({
-                  en: 'We could not check this order right now. Please try again in a moment.',
-                  ar: 'تعذر التحقق من هذا الطلب الآن. حاول مرة أخرى بعد قليل.',
-                })}
+            {message && (
+              <div className="notice notice--info tracking-lookup__notice" role="alert">
+                {pick(message)}
               </div>
             )}
           </section>

@@ -1,3 +1,10 @@
+import {
+  clearGuestHandoff,
+  guestTrackingMessages,
+  readGuestAccessToken,
+  readGuestHandoff,
+  saveGuestAccessToken,
+} from '../utils/guestTracking';
 import type { ReactElement } from 'react';
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useLocation, useParams } from 'react-router-dom';
@@ -61,28 +68,23 @@ type OrderDetailState = {
 
 export default function OrderDetailPage(): ReactElement {
   const { orderNumber = '' } = useParams();
+  return <OrderDetail key={orderNumber} orderNumber={orderNumber} />;
+}
+
+function OrderDetail({ orderNumber }: { orderNumber: string }): ReactElement {
   const location = useLocation();
   const auth = useAuth();
   const { pick, lang } = useLanguage();
-  const storageKey = `shababuna-order-access:${orderNumber}`;
-  const locationState = (location.state || {}) as {
-    accessToken?: string;
-    verifiedOrder?: Record<string, unknown>;
-  };
+  const locationState = (location.state || {}) as { accessToken?: string };
   const [accessToken, setAccessToken] = useState(
-    locationState.accessToken || sessionStorage.getItem(storageKey) || '',
+    () => locationState.accessToken || readGuestAccessToken(orderNumber),
   );
   const [email, setEmail] = useState('');
-  const snapshotKey = `shababuna-order-snapshot:${orderNumber}`;
-  const initialVerifiedOrder = (() => {
-    if (locationState.verifiedOrder) return locationState.verifiedOrder;
-    try {
-      const raw = sessionStorage.getItem(snapshotKey);
-      return raw ? (JSON.parse(raw) as Record<string, unknown>) : null;
-    } catch {
-      return null;
-    }
-  })();
+  const [initialVerifiedOrder] = useState(() => readGuestHandoff(orderNumber));
+
+  useEffect(() => {
+    clearGuestHandoff(orderNumber);
+  }, [orderNumber]);
   const [state, setState] = useState<OrderDetailState>({
     state: initialVerifiedOrder ? 'success' : 'loading',
     order: initialVerifiedOrder,
@@ -111,9 +113,10 @@ export default function OrderDetailPage(): ReactElement {
       };
       if (result.accessToken) {
         setAccessToken(String(result.accessToken));
-        sessionStorage.setItem(storageKey, String(result.accessToken));
-      } else if (result.order && verifiedEmail) {
-        sessionStorage.setItem(snapshotKey, JSON.stringify(result.order));
+        saveGuestAccessToken(orderNumber, String(result.accessToken));
+      } else if (result.state === 'not-found' && token) {
+        setAccessToken('');
+        saveGuestAccessToken(orderNumber, '');
       }
       setState({
         state: String(result.state || 'error'),
@@ -121,7 +124,7 @@ export default function OrderDetailPage(): ReactElement {
         error: result.error ?? null,
       });
     },
-    [accessToken, auth.user?.id, orderNumber, snapshotKey, storageKey],
+    [accessToken, auth.user?.id, orderNumber],
   );
 
   useEffect(() => {
@@ -142,6 +145,12 @@ export default function OrderDetailPage(): ReactElement {
         email: verifiedEmail,
         accessToken,
       });
+      if (active && result.state === 'not-found') {
+        setAccessToken('');
+        saveGuestAccessToken(orderNumber, '');
+        setState({ state: 'not-found', order: null, error: null });
+        return;
+      }
       if (active && result.order) {
         setState((current) => ({
           ...current,
@@ -170,6 +179,9 @@ export default function OrderDetailPage(): ReactElement {
   ]);
 
   const order = state.order;
+  const message = guestTrackingMessages[state.state as keyof typeof guestTrackingMessages];
+  const canVerify =
+    !auth.user && !order && ['verification-required', 'not-found', 'invalid'].includes(state.state);
   const payment = order
     ? presentOrderStatus('payment', order.paymentStatus, lang as 'en' | 'ar')
     : null;
@@ -249,7 +261,7 @@ export default function OrderDetailPage(): ReactElement {
           {state.state === 'loading' && (
             <p role="status">{pick({ en: 'Loading order…', ar: 'جارٍ تحميل الطلب…' })}</p>
           )}
-          {state.state === 'verification-required' && (
+          {canVerify && (
             <form
               className="track-form"
               onSubmit={(event) => {
@@ -278,22 +290,17 @@ export default function OrderDetailPage(): ReactElement {
               </button>
             </form>
           )}
-          {['not-found', 'error', 'invalid'].includes(state.state) && (
+          {message && (
             <div className="notice notice--info" role="alert">
-              <p>
-                {state.state === 'not-found'
-                  ? pick({
-                      en: 'This order was not found or you do not have permission to view it.',
-                      ar: 'لم يتم العثور على هذا الطلب أو لا تملك صلاحية عرضه.',
-                    })
-                  : pick({
-                      en: 'Order details are temporarily unavailable.',
-                      ar: 'تفاصيل الطلب غير متاحة مؤقتاً.',
-                    })}
-              </p>
-              <button className="btn-secondary" onClick={() => void load()}>
-                {pick({ en: 'Retry', ar: 'إعادة المحاولة' })}
-              </button>
+              <p>{pick(message)}</p>
+              {state.state === 'error' && (
+                <button
+                  className="btn-secondary"
+                  onClick={() => void load({ verifiedEmail: email })}
+                >
+                  {pick({ en: 'Retry', ar: 'إعادة المحاولة' })}
+                </button>
+              )}
             </div>
           )}
           {order && (
