@@ -1,4 +1,8 @@
 import { expect, test } from '@playwright/test';
+
+// Keep mocked guest requests observable after a service worker takes control.
+test.use({ serviceWorkers: 'block' });
+
 const number = 'SHB-20261207-0000001';
 const email = 'guest@example.invalid';
 

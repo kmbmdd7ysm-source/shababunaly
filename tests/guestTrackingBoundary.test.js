@@ -1,3 +1,4 @@
+import './setup.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { lookupGuestOrder } from '../src/services/orders.ts';
@@ -33,39 +34,33 @@ test('guest outcomes follow the authority; offline and rejected lookups never co
     if (response === 'offline') throw new TypeError('network disconnected');
     return response;
   });
-  let cachedReads = 0;
-  const previous = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
-  Object.defineProperty(globalThis, 'localStorage', {
-    configurable: true,
-    get: () => {
-      cachedReads++;
-      throw new Error('private cache is not an access credential');
-    },
-  });
-  try {
-    for (const [status, expected] of [
-      [200, 'not-found'],
-      [400, 'invalid'],
-      [401, 'not-found'],
-      [403, 'not-found'],
-      [404, 'not-found'],
-      [429, 'rate-limited'],
-      [503, 'error'],
-      ['offline', 'error'],
-    ]) {
-      response =
-        status === 'offline'
-          ? status
-          : new Response(JSON.stringify({ ok: true, order: null }), { status });
-      const result = await lookupGuestOrder(number, email);
-      assert.deepEqual([result.state, result.order, result.accessToken], [expected, null, '']);
-    }
-    assert.equal(cachedReads, 0);
-    assert.equal(fetch.mock.callCount(), 8);
-  } finally {
-    if (previous) Object.defineProperty(globalThis, 'localStorage', previous);
-    else delete globalThis.localStorage;
+  // tests/setup.js may install non-configurable storage globals; spy on methods, not bindings.
+  const storageCalls = [globalThis.localStorage, globalThis.sessionStorage].map((storage) =>
+    ['getItem', 'setItem', 'removeItem'].map((method) =>
+      t.mock.method(storage, method, () => {
+        throw new Error('private cache is not an access credential');
+      }),
+    ),
+  );
+  for (const [status, expected] of [
+    [200, 'not-found'],
+    [400, 'invalid'],
+    [401, 'not-found'],
+    [403, 'not-found'],
+    [404, 'not-found'],
+    [429, 'rate-limited'],
+    [503, 'error'],
+    ['offline', 'error'],
+  ]) {
+    response =
+      status === 'offline'
+        ? status
+        : new Response(JSON.stringify({ ok: true, order: null }), { status });
+    const result = await lookupGuestOrder(number, email);
+    assert.deepEqual([result.state, result.order, result.accessToken], [expected, null, '']);
   }
+  for (const spy of storageCalls.flat()) assert.equal(spy.mock.callCount(), 0);
+  assert.equal(fetch.mock.callCount(), 8);
 });
 
 test('transient transfer is bound to a verified reference and can be consumed', () => {
