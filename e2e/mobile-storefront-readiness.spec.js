@@ -56,6 +56,30 @@ for (const [locale, labels] of Object.entries(copy)) {
   });
 }
 
+for (const [locale, play, stop] of [
+  ['en', 'Play video', 'Stop video'],
+  ['ar', 'تشغيل الفيديو', 'إيقاف الفيديو'],
+]) {
+  test(`shop video plays by request on a phone (${locale})`, async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.addInitScript((lang) => localStorage.setItem('shababuna-language', lang), locale);
+    await page.goto('/shop');
+    const hero = page.locator('.s2-shop-hero');
+    await expect(hero.locator('img')).toHaveAttribute('src', '/media/hero-posters/shop.webp');
+    await expect(hero.locator('video')).toHaveCount(0);
+    await hero.getByRole('button', { name: play }).click();
+    await expect(hero.locator('video')).toHaveAttribute('playsinline', '');
+    await expect(hero.locator('video source').first()).toHaveAttribute(
+      'src',
+      '/media/hero-videos/shop.mp4',
+    );
+    await hero.getByRole('button', { name: stop }).click();
+    await expect(hero.locator('video')).toHaveCount(0);
+    await expect(hero.getByRole('button', { name: play })).toBeFocused();
+  });
+}
+
 test('Arabic catalog search works without the unfiltered campaign', async ({ page }) => {
   await page.goto('/shop?q=%D9%83%D9%88%D8%A8%D9%8A');
   await expect(page.locator('.s2-shop-hero')).toHaveCount(0);

@@ -48,6 +48,26 @@
   color: color-mix(in srgb, var(--sh-chalk) 82%, transparent);
 }
 
+.s2-shop-hero__video {
+  position: absolute;
+  z-index: 3;
+  inset-block-start: 12px;
+  inset-inline-end: var(--s2-gutter, 44px);
+  min-height: 44px;
+  border: 1px solid #fff;
+  padding: 6px 12px;
+  background: #111;
+  color: #fff;
+  font: inherit;
+  font-size: 0.8125rem;
+  cursor: pointer;
+}
+
+.s2-shop-hero__video:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 2px;
+}
+
 .s2-shop-hero__browse {
   display: inline-flex;
   align-items: center;

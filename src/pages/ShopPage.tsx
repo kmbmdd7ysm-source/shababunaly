@@ -274,6 +274,7 @@ export default function ShopPage(): ReactElement {
   const categoryHero = category
     ? categoryHeroMap[category as keyof typeof categoryHeroMap] || null
     : null;
+  const [shopVideoPlaying, setShopVideoPlaying] = useState(false);
   const showShopHero = !category && !filters.q.trim() && activeCount === 0 && sort === 'featured';
 
   return (
@@ -290,17 +291,31 @@ export default function ShopPage(): ReactElement {
       {showShopHero ? (
         <section className="s2-shop-hero" aria-labelledby="s2-shop-title">
           <EditorialMedia
-            desktopMedia={SHOP_CAMPAIGN.desktopMedia}
-            mobileMedia={SHOP_CAMPAIGN.mobileMedia}
+            desktopMedia="/media/hero-posters/shop.webp"
+            playRequested={shopVideoPlaying}
             desktopVideo={SHOP_CAMPAIGN.desktopVideo}
             mobileVideo={SHOP_CAMPAIGN.mobileVideo}
             loading="eager"
           />
           <span className="s2-shop-hero__shade" />
+          <button
+            type="button"
+            className="s2-shop-hero__video"
+            onClick={() => setShopVideoPlaying((playing) => !playing)}
+          >
+            {shopVideoPlaying
+              ? pick({ en: 'Stop video', ar: 'إيقاف الفيديو' })
+              : pick({ en: 'Play video', ar: 'تشغيل الفيديو' })}
+          </button>
           <div className="s2-shop-hero__copy">
             <span className="s2-overline">Shababuna</span>
             <h1 id="s2-shop-title">{pick({ en: 'Shop basketball.', ar: 'تسوق كرة السلة.' })}</h1>
-            <p>{pick(SHOP_CAMPAIGN.copy)}</p>
+            <p>
+              {pick({
+                en: 'Find basketball shoes, clothing and gear.',
+                ar: 'تصفّح أحذية وملابس ومعدات كرة السلة.',
+              })}
+            </p>
             <a className="s2-shop-hero__browse" href="#shop-catalog">
               {pick({ en: 'Browse products', ar: 'تصفّح المنتجات' })}
             </a>
