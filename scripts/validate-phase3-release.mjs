@@ -22,7 +22,7 @@ const app = read('src/App.tsx');
 const index = read('index.html');
 const bootstrap = read('public/locale-bootstrap.js');
 const foundation = read('src/styles/foundation.css');
-const miscCss = read('src/styles/domain-misc.css');
+const appShell = read('src/App.tsx');
 const homeCss = read('src/styles/home.css');
 const heroMap = read('src/data/localHeroMedia.ts');
 const heroPlayer = read('src/components/experience/CinematicHero.tsx');
@@ -227,7 +227,9 @@ record(
 );
 record(
   'a11y:skip-link-logical-position',
-  /#skip-link[\s\S]{0,260}inset-inline-start:\s*50%/.test(miscCss),
+  /#skip-link\s*\{[^}]*inset-inline-start:\s*12px[^}]*clip-path:\s*inset\(50%\)/.test(index) &&
+    /#skip-link:focus\s*\{[^}]*clip-path:\s*none/.test(index) &&
+    /<main id="main-content" tabIndex=\{-1\}>/.test(appShell),
 );
 record(
   'responsive:viewport-meta',

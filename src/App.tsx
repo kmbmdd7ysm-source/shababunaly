@@ -61,7 +61,7 @@ export default function App(): ReactElement {
       <ViewportGuard />
       <ScrollToTop />
       <GlobalChrome />
-      <main id="main-content">
+      <main id="main-content" tabIndex={-1}>
         <AppErrorBoundary resetKey={location.key || location.pathname} scope="route_render">
           <RouteExperience>
             <Suspense fallback={<LoadingScreen />}>

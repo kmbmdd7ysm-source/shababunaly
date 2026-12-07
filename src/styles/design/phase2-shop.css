@@ -457,11 +457,11 @@
 
 @media (max-width: 800px) {
   .s2-shop-hero {
-    min-height: clamp(330px, 47svh, 500px);
+    min-height: clamp(264px, 34svh, 350px);
   }
   .s2-shop-hero__copy {
     inset-inline: 18px;
-    inset-block-end: 34px;
+    inset-block-end: 23px;
   }
   .s2-plp-head {
     padding-top: 42px;
