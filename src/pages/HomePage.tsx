@@ -24,9 +24,9 @@ export default function HomePage(): ReactElement {
   const popular = bestSellers();
   const ready = readyToShipProducts().slice(0, 8);
   const productRail = fresh.length ? fresh : featured.slice(0, 8);
-  const performance = [...popular, ...featured].filter(
-    (product, index, list) => list.findIndex((entry) => entry.id === product.id) === index,
-  ).slice(0, 6);
+  const performance = [...popular, ...featured]
+    .filter((product, index, list) => list.findIndex((entry) => entry.id === product.id) === index)
+    .slice(0, 6);
 
   return (
     <>
@@ -37,21 +37,31 @@ export default function HomePage(): ReactElement {
       />
       <CinematicHero />
 
-      <section id="s2-trending" className="s2-section s2-section--flush" aria-labelledby="s2-trending-title">
+      <section
+        id="s2-trending"
+        className="s2-section s2-section--flush"
+        aria-labelledby="s2-trending-title"
+      >
         <div className="s2-section__head s2-container">
           <div>
             <span className="s2-overline">{pick({ en: 'Discover', ar: 'اكتشف' })}</span>
             <h2 id="s2-trending-title">{pick({ en: 'Trending now', ar: 'الرائج الآن' })}</h2>
           </div>
-          <Link className="s2-text-link" to="/discover">{pick({ en: 'View all', ar: 'عرض الكل' })}</Link>
+          <Link className="s2-text-link" to="/discover">
+            {pick({ en: 'View all', ar: 'عرض الكل' })}
+          </Link>
         </div>
         <div className="s2-editorial-grid s2-container">
           {HOME_TRENDS.map((world, index) => (
-            <Link key={world.slug} to={world.to} className={`s2-editorial-tile s2-editorial-tile--${index + 1}`}>
+            <Link
+              key={world.slug}
+              to={world.to}
+              className={`s2-editorial-tile s2-editorial-tile--${index + 1}`}
+            >
               <EditorialMedia
                 desktopMedia={world.desktopMedia}
                 mobileMedia={world.mobileMedia}
-                loading={index === 0 ? 'eager' : 'lazy'}
+                loading="lazy"
               />
               <span className="s2-editorial-tile__shade" />
               <span className="s2-editorial-tile__copy">
@@ -70,10 +80,14 @@ export default function HomePage(): ReactElement {
               <span className="s2-overline">{pick({ en: 'New in', ar: 'وصل حديثًا' })}</span>
               <h2 id="s2-new-title">{pick({ en: 'Latest products', ar: 'أحدث المنتجات' })}</h2>
             </div>
-            <Link className="s2-text-link" to="/discover/new-this-week">{pick({ en: 'Shop new', ar: 'تسوق الجديد' })}</Link>
+            <Link className="s2-text-link" to="/discover/new-this-week">
+              {pick({ en: 'Shop new', ar: 'تسوق الجديد' })}
+            </Link>
           </div>
           <div className="s2-product-rail s2-container">
-            {productRail.map((product, index) => <ProductCard key={product.id} product={product} eager={index < 4} />)}
+            {productRail.map((product) => (
+              <ProductCard key={product.id} product={product} />
+            ))}
           </div>
         </section>
       ) : null}
@@ -90,7 +104,9 @@ export default function HomePage(): ReactElement {
         <div className="s2-campaign__copy">
           <span className="s2-overline">{pick({ en: 'The edit', ar: 'مختاراتنا' })}</span>
           <h2 id="s2-drop-title">{pick({ en: 'Made to move.', ar: 'مصنوع للحركة.' })}</h2>
-          <Link to="/discover/shababuna-selects">{pick({ en: 'Explore the selection', ar: 'اكتشف الاختيارات' })}</Link>
+          <Link to="/discover/shababuna-selects">
+            {pick({ en: 'Explore the selection', ar: 'اكتشف الاختيارات' })}
+          </Link>
         </div>
       </section>
 
@@ -104,10 +120,7 @@ export default function HomePage(): ReactElement {
         <div className="s2-category-strip">
           {CATEGORY_WORLDS.map((world) => (
             <Link key={world.slug} to={world.to} className="s2-category-world">
-              <EditorialMedia
-                desktopMedia={world.desktopMedia}
-                mobileMedia={world.mobileMedia}
-              />
+              <EditorialMedia desktopMedia={world.desktopMedia} mobileMedia={world.mobileMedia} />
               <span className="s2-category-world__shade" />
               <strong>{pick(world.title)}</strong>
             </Link>
@@ -120,12 +133,18 @@ export default function HomePage(): ReactElement {
           <div className="s2-section__head s2-container">
             <div>
               <span className="s2-overline">{pick({ en: 'For the game', ar: 'للملعب' })}</span>
-              <h2 id="s2-performance-title">{pick({ en: 'Performance picks', ar: 'اختيارات الأداء' })}</h2>
+              <h2 id="s2-performance-title">
+                {pick({ en: 'Performance picks', ar: 'اختيارات الأداء' })}
+              </h2>
             </div>
-            <Link className="s2-text-link" to="/discover/performance-picks">{pick({ en: 'Explore', ar: 'اكتشف' })}</Link>
+            <Link className="s2-text-link" to="/discover/performance-picks">
+              {pick({ en: 'Explore', ar: 'اكتشف' })}
+            </Link>
           </div>
           <div className="s2-product-rail s2-container">
-            {performance.map((product) => <ProductCard key={product.id} product={product} />)}
+            {performance.map((product) => (
+              <ProductCard key={product.id} product={product} />
+            ))}
           </div>
         </section>
       ) : null}
@@ -134,25 +153,41 @@ export default function HomePage(): ReactElement {
         <section className="s2-section" aria-labelledby="s2-ready-title">
           <div className="s2-section__head s2-container">
             <div>
-              <span className="s2-overline">{pick({ en: 'Verified stock', ar: 'مخزون موثق' })}</span>
+              <span className="s2-overline">
+                {pick({ en: 'Verified stock', ar: 'مخزون موثق' })}
+              </span>
               <h2 id="s2-ready-title">{pick({ en: 'Ready now', ar: 'جاهز الآن' })}</h2>
             </div>
-            <Link className="s2-text-link" to="/shop/ready-to-ship">{pick({ en: 'Shop ready', ar: 'تسوق الجاهز' })}</Link>
+            <Link className="s2-text-link" to="/shop/ready-to-ship">
+              {pick({ en: 'Shop ready', ar: 'تسوق الجاهز' })}
+            </Link>
           </div>
           <div className="s2-product-rail s2-container">
-            {ready.map((product) => <ProductCard key={product.id} product={product} />)}
+            {ready.map((product) => (
+              <ProductCard key={product.id} product={product} />
+            ))}
           </div>
         </section>
       ) : null}
 
       <section className="s2-split-feature" aria-labelledby="s2-custom-title">
         <div className="s2-split-feature__media">
-          <img src={SHABABUNA_MEDIA.images.sadiCustom} alt="" width="1400" height="900" loading="lazy" />
+          <img
+            src={SHABABUNA_MEDIA.images.sadiCustom}
+            alt=""
+            width="1400"
+            height="900"
+            loading="lazy"
+          />
         </div>
         <div className="s2-split-feature__copy">
-          <span className="s2-overline">{pick({ en: 'Custom studio', ar: 'استوديو التخصيص' })}</span>
+          <span className="s2-overline">
+            {pick({ en: 'Custom studio', ar: 'استوديو التخصيص' })}
+          </span>
           <h2 id="s2-custom-title">{pick({ en: 'Make it yours.', ar: 'خليه متاعك.' })}</h2>
-          <Link className="s2-dark-link" to="/customize">{pick({ en: 'Start customizing', ar: 'ابدأ التصميم' })}</Link>
+          <Link className="s2-dark-link" to="/customize">
+            {pick({ en: 'Start customizing', ar: 'ابدأ التصميم' })}
+          </Link>
         </div>
       </section>
 
@@ -162,16 +197,36 @@ export default function HomePage(): ReactElement {
             <span className="s2-overline">{pick({ en: 'Culture', ar: 'الثقافة' })}</span>
             <h2 id="s2-stories-title">{pick({ en: 'Stories & work', ar: 'قصص وأعمال' })}</h2>
           </div>
-          <Link className="s2-text-link" to="/stories">{pick({ en: 'View stories', ar: 'عرض القصص' })}</Link>
+          <Link className="s2-text-link" to="/stories">
+            {pick({ en: 'View stories', ar: 'عرض القصص' })}
+          </Link>
         </div>
         <div className="s2-story-pair s2-container">
           <Link to="/stories" className="s2-story-card">
-            <img src={SHABABUNA_MEDIA.images.libyaCelebration} alt="" width="1400" height="900" loading="lazy" />
-            <span><small>{pick({ en: 'Basketball', ar: 'كرة السلة' })}</small><strong>{pick({ en: 'Inside the game', ar: 'داخل اللعبة' })}</strong></span>
+            <img
+              src={SHABABUNA_MEDIA.images.libyaCelebration}
+              alt=""
+              width="1400"
+              height="900"
+              loading="lazy"
+            />
+            <span>
+              <small>{pick({ en: 'Basketball', ar: 'كرة السلة' })}</small>
+              <strong>{pick({ en: 'Inside the game', ar: 'داخل اللعبة' })}</strong>
+            </span>
           </Link>
           <Link to="/stories" className="s2-story-card">
-            <img src={SHABABUNA_MEDIA.images.championTrophy} alt="" width="1400" height="900" loading="lazy" />
-            <span><small>{pick({ en: 'Basketball culture', ar: 'ثقافة كرة السلة' })}</small><strong>{pick({ en: 'Beyond the game', ar: 'أبعد من اللعبة' })}</strong></span>
+            <img
+              src={SHABABUNA_MEDIA.images.championTrophy}
+              alt=""
+              width="1400"
+              height="900"
+              loading="lazy"
+            />
+            <span>
+              <small>{pick({ en: 'Basketball culture', ar: 'ثقافة كرة السلة' })}</small>
+              <strong>{pick({ en: 'Beyond the game', ar: 'أبعد من اللعبة' })}</strong>
+            </span>
           </Link>
         </div>
       </section>
@@ -185,8 +240,15 @@ export default function HomePage(): ReactElement {
         <div className="s2-team-teaser__copy">
           <span className="s2-overline">{pick({ en: 'For clubs', ar: 'للأندية' })}</span>
           <h2 id="s2-team-teaser-title">{pick({ en: 'Outfit your team.', ar: 'جهّز فريقك.' })}</h2>
-          <p>{pick({ en: 'Uniforms, training gear and club supply built around your program.', ar: 'أطقم وملابس تدريب وتجهيزات للأندية مبنية حول احتياجات فريقك.' })}</p>
-          <Link to="/teams-wholesale">{pick({ en: 'Explore Teams & Wholesale', ar: 'اكتشف الأندية والجملة' })}</Link>
+          <p>
+            {pick({
+              en: 'Uniforms, training gear and club supply built around your program.',
+              ar: 'أطقم وملابس تدريب وتجهيزات للأندية مبنية حول احتياجات فريقك.',
+            })}
+          </p>
+          <Link to="/teams-wholesale">
+            {pick({ en: 'Explore Teams & Wholesale', ar: 'اكتشف الأندية والجملة' })}
+          </Link>
         </div>
       </section>
     </>

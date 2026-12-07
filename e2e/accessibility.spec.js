@@ -18,6 +18,31 @@ for (const path of routes) {
       await page.addInitScript((lang) => localStorage.setItem('shababuna-language', lang), locale);
       await page.goto(path);
       await expect(page.locator('html')).toHaveAttribute('dir', locale === 'ar' ? 'rtl' : 'ltr');
+      if (path === '/products/all-i-know-is-win-tee') {
+        const thumbnails = page.getByRole('group', {
+          name: locale === 'ar' ? 'صور المنتج' : 'Product images',
+        });
+        await expect(thumbnails).toBeVisible();
+        const first = thumbnails.getByRole('button', {
+          name: locale === 'ar' ? 'اعرض الصورة 1' : 'Show image 1',
+          exact: true,
+        });
+        const second = thumbnails.getByRole('button', {
+          name: locale === 'ar' ? 'اعرض الصورة 2' : 'Show image 2',
+          exact: true,
+        });
+        await expect(first).toHaveAttribute('aria-pressed', 'true');
+        await expect(second).toHaveAttribute('aria-pressed', 'false');
+        await second.press('Enter');
+        await expect(second).toHaveAttribute('aria-pressed', 'true');
+        await expect(first).toHaveAttribute('aria-pressed', 'false');
+        await first.press('Enter');
+        await expect(first).toHaveAttribute('aria-pressed', 'true');
+      }
+      const colorSwatches = page.locator('.s2-product-card__colors[aria-label]');
+      if (await colorSwatches.count()) {
+        await expect(colorSwatches.first()).toHaveAttribute('role', 'img');
+      }
       const results = await new AxeBuilder({ page })
         .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa'])
         .analyze();
@@ -48,7 +73,8 @@ test('modal traps focus, closes with Escape and returns focus to its trigger', a
   await page.goto('/products/all-i-know-is-win-tee');
   const trigger = page.getByRole('button', { name: /Size guide/i });
   await trigger.focus();
-  await trigger.click();
+  // Enter tests the keyboard path without WebKit scrolling under the buy bar.
+  await trigger.press('Enter');
   const dialog = page.getByRole('dialog');
   await expect(dialog).toBeVisible();
   for (let index = 0; index < 8; index += 1) {
@@ -92,7 +118,8 @@ test('checkout validation errors are announced and focus moves to an invalid fie
     );
   });
   await page.goto('/checkout');
-  const agree = page.getByRole('checkbox').last();
+  const checkoutForm = page.locator('main form.checkout-form');
+  const agree = checkoutForm.getByRole('checkbox');
   if (await agree.count()) await agree.check();
   await page
     .getByRole('button', { name: /Confirm Order|Place Pending Shipping Order|Pay/i })
@@ -101,11 +128,9 @@ test('checkout validation errors are announced and focus moves to an invalid fie
   await expect(summary).toBeVisible();
   await expect(summary).toBeFocused();
   await expect(summary).toHaveAttribute('aria-live', 'assertive');
-  await expect(page.getByLabel('Email')).toHaveAttribute('aria-invalid', 'true');
-  await expect(page.getByLabel('Email')).toHaveAttribute(
-    'aria-describedby',
-    'checkout-email-error',
-  );
+  const email = checkoutForm.getByRole('textbox', { name: /^Email(?:\s|$)/ });
+  await expect(email).toHaveAttribute('aria-invalid', 'true');
+  await expect(email).toHaveAttribute('aria-describedby', 'checkout-email-error');
 });
 
 test('layout remains usable at 200% and 400% browser zoom', async ({ page }) => {

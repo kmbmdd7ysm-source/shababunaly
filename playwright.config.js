@@ -14,6 +14,13 @@ const sharedUse = {
 
 export default defineConfig({
   testDir: './e2e',
+  ...(process.env.SHABABUNA_UNSIGNED_VISUAL_DIR
+    ? {
+        snapshotPathTemplate:
+          process.env.SHABABUNA_UNSIGNED_VISUAL_DIR +
+          '/{testFilePath}-snapshots/{arg}{-projectName}{-snapshotSuffix}{ext}',
+      }
+    : {}),
   timeout: 60_000,
   expect: { timeout: 10_000 },
   retries: process.env.CI ? 2 : 1,
