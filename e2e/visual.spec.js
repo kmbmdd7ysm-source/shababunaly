@@ -20,10 +20,12 @@ for (const route of routes)
     for (const viewport of viewports) {
       test(`visual ${viewport.name} ${locale} ${route}`, async ({ page }) => {
         await page.setViewportSize({ width: viewport.width, height: viewport.height });
-        await page.addInitScript(
-          (lang) => localStorage.setItem('shababuna-language', lang),
-          locale,
-        );
+        // Reference the returning-shopper state. Otherwise the first-visit currency
+        // welcome opens after 15 seconds, making slower full-page captures nondeterministic.
+        await page.addInitScript((lang) => {
+          localStorage.setItem('shababuna-language', lang);
+          localStorage.setItem('shababuna-commerce-welcome-v1', 'done');
+        }, locale);
         await page.emulateMedia({ reducedMotion: 'reduce' });
         await page.goto(route);
         await expect(page.locator('main h1').first()).toBeVisible();
