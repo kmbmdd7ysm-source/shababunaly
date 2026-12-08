@@ -1,6 +1,6 @@
 import type { ReactElement } from 'react';
 import type { CatalogProduct } from '../context/CatalogContext';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useParams, Link, useSearchParams } from 'react-router-dom';
 import { useLanguage } from '../context/LanguageContext';
 import { useCommerce } from '../context/CommerceContext';
@@ -87,6 +87,8 @@ export default function ProductPage(): ReactElement {
 
   const [color, setColor] = useState('');
   const [size, setSize] = useState('');
+  const [sizeClearedForColor, setSizeClearedForColor] = useState(false);
+  const sizeOptionsRef = useRef<HTMLDivElement>(null);
   const [purchaseMode, setPurchaseMode] = useState('retail');
   const [qty, setQty] = useState(1);
   const [activeImg, setActiveImg] = useState(0);
@@ -109,6 +111,7 @@ export default function ProductPage(): ReactElement {
       : String(colors[0]?.key || '');
     setColor(initialColor);
     setSize(sizes.length === 1 ? String(sizes[0] || '') : '');
+    setSizeClearedForColor(false);
     setPurchaseMode('retail');
     setQty(1);
     setActiveImg(0);
@@ -148,14 +151,15 @@ export default function ProductPage(): ReactElement {
       (variant) =>
         (!needsColor || variant.color === color) && (!needsSize || variant.size === size),
     ) || null;
-  const stockForSize = (requestedSize: string) => {
-    const matching = variants.filter(
-      (variant) => variant.size === requestedSize && (!needsColor || variant.color === color),
+  const canSelectSize = (requestedSize: string, requestedColor = color) =>
+    variants.some(
+      (variant) =>
+        variant.size === requestedSize &&
+        (!needsColor || variant.color === requestedColor) &&
+        isVariantPurchasable(product, variant),
     );
-    if (matching.some((variant) => variant.inventoryTracking === false))
-      return Number.POSITIVE_INFINITY;
-    return matching.reduce((sum, variant) => sum + Number(variant.stock || 0), 0);
-  };
+  const sizeChoiceNeeded = needsSize && (!size || !canSelectSize(size));
+  const sizeChoicesAvailable = needsSize && sizes.some((entry) => canSelectSize(entry));
 
   const reservationAvailable = product.reservationAvailable === true;
   const comingSoon = product.comingSoon === true || product.status === 'coming_soon';
@@ -261,6 +265,31 @@ export default function ProductPage(): ReactElement {
     });
     window.setTimeout(() => setAdding(false), 250);
   };
+
+  const chooseSizeLabel = pick({ en: 'Choose size', ar: 'اختار المقاس' });
+  const addLabel = reservationAvailable
+    ? pick({ en: 'Order by reservation', ar: 'اطلب بالحجز' })
+    : productCopy.addToCart || pick({ en: 'Add to bag', ar: 'أضف إلى الحقيبة' });
+  const onPurchase = () => {
+    if (!sizeChoiceNeeded) {
+      addToCart();
+      return;
+    }
+    const target =
+      sizeOptionsRef.current?.querySelector<HTMLButtonElement>('button:not(:disabled)');
+    if (target) {
+      target.focus({ preventScroll: true });
+      target.scrollIntoView({ block: 'center', inline: 'nearest' });
+    }
+  };
+  const purchaseLabel = adding
+    ? pick({ en: 'Adding…', ar: 'جارٍ الإضافة…' })
+    : sizeChoiceNeeded
+      ? sizeChoicesAvailable
+        ? chooseSizeLabel
+        : pick({ en: 'No sizes available', ar: 'ما فيش مقاسات متوفرة' })
+      : addLabel;
+  const purchaseDisabled = adding || (sizeChoiceNeeded && !sizeChoicesAvailable);
 
   const guide = product.sizeGuide ? getSizeGuide(String(product.sizeGuide || '')) : null;
   const related = relatedProducts(product) as CatalogProduct[];
@@ -572,6 +601,15 @@ export default function ProductPage(): ReactElement {
                       type="button"
                       className={entry.key === color ? 'is-active' : ''}
                       onClick={() => {
+                        if (
+                          entry.key !== color &&
+                          needsSize &&
+                          size &&
+                          !canSelectSize(size, entry.key)
+                        ) {
+                          setSize('');
+                          setSizeClearedForColor(true);
+                        }
                         setColor(entry.key);
                         setActiveImg(0);
                         setError('');
@@ -603,26 +641,40 @@ export default function ProductPage(): ReactElement {
                     </button>
                   ) : null}
                 </div>
-                <div className="pdx-sizes" role="group" aria-label={common.size || 'Size'}>
+                <div
+                  ref={sizeOptionsRef}
+                  className="pdx-sizes"
+                  role="group"
+                  aria-label={common.size || 'Size'}
+                >
                   {sizes.map((entry) => {
-                    const available = stockForSize(entry) > 0;
+                    const available = canSelectSize(entry);
                     return (
                       <button
                         key={entry}
                         type="button"
-                        className={entry === size ? 'is-active' : ''}
+                        className={entry === size && available ? 'is-active' : ''}
                         disabled={!available}
                         onClick={() => {
                           setSize(entry);
+                          setSizeClearedForColor(false);
                           setError('');
                         }}
-                        aria-pressed={entry === size}
+                        aria-pressed={entry === size && available}
                       >
                         {entry}
                       </button>
                     );
                   })}
                 </div>
+                <p className="pdx-size-change-note" role="status">
+                  {sizeClearedForColor
+                    ? pick({
+                        en: 'That size is not available in this color. Choose another size.',
+                        ar: 'المقاس اللي اخترته مش متوفر باللون هذا. اختار مقاس ثاني.',
+                      })
+                    : ''}
+                </p>
               </div>
             ) : null}
 
@@ -642,12 +694,13 @@ export default function ProductPage(): ReactElement {
                     />
                   </label>
                 ) : null}
-                <button type="button" className="pdx-add" onClick={addToCart} disabled={adding}>
-                  {adding
-                    ? pick({ en: 'Adding…', ar: 'جارٍ الإضافة…' })
-                    : reservationAvailable
-                      ? pick({ en: 'Order by reservation', ar: 'اطلب بالحجز' })
-                      : productCopy.addToCart || pick({ en: 'Add to bag', ar: 'أضف إلى الحقيبة' })}
+                <button
+                  type="button"
+                  className="pdx-add"
+                  onClick={onPurchase}
+                  disabled={purchaseDisabled}
+                >
+                  {purchaseLabel}
                 </button>
                 {matchedVariant && low && Number(matchedVariant.stock || 0) > 0 ? (
                   <p className="stock-note">{productCopy.lowStock}</p>
@@ -747,10 +800,13 @@ export default function ProductPage(): ReactElement {
       {purchasable ? (
         <div className="pdx-mobile-buybar">
           <Price amount={activePrice} size="sm" />
-          <button type="button" className="pdx-add" onClick={addToCart} disabled={adding}>
-            {reservationAvailable
-              ? pick({ en: 'Order by reservation', ar: 'اطلب بالحجز' })
-              : productCopy.addToCart || pick({ en: 'Add to bag', ar: 'أضف إلى الحقيبة' })}
+          <button
+            type="button"
+            className="pdx-add"
+            onClick={onPurchase}
+            disabled={purchaseDisabled}
+          >
+            {purchaseLabel}
           </button>
         </div>
       ) : null}
