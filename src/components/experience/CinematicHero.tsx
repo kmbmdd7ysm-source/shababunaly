@@ -8,7 +8,12 @@ import '../../styles/design/phase2-home.css';
 
 const HERO = LOCAL_HERO_MEDIA.home;
 const HOME_POSTER = '/media/hero-posters/home.webp';
+const HOME_PORTRAIT_POSTER = '/media/hero-posters/home-portrait.webp';
 const MOBILE_BREAKPOINT = '(max-width: 899px)';
+// The 800×900 center crop covers this viewport range with the same framing,
+// given the mobile hero's 76svh height (bounded at 440–700px).
+const PORTRAIT_POSTER_QUERY =
+  '(max-width: 600px) and (min-height: 650px) and (max-aspect-ratio: 2/3)';
 const REDUCED_MOTION = '(prefers-reduced-motion: reduce)';
 
 export default function CinematicHero(): ReactElement {
@@ -19,6 +24,10 @@ export default function CinematicHero(): ReactElement {
     () =>
       typeof globalThis.matchMedia === 'function' && globalThis.matchMedia(REDUCED_MOTION).matches,
   );
+  const [portraitPoster, setPortraitPoster] = useState(
+    () => globalThis.matchMedia?.(PORTRAIT_POSTER_QUERY).matches ?? false,
+  );
+  const posterSrc = portraitPoster ? HOME_PORTRAIT_POSTER : HOME_POSTER;
   const [videoSrc, setVideoSrc] = useState(() =>
     typeof globalThis.matchMedia === 'function' && globalThis.matchMedia(MOBILE_BREAKPOINT).matches
       ? HERO.mobileVideo
@@ -56,6 +65,16 @@ export default function CinematicHero(): ReactElement {
     return () => query.removeEventListener?.('change', syncSource);
   }, []);
 
+  useEffect(() => {
+    const query = globalThis.matchMedia?.(PORTRAIT_POSTER_QUERY);
+    if (!query) return undefined;
+
+    const syncPoster = () => setPortraitPoster(query.matches);
+    syncPoster();
+    query.addEventListener?.('change', syncPoster);
+    return () => query.removeEventListener?.('change', syncPoster);
+  }, []);
+
   const shouldPlayVideo = capability !== 'c' && !prefersReducedMotion;
 
   useEffect(() => {
@@ -88,9 +107,9 @@ export default function CinematicHero(): ReactElement {
       <div className="s2-hero__media" aria-hidden="true">
         <img
           className="s2-hero__poster"
-          src={HOME_POSTER}
+          src={posterSrc}
           alt=""
-          width="1600"
+          width={portraitPoster ? 800 : 1600}
           height="900"
           decoding="async"
           fetchPriority="high"
@@ -107,7 +126,7 @@ export default function CinematicHero(): ReactElement {
             controls={false}
             disablePictureInPicture
             preload="auto"
-            poster={HOME_POSTER}
+            poster={posterSrc}
             onLoadedMetadata={startPlayback}
             onLoadedData={startPlayback}
             onCanPlay={startPlayback}
