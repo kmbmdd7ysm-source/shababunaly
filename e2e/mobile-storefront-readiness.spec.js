@@ -167,3 +167,30 @@ test('cash plans are visible only on eligible Libya delivery', async ({ page }) 
   await expect(page.locator('input[value="cash"]')).toHaveCount(0);
   await expect(paymentPlan).toHaveCount(0);
 });
+
+for (const [width, height, filename] of [
+  [390, 844, 'home-portrait.webp'],
+  [390, 640, 'home.webp'],
+  [1440, 900, 'home.webp'],
+]) {
+  test(`home preloads the matching hero poster at ${width}x${height}`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.goto('/');
+    const expected = `/media/hero-posters/${filename}`;
+    const preload = page.locator('head link[rel="preload"][as="image"][href*="hero-posters/home"]');
+    await expect(preload).toHaveCount(1);
+    await expect(preload).toHaveAttribute('href', expected);
+    await expect(page.locator('.s2-hero__poster')).toHaveAttribute('src', expected);
+    await expect(page.locator('.s2-hero__media video')).toHaveCount(0);
+  });
+}
+
+test('a direct shop visit does not preload the home poster', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/shop');
+  await expect(page.locator('.s2-shop-hero')).toBeVisible();
+  await expect(
+    page.locator('head link[rel="preload"][as="image"][href*="hero-posters/home"]'),
+  ).toHaveCount(0);
+});
