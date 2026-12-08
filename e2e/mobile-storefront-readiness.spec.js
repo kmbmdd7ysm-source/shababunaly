@@ -167,3 +167,34 @@ test('cash plans are visible only on eligible Libya delivery', async ({ page }) 
   await expect(page.locator('input[value="cash"]')).toHaveCount(0);
   await expect(paymentPlan).toHaveCount(0);
 });
+
+for (const [locale, choose] of [
+  ['en', 'Choose size'],
+  ['ar', 'اختار المقاس'],
+]) {
+  test(`the mobile product action guides to the size picker before adding (${locale})`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.addInitScript((lang) => {
+      localStorage.setItem('shababuna-language', lang);
+      localStorage.setItem('shababuna-commerce-welcome-v1', 'done');
+    }, locale);
+    await page.goto('/products/all-i-know-is-win-tee');
+    const action = page.locator('.pdx-mobile-buybar button');
+    await expect(action).toHaveText(choose);
+    const sizes = page.locator('.pdx-sizes');
+    const firstAvailable = sizes.locator('button:enabled').first();
+    await action.click();
+    await expect(firstAvailable).toBeFocused();
+    await expect(firstAvailable).toBeInViewport();
+    await expect(page.locator('.cart-drawer.open')).toHaveCount(0);
+    const medium = sizes.getByRole('button', { name: 'M', exact: true });
+    await medium.click();
+    await expect(medium).toHaveAttribute('aria-pressed', 'true');
+    await expect(action).not.toHaveText(choose);
+    await action.click();
+    await expect(page.locator('.cart-drawer.open')).toContainText('LHA Win Tee');
+  });
+}

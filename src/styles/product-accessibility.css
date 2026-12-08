@@ -2,3 +2,14 @@
 .pdx-buy .pdx-brand-lockup > span {
   color: var(--sh-ink-70, #4a4a4c) !important;
 }
+
+.pdx-size-change-note {
+  color: var(--sh-ink-70, #4a4a4c);
+  margin: 0;
+  font-size: 0.84rem;
+  line-height: 1.5;
+}
+
+.pdx-size-change-note:not(:empty) {
+  margin-block-start: 10px;
+}
