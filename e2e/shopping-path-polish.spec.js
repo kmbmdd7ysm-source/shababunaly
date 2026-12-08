@@ -92,3 +92,34 @@ for (const [locale, tracking, orderNumber, email] of [
     // This deliberately stops before supplying or submitting any order data.
   });
 }
+
+for (const [label, viewport, expectedPoster] of [
+  ['portrait phone', { width: 390, height: 844 }, 'home-portrait.webp'],
+  ['landscape phone', { width: 690, height: 390 }, 'home.webp'],
+  ['desktop', { width: 1440, height: 900 }, 'home.webp'],
+]) {
+  test(`home only requests its matching fallback poster on a ${label}`, async ({ page }) => {
+    await page.setViewportSize(viewport);
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.addInitScript(() => {
+      localStorage.setItem('shababuna-commerce-welcome-v1', 'done');
+    });
+    const posterRequests = [];
+    page.on('request', (request) => {
+      const path = new URL(request.url()).pathname;
+      if (/^\/media\/hero-posters\/home(?:-portrait)?\.webp$/.test(path)) {
+        posterRequests.push(path.split('/').at(-1));
+      }
+    });
+
+    await page.goto('/');
+    await expect(page.getByRole('link', { name: 'Shop now', exact: true })).toBeVisible();
+    const poster = page.locator('.s2-hero__poster');
+    await expect(poster).toHaveAttribute('src', `/media/hero-posters/${expectedPoster}`);
+    await expect
+      .poll(() => poster.evaluate((image) => image.complete && image.naturalWidth > 0))
+      .toBe(true);
+    await expect(page.locator('.s2-hero video')).toHaveCount(0);
+    expect(posterRequests).toEqual([expectedPoster]);
+  });
+}
