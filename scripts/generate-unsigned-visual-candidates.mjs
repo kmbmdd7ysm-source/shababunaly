@@ -9,6 +9,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { resolve } from 'node:path';
+import { expectedVisualFiles } from './visual-baseline-contract.mjs';
 
 const root = resolve('unsigned-visual-candidates');
 if (process.env.PLAYWRIGHT_BASE_URL)
@@ -39,8 +40,15 @@ const run = (snapshotMode) => {
   const { stats } = JSON.parse(
     readFileSync(resolve(root, `playwright-${snapshotMode}.json`), 'utf8'),
   );
-  if (stats.expected !== 378 || stats.flaky || stats.skipped || stats.unexpected)
-    throw new Error(`Expected 378 clean pixel tests: ${JSON.stringify(stats)}`);
+  if (
+    stats.expected !== expectedVisualFiles.length ||
+    stats.flaky ||
+    stats.skipped ||
+    stats.unexpected
+  )
+    throw new Error(
+      `Expected ${expectedVisualFiles.length} clean pixel tests: ${JSON.stringify(stats)}`,
+    );
 };
 
 run('all');
@@ -48,7 +56,11 @@ const folder = resolve(root, 'visual.spec.js-snapshots');
 const files = readdirSync(folder)
   .filter((name) => name.endsWith('.png'))
   .sort();
-if (files.length !== 378) throw new Error(`Expected 378 candidate PNGs, got ${files.length}.`);
+if (
+  files.length !== expectedVisualFiles.length ||
+  expectedVisualFiles.some((name) => !files.includes(name))
+)
+  throw new Error(`Expected the exact ${expectedVisualFiles.length}-file visual candidate set.`);
 run('none');
 const digest = (file) => createHash('sha256').update(readFileSync(file)).digest('hex');
 const provenance = {
