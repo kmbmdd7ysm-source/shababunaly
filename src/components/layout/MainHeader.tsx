@@ -12,6 +12,7 @@ import { lockDocumentScroll } from '../../utils/scrollLock';
 import { mainNav, megaMenu } from '../../data/navigation';
 import CurrencySelector from '../common/CurrencySelector';
 import Icon from '../icons/Icon';
+import Wordmark from './Wordmark';
 import '../../styles/design/phase2-chrome.css';
 
 const SearchOverlay = lazy(() => import('./SearchOverlay'));
@@ -151,8 +152,8 @@ export default function MainHeader(): ReactElement {
       <header className="s2-header" data-solid={solid ? 'yes' : 'no'}>
         <div className="s2-header__inner">
           <Link className="s2-header__brand" to="/" aria-label={SITE.name}>
-            <img className="s2-header__brand--light" src={wordmarkLight} alt="" width="154" height="40" />
-            <img className="s2-header__brand--dark" src={wordmarkDark} alt="" width="154" height="40" />
+            <Wordmark width={154} height={40} className="s2-header__brand--light" src={wordmarkLight} />
+            <Wordmark width={154} height={40} className="s2-header__brand--dark" src={wordmarkDark} />
           </Link>
 
           <nav className="s2-header__nav" aria-label={a11y.mainNav || 'Main navigation'}>
@@ -306,7 +307,7 @@ export default function MainHeader(): ReactElement {
       >
         <div className="s2-menu__top">
           <Link to="/" className="s2-menu__brand" onClick={() => setMenuOpen(false)} aria-label={SITE.name}>
-            <img src={wordmarkDark} alt="" width="154" height="40" />
+            <Wordmark width={154} height={40} src={wordmarkDark} />
           </Link>
           <button className="s2-icon-action" type="button" onClick={() => setMenuOpen(false)} aria-label={a11y.closeMenu || pick({ en: 'Close menu', ar: 'إغلاق القائمة' })}>
             <Icon name="close" />

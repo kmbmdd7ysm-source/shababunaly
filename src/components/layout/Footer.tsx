@@ -8,6 +8,7 @@ import { footerContacts } from '../../data/footerSocial';
 import Newsletter from '../common/Newsletter';
 import CurrencySelector from '../common/CurrencySelector';
 import { trackEvent } from '../../utils/analytics';
+import Wordmark from './Wordmark';
 import '../../styles/design/phase2-chrome.css';
 
 type FooterItem = { to: string; label: { en?: string; ar?: string } };
@@ -28,7 +29,7 @@ export default function Footer(): ReactElement {
       <div className="s2-footer__top">
         <div className="s2-footer__brand-block">
           <Link to="/" aria-label={SITE.name} className="s2-footer__mark">
-            <img src={wordmark} alt="" width="228" height="62" />
+            <Wordmark src={wordmark} width={228} height={62} />
           </Link>
           <p>{pick({ en: 'Basketball. Product. Culture.', ar: 'كرة السلة. المنتج. الثقافة.' })}</p>
         </div>
