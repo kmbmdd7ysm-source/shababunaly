@@ -18,8 +18,13 @@ No pictures or approval fields are written to tracked paths.
    capture/review against the final source. Unsigned images are never
    approved references simply because they were generated or passed replay.
 
-Production comparison still uses the default tracked snapshot folder, does not
-write missing references, and retains its existing thresholds and approval gate.
+Production comparison and the hash validator use the same manifest directory.
+After human review, place the reviewed PNGs directly in the declared versioned
+`reports/visual/baselines/<sourceCommit>/` directory and include each PNG’s
+filename and SHA-256 in `approvedFiles`. The release command compares only
+that exact set, with updates disabled and the existing pixel thresholds.
+`npm run visual:update` only generates a separate unsigned set (build first);
+it never writes approved references.
 
 ## Supplying photos
 
