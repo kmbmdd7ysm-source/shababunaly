@@ -657,6 +657,15 @@
   font-size: .82rem !important;
 }
 
+.gw-desk .order-detail-verified {
+  margin: 0;
+  padding: 12px clamp(18px, 3vw, 30px);
+  color: #454545;
+  font-size: .87rem;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
 .gw-desk .order-detail-status {
   display: grid !important;
   grid-template-columns: repeat(4, minmax(0, 1fr)) !important;

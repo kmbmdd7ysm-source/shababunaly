@@ -2,6 +2,12 @@ import { Fragment } from 'react';
 import { presentOrderStatus } from '../../services/orderStatus';
 
 type Props = { lang: 'ar' | 'en'; shipment?: unknown; shipments?: unknown };
+function dispatchTime(row: Record<string, unknown>): number {
+  const value = row.shippedAt ?? row.pickedUpAt;
+  const stamp = typeof value === 'string' ? Date.parse(value) : NaN;
+  return Number.isFinite(stamp) ? stamp : Number.MAX_SAFE_INTEGER;
+}
+
 export default function OrderShipments({ lang, shipment, shipments }: Props) {
   const ar = lang === 'ar';
   const parcels = (
@@ -11,7 +17,9 @@ export default function OrderShipments({ lang, shipment, shipments }: Props) {
       (row): row is Record<string, unknown> =>
         Boolean(row) && typeof row === 'object' && !Array.isArray(row),
     )
-    .filter((row) => presentOrderStatus('shipment', row.status, lang).known);
+    .filter((row) => presentOrderStatus('shipment', row.status, lang).known)
+    // The API returns most recently updated first. Number the parcels by dispatch.
+    .sort((a, b) => dispatchTime(a) - dispatchTime(b));
   return (
     <>
       {parcels.map((row, i) => {

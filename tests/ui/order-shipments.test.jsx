@@ -44,3 +44,18 @@ test('keeps a single shipment readable for earlier orders', () => {
   expect(screen.getByText('Tracking number')).toBeVisible();
   expect(screen.getByText('TRACK-1')).toBeVisible();
 });
+
+test('parcel numbers follow dispatch even if an older delivery gets another update', () => {
+  const rows = [
+    { status: 'PICKED_UP', trackingNumber: 'SECOND', shippedAt: '2026-11-02T10:00:00Z' },
+    { status: 'DELIVERED', trackingNumber: 'FIRST', pickedUpAt: '2026-11-01T10:00:00Z' },
+  ];
+  render(
+    <dl>
+      <OrderShipments lang="en" shipments={rows} />
+    </dl>,
+  );
+  expect(screen.getByText('Tracking number 1').nextElementSibling).toHaveTextContent('FIRST');
+  expect(screen.getByText('Tracking number 2').nextElementSibling).toHaveTextContent('SECOND');
+  expect(rows[0].trackingNumber).toBe('SECOND');
+});

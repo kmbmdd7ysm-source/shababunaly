@@ -321,7 +321,7 @@ function VerifiedDetail(): ReactElement {
                 </p>
               )}
               {Boolean(order.verifiedAt) && (
-                <p>
+                <p className="order-detail-verified">
                   {pick({ en: 'Last verified', ar: 'آخر تحقّق' })}{' '}
                   <time dateTime={String(order.verifiedAt)}>
                     {new Date(String(order.verifiedAt)).toLocaleString(
