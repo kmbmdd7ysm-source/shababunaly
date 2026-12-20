@@ -1,22 +1,7 @@
 import { test, expect } from '@playwright/test';
-const routes = [
-  '/',
-  '/shop',
-  '/products/all-i-know-is-win-tee',
-  '/customize',
-  '/special-request',
-  '/teams-wholesale',
-  '/lha-store',
-  '/checkout',
-  '/account',
-];
-const viewports = [
-  { name: 'mobile', width: 390, height: 844 },
-  { name: 'tablet', width: 834, height: 1112 },
-  { name: 'desktop', width: 1440, height: 1000 },
-];
+import { routes, viewports, locales, baselineName } from './visual-matrix.js';
 for (const route of routes)
-  for (const locale of ['en', 'ar'])
+  for (const locale of locales)
     for (const viewport of viewports) {
       test(`visual ${viewport.name} ${locale} ${route}`, async ({ page }) => {
         await page.setViewportSize({ width: viewport.width, height: viewport.height });
@@ -63,8 +48,8 @@ for (const route of routes)
         expect(
           await page.evaluate(() => document.documentElement.scrollWidth - innerWidth),
         ).toBeLessThanOrEqual(1);
-        const slug = route === '/' ? 'home' : route.slice(1).replaceAll('/', '-');
-        await expect(page).toHaveScreenshot(`${slug}-${locale}-${viewport.name}.png`, {
+        const snapshot = baselineName(route, locale, viewport.name);
+        await expect(page).toHaveScreenshot(`${snapshot}.png`, {
           timeout: 45_000,
           fullPage: true,
           scale: 'css',
