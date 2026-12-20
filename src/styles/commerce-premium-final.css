@@ -1122,3 +1122,12 @@
   color: #161616;
   background: #fff;
 }
+
+.gw-desk .order-detail-verified {
+  margin: 0;
+  padding: 12px clamp(18px, 3vw, 30px);
+  color: #454545;
+  font-size: 0.87rem;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
