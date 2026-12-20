@@ -1,11 +1,7 @@
+import { centerVisionApi } from './_store.js';
 import { requiresInbox, saveInquiry } from './_store-inquiry.js';
 import { guardPublicPost } from './_request-security.js';
 import { resolveFormspreeEndpoint } from './_formspree-endpoint.js';
-
-const CENTER_VISION_API = (
-  process.env.CENTER_VISION_API_BASE_URL ||
-  'https://br-sweet-mountain-b46pgqvs-centerapi.compute.c-6.us-east-2.aws.neon.tech/api'
-).replace(/\/$/, '');
 
 async function syncCenterVision(payload: Record<string, unknown>) {
   const inquiry = {
@@ -39,11 +35,12 @@ async function syncCenterVision(payload: Record<string, unknown>) {
       subject: payload.subject || payload._subject || null,
     },
   };
-  const result = await fetch(`${CENTER_VISION_API}/v1/public/inquiries`, {
+  const result = await fetch(centerVisionApi() + '/v1/public/inquiries', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
     body: JSON.stringify(inquiry),
     signal: AbortSignal.timeout(15000),
+    redirect: 'error',
   });
   if (!result.ok) throw new Error(`center_vision_${result.status}`);
   return result.json().catch(() => ({}));

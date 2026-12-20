@@ -1,3 +1,4 @@
+import { centerVisionApi } from './_store.js';
 import { applyApiHeaders } from './_request-security.js';
 
 type ApiReq = { method?: string; body?: unknown };
@@ -29,11 +30,6 @@ function publicShipment(value: unknown) {
       .map((key) => [key, String(row[key]).slice(0, 160)]),
   );
 }
-const cvBase = (
-  process.env.CENTER_VISION_API_BASE_URL ||
-  'https://br-sweet-mountain-b46pgqvs-centerapi.compute.c-6.us-east-2.aws.neon.tech/api'
-).replace(/\/$/, '');
-
 export default async function handler(req: ApiReq, res: ApiRes) {
   applyApiHeaders(res);
   res.setHeader('Cache-Control', 'no-store, max-age=0, must-revalidate');
@@ -59,12 +55,13 @@ export default async function handler(req: ApiReq, res: ApiRes) {
     return res.status(400).json({ ok: false, error: 'invalid_lookup' });
   }
   try {
-    const response = await fetch(`${cvBase}/v1/public/store/shababuna/order-lookup`, {
+    const response = await fetch(centerVisionApi() + '/v1/public/store/shababuna/order-lookup', {
       method: 'POST',
       headers: { 'content-type': 'application/json', accept: 'application/json' },
       body: JSON.stringify({ orderNumber, email }),
       signal: AbortSignal.timeout(12000),
       cache: 'no-store',
+      redirect: 'error',
     });
     if (response.status === 404)
       return res.status(404).json({ ok: false, error: 'order_not_found' });

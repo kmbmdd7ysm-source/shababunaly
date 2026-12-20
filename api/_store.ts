@@ -15,6 +15,25 @@ export type Response = {
 export const numberPattern = /^SHB-\d{8}-\d{7}$/;
 export const object = (value: unknown): Row =>
   value && typeof value === 'object' && !Array.isArray(value) ? (value as Row) : {};
+// Read configuration at request time. No implicit destination for an order,
+// customer identifier, inquiry, or service credential.
+export function centerVisionApi() {
+  const base = process.env.CENTER_VISION_API_BASE_URL?.trim();
+  if (!base) throw new Error('store_unavailable');
+  const url = new URL(base);
+  const loopback =
+    process.env.NODE_ENV === 'test' && url.protocol === 'http:' && url.hostname === '127.0.0.1';
+  if (
+    (url.protocol !== 'https:' && !loopback) ||
+    url.username ||
+    url.password ||
+    url.search ||
+    url.hash ||
+    !/^\/api\/?$/.test(url.pathname)
+  )
+    throw new Error('store_unavailable');
+  return url.origin + '/api';
+}
 export function configured() {
   return Boolean(
     process.env.CENTER_VISION_API_BASE_URL && process.env.SHABABUNA_STORE_SECRET?.trim(),
@@ -47,16 +66,7 @@ export async function store(
 ): Promise<Row> {
   const secret = process.env.SHABABUNA_STORE_SECRET?.trim();
   if (!configured() || !secret || secret.length < 32) throw new Error('store_unavailable');
-  const url = new URL(
-    String(process.env.CENTER_VISION_API_BASE_URL).replace(/\/$/, '') +
-      '/v1/public/store/shababuna/' +
-      path,
-  );
-  if (
-    url.protocol !== 'https:' &&
-    !(process.env.NODE_ENV === 'test' && url.hostname === '127.0.0.1' && url.protocol === 'http:')
-  )
-    throw new Error('store_unavailable');
+  const url = centerVisionApi() + '/v1/public/store/shababuna/' + path;
   const response = await fetch(url, {
     method: 'POST',
     headers: { Authorization: 'Bearer ' + secret, 'Content-Type': 'application/json' },
