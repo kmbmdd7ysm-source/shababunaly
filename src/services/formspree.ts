@@ -71,11 +71,20 @@ async function postCanonicalFormspree(
   // Customer browsers never post directly to a third-party inbox. The
   // Shababuna API is the sole browser-facing boundary so sanitization, abuse
   // controls, observability and provider changes stay server-side.
-  const retry = await requestRetry(clean);
+  const retry = await requestRetry(
+    Object.fromEntries(
+      Object.entries(clean).filter(([key]) => !['submittedAt', 'reference_id'].includes(key)),
+    ),
+  );
+  if (!clean.referenceId && !clean.reference) clean.reference_id = retry.id;
   const response = await fetch('/api/formspree', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-    body: JSON.stringify({ ...clean, idempotencyKey: retry.id }),
+    body: JSON.stringify({
+      ...clean,
+      idempotencyKey: retry.id,
+      turnstileToken: body.turnstileToken,
+    }),
     credentials: 'same-origin',
     cache: 'no-store',
   });

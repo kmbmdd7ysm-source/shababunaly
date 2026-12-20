@@ -429,6 +429,7 @@ export async function createOrder(input: unknown, options: Row = {}): Promise<Ro
     const payload = {
       idempotencyKey: candidate.idempotencyKey,
       accountId: inputRow.userId || null,
+      policyVersion: inputRow.policyVersion,
       guestContext: inputRow.guestContext,
       currency: candidate.currency,
       paymentMethod: candidate.paymentMethod,

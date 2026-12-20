@@ -192,7 +192,13 @@ export default function ProductPage(): ReactElement {
   const addToCart = () => {
     if (soldOut || comingSoon || quoteOnly || adding) return;
     if (needsColor && !color) return setError(productCopy.chooseColor || '');
-    if (needsSize && !size) return setError(productCopy.chooseSize || '');
+    if (needsSize && !size) {
+      setError(productCopy.chooseSize || pick({en:'Choose a size',ar:'اختر المقاس'}));
+      const control=document.querySelector<HTMLButtonElement>('.pdx-sizes button:enabled');
+      control?.focus({preventScroll:true});
+      control?.scrollIntoView({block:'center'});
+      return;
+    }
     if (!matchedVariant || !isVariantPurchasable(product, matchedVariant))
       return setError(common.outOfStock || '');
     if (qty < minQuantity) {
@@ -321,7 +327,7 @@ export default function ProductPage(): ReactElement {
         type="product"
       />
 
-      <div className="pdx-page">
+      <div className="pdx-page" data-compact={reservationAvailable && !isLha && !canUseAdvancedViewer ? 'true' : undefined}>
         <div className="pdx-breadcrumb">
           <Breadcrumbs items={crumbs} />
         </div>
@@ -448,7 +454,7 @@ export default function ProductPage(): ReactElement {
               </div>
             ) : null}
 
-            {purchasable && colors.length > 0 ? (
+            {purchasable && (colors.length > 1 || (colors.length === 1 && !reservationAvailable)) ? (
               <div className="pdx-option-block">
                 <div className="pdx-option-head">
                   <strong>{common.color || pick({ en: 'Color', ar: 'اللون' })}</strong>

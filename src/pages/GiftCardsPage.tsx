@@ -64,7 +64,7 @@ export default function GiftCardsPage(): ReactElement {
           <div className="gc-hero__copy">
             <p>{pick({ en: 'SHABABUNA GIFT CARDS', ar: 'بطاقات هدايا شبابنا' })}</p>
             <h1>{pick({ en: 'Give them the game.', ar: 'أهديهم اللعبة.' })}</h1>
-            <span>{pick({ en: 'Choose the value and who it is for. We confirm payment, then deliver the digital gift card to the recipient.', ar: 'اختر القيمة ولمن الهدية. نؤكد الدفع ثم نرسل بطاقة الهدية الرقمية للمستلم.' })}</span>
+            <span>{pick({ en: 'Ask about gift card availability for a specific amount and date.', ar: 'استفسر عن توفر بطاقة هدية بقيمة وتاريخ محددين.' })}</span>
           </div>
         </header>
 
@@ -86,8 +86,8 @@ export default function GiftCardsPage(): ReactElement {
             </label>
             <div className="gc-trust">
               <span>01</span><p>{pick({ en: 'Submit the gift-card request.', ar: 'أرسل طلب بطاقة الهدية.' })}</p>
-              <span>02</span><p>{pick({ en: 'Shababuna confirms payment details with you.', ar: 'يؤكد فريق شبابنا تفاصيل الدفع معك.' })}</p>
-              <span>03</span><p>{pick({ en: 'The digital card is delivered after payment is confirmed.', ar: 'تُرسل البطاقة الرقمية بعد تأكيد الدفع.' })}</p>
+              <span>02</span><p>{pick({ en: 'Our team reviews availability.', ar: 'يراجع فريقنا إمكانية توفير البطاقة.' })}</p>
+              <span>03</span><p>{pick({ en: 'Wait for confirmation before making any payment.', ar: 'انتظر التأكيد قبل إجراء أي دفعة.' })}</p>
             </div>
           </div>
 
@@ -96,7 +96,7 @@ export default function GiftCardsPage(): ReactElement {
               <div className="gc-success" role="status">
                 <span>✓</span>
                 <h2>{pick({ en: 'Gift-card request received.', ar: 'تم استلام طلب بطاقة الهدية.' })}</h2>
-                <p>{pick({ en: 'We will contact you through the sender email to confirm payment and delivery before the card is issued.', ar: 'سنتواصل معك عبر بريد المرسل لتأكيد الدفع والتسليم قبل إصدار البطاقة.' })}</p>
+                <p>{pick({ en: 'We received your inquiry. No payment or gift balance has been issued.', ar: 'استلمنا استفسارك. لم تُخصم أي دفعة ولم يصدر رصيد هدية.' })}</p>
               </div>
             ) : (
               <>
@@ -114,7 +114,7 @@ export default function GiftCardsPage(): ReactElement {
                 <TurnstileWidget onToken={setToken} language={lang} optionalWhenUnconfigured />
                 {status === 'error' ? <p className="form-error" role="alert">{pick({ en: 'The request could not be sent. Check the details and try again.', ar: 'تعذر إرسال الطلب. راجع البيانات وحاول مرة أخرى.' })}</p> : null}
                 <button type="submit" className="gc-submit" disabled={!valid || status === 'sending'}>{status === 'sending' ? pick({ en: 'Sending…', ar: 'جارٍ الإرسال…' }) : pick({ en: 'Request gift card', ar: 'اطلب بطاقة الهدية' })}</button>
-                <p className="gc-form__note">{pick({ en: 'Submitting this form does not charge you or issue a live balance. The card is issued only after Shababuna confirms payment.', ar: 'إرسال النموذج لا يخصم أي مبلغ ولا يصدر رصيداً مباشراً. تصدر البطاقة فقط بعد تأكيد الدفع من شبابنا.' })}</p>
+                <p className="gc-form__note">{pick({ en: 'This is an availability inquiry. No payment or gift balance is created.', ar: 'هذا استفسار عن توفر البطاقة. لا يتم الدفع أو إصدار أي رصيد.' })}</p>
               </>
             )}
           </form>

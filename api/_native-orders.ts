@@ -61,6 +61,7 @@ export async function createNativeOrder(req: Request, body: Row) {
   const result = await store('checkout', {
     principal,
     requestId: body.idempotencyKey,
+    policyVersion: body.policyVersion ?? 1,
     email,
     customer: shipping.customer,
     shipping: { ...shipping, country },

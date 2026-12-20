@@ -62,8 +62,16 @@ export default function CheckoutPage(): ReactElement {
   const nav = (t.nav || {}) as Record<string, string>;
   const common = (t.common || {}) as Record<string, string>;
   const { items, subtotal, digitalOnly, hasPhysical, settleCheckout } = useCart();
-  const { currency, countryCode, setCountryCode, convert, usdToLydRate, rateReady, shippingRates } =
-    useCommerce();
+  const {
+    currency,
+    countryCode,
+    setCountryCode,
+    convert,
+    usdToLydRate,
+    rateReady,
+    shippingRates,
+    policyVersion,
+  } = useCommerce();
   const auth = useAuth();
   const [form, setForm] = useState<CheckoutForm>({
     email: '',
@@ -371,6 +379,7 @@ export default function CheckoutPage(): ReactElement {
     const result = (await createOrder(
       {
         ...payload,
+        policyVersion: policyVersion || 1,
         items: clientItems,
         email: form.email,
         userId: auth.user?.id || null,
@@ -378,12 +387,12 @@ export default function CheckoutPage(): ReactElement {
         total,
         subtotal,
         shippingTotal: shippingEstimate,
-        displaySubtotal: convert(subtotal) ?? subtotal,
-        displayShippingTotal: convert(shippingEstimate) ?? shippingEstimate,
-        displayTotal: convert(total) ?? total,
-        displayAmountDueNow: convert(amountDueNow) ?? amountDueNow,
-        displayRemainingBalance: convert(remainingBalance) ?? remainingBalance,
-        displayOutstandingBalance: convert(remainingBalance) ?? remainingBalance,
+        displaySubtotal: minorSubtotal / 100,
+        displayShippingTotal: minorShipping / 100,
+        displayTotal: minorTotal / 100,
+        displayAmountDueNow: minorDue / 100,
+        displayRemainingBalance: (minorTotal - minorDue) / 100,
+        displayOutstandingBalance: minorTotal / 100,
         displayAmountPaid: 0,
         displayAmountRefunded: 0,
         canonicalCurrency: SITE.currency,
@@ -513,6 +522,7 @@ export default function CheckoutPage(): ReactElement {
 
       const snapshot = await prepareCheckout(items, scope, [
         form,
+        policyVersion,
         currency,
         paymentMethod,
         paymentPlan,

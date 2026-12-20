@@ -32,6 +32,10 @@ const detailsFields = [
   'sizes',
   'teamName',
   'design',
+  'amount',
+  'recipientEmail',
+  'recipientName',
+  'deliveryDate',
 ];
 export async function saveInquiry(data: Record<string, unknown>) {
   const text = (value: unknown) => String(value ?? '').trim();
