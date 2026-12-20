@@ -1,3 +1,4 @@
+import { addReservationProduct } from './support/reservation.js';
 import { test, expect } from '@playwright/test';
 import { createHmac } from 'node:crypto';
 
@@ -61,30 +62,6 @@ function totp(secret, timestamp = Date.now()) {
     ((digest[offset + 2] & 255) << 8) |
     (digest[offset + 3] & 255);
   return String(value % 1_000_000).padStart(6, '0');
-}
-async function addReservationProduct(page) {
-  await page.route('**/api/store-catalog', (route) =>
-    route.fulfill({
-      json: {
-        ok: true,
-        capabilities: { cart: true, checkout: true, cod: true, internationalQuote: true },
-        policy: { version: 1, rate: 9, deliveryLyd: 2000, freeUsd: 7000 },
-        variants: [
-          {
-            slug: 'nike-kobe-3-protro-halo',
-            sku: 'GOAT-K03-01-LISTED-COLORWAY-9',
-            price: 135,
-            preorder: true,
-          },
-        ],
-      },
-    }),
-  );
-  await page.goto('/products/nike-kobe-3-protro-halo');
-  await page.getByRole('button', { name: '9', exact: true }).click();
-  await page.getByRole('button', { name: /Order by reservation/i }).click();
-  await page.goto('/checkout');
-  await expect(page.getByRole('heading', { name: /Checkout/i })).toBeVisible();
 }
 async function chooseCountry(page, name) {
   const trigger = page.locator('.country-combobox__trigger');

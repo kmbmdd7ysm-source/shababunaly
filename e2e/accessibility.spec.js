@@ -1,3 +1,4 @@
+import { addReservationProduct } from './support/reservation.js';
 import { test, expect } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 const routes = [
@@ -62,50 +63,36 @@ test('modal traps focus, closes with Escape and returns focus to its trigger', a
   await expect(trigger).toBeFocused();
 });
 
-test('checkout validation errors are announced and focus moves to an invalid field', async ({
-  page,
-}) => {
-  await page.addInitScript(() => {
-    localStorage.setItem(
-      'shababuna-cart:guest',
-      JSON.stringify([
-        {
-          key: 'product:p014:black-M-retail',
-          type: 'product',
-          id: 'p014',
-          slug: 'all-i-know-is-win-tee',
-          name: { en: 'LHA Win Tee', ar: 'LHA Win Tee' },
-          image: '/images/products/all-i-know-is-win-tee-black.webp',
-          price: 20,
-          size: 'M',
-          color: 'black',
-          sku: 'LHA-TEE-WIN-BL-M',
-          maxStock: 99,
-          inventoryTracking: false,
-          minQuantity: 1,
-          href: '/products/all-i-know-is-win-tee',
-          quantity: 1,
-          purchaseMode: 'retail',
-          deliveryProfile: 'standard',
-        },
-      ]),
+test.describe('Available checkout', () => {
+  // WebKit sends a service-worker-controlled reload outside the page route.
+  // Keep both navigations on the same isolated catalogue. PWA tests run separately.
+  test.use({ serviceWorkers: 'block' });
+  test('checkout validation errors are announced and focus moves to an invalid field', async ({
+    page,
+  }) => {
+    await addReservationProduct(page);
+    const submit = page.getByRole('button', {
+      name: /Confirm Order|Place Pending Shipping Order|Pay/i,
+    });
+    await expect(submit).toBeVisible();
+    const agree = page.locator('main form').getByRole('checkbox', { name: /terms/i });
+    await agree.check();
+    await expect(agree).toBeChecked();
+    await expect(submit).toBeEnabled();
+    await submit.click();
+    const summary = page.locator('.checkout-error-summary');
+    await expect(summary).toBeVisible();
+    await expect(summary).toBeFocused();
+    await expect(summary).toHaveAttribute('aria-live', 'assertive');
+    await expect(page.locator('main form input[type=email]')).toHaveAttribute(
+      'aria-invalid',
+      'true',
+    );
+    await expect(page.locator('main form input[type=email]')).toHaveAttribute(
+      'aria-describedby',
+      'checkout-email-error',
     );
   });
-  await page.goto('/checkout');
-  const agree = page.getByRole('checkbox').last();
-  if (await agree.count()) await agree.check();
-  await page
-    .getByRole('button', { name: /Confirm Order|Place Pending Shipping Order|Pay/i })
-    .click();
-  const summary = page.locator('.checkout-error-summary');
-  await expect(summary).toBeVisible();
-  await expect(summary).toBeFocused();
-  await expect(summary).toHaveAttribute('aria-live', 'assertive');
-  await expect(page.locator('main form input[type=email]')).toHaveAttribute('aria-invalid', 'true');
-  await expect(page.locator('main form input[type=email]')).toHaveAttribute(
-    'aria-describedby',
-    'checkout-email-error',
-  );
 });
 
 test('layout remains usable at 200% and 400% browser zoom', async ({ page }) => {
