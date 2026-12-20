@@ -21,6 +21,9 @@ export async function addReservationProduct(page) {
   );
   await page.goto('/products/nike-kobe-3-protro-halo');
   const size = page.getByRole('button', { name: '9', exact: true });
+  // Center the target before WebKit tries to scroll it behind the fixed mobile bar.
+  await size.evaluate((button) => button.scrollIntoView({ block: 'center', behavior: 'instant' }));
+  await expect(size).toBeInViewport({ ratio: 1 });
   await size.click();
   await expect(size).toHaveAttribute('aria-pressed', 'true');
   // The mobile buy bar stays in view while the product images load.
