@@ -185,3 +185,68 @@ test('a late intake response requires fresh proof for this request and active ac
       { orderNumber: number, requestId: pending.requestId, accountId: 'alice' },
     ]);
 });
+
+test('address edits fail safely on account change, stale target or a full address book', async (t) => {
+  const { default: handler } = await import('../api/customer-addresses.ts');
+  const tokenBefore = process.env.BLOB_READ_WRITE_TOKEN;
+  const secretBefore = process.env.SHABABUNA_AUTH_SECRET;
+  process.env.BLOB_READ_WRITE_TOKEN = 'isolated_address_test_fixture';
+  process.env.SHABABUNA_AUTH_SECRET = crypto.randomUUID();
+  try {
+    const cookie =
+      'shababuna_customer_session=' +
+      createSessionToken({ id: 'alice', email: 'alice@example.invalid' });
+    const access = [];
+    t.mock.method(globalThis, 'fetch', async (url, init) => {
+      access.push([url.pathname, init.method]);
+      return Response.json(
+        Array.from({ length: 30 }, (_, i) => ({
+          id: String(i),
+          user_id: 'alice',
+          is_default: i === 0,
+        })),
+      );
+    });
+    const invoke = async (user, method, id) => {
+      const request = {
+        method,
+        headers: { cookie, 'x-shababuna-account': user },
+        body: {
+          action: 'save',
+          id,
+          address: {
+            firstName: 'A',
+            lastName: 'B',
+            addressLine1: 'Test street',
+            city: 'Tripoli',
+            country: 'LY',
+          },
+        },
+      };
+      let result;
+      await handler(request, {
+        setHeader() {},
+        status(code) {
+          return {
+            json(body) {
+              result = [code, body.error];
+            },
+          };
+        },
+      });
+      return result;
+    };
+    for (const method of ['POST', 'GET']) {
+      assert.deepEqual(await invoke('bob', method, '0'), [409, 'customer_session_changed']);
+    }
+    assert.equal(access.length, 0);
+    assert.deepEqual(await invoke('alice', 'POST', 'missing'), [409, 'address_not_found']);
+    assert.deepEqual(await invoke('alice', 'POST', ''), [409, 'address_limit']);
+    assert.deepEqual(access, Array(2).fill(['/users/alice/addresses.json', 'GET']));
+  } finally {
+    if (tokenBefore === undefined) delete process.env.BLOB_READ_WRITE_TOKEN;
+    else process.env.BLOB_READ_WRITE_TOKEN = tokenBefore;
+    if (secretBefore === undefined) delete process.env.SHABABUNA_AUTH_SECRET;
+    else process.env.SHABABUNA_AUTH_SECRET = secretBefore;
+  }
+});

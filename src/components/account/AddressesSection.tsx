@@ -69,19 +69,39 @@ export default function AddressesSection({
     [busy, setBusy] = useState(false),
     [errors, setErrors] = useState<Record<string, string>>({}),
     [message, setMessage] = useState('');
-  const load = async () => {
+  const explain = (err: unknown) => {
+    if (err instanceof Error && err.message === 'address_limit')
+      return pick({
+        en: 'You have 30 addresses. Remove one before adding another.',
+        ar: 'عندك 30 عنوان. احذف عنوان قبل ما تضيف غيره.',
+      });
+    if (err instanceof Error && err.message === 'address_not_found')
+      return pick({
+        en: 'This address no longer exists. Refresh your address book.',
+        ar: 'العنوان هذا انحذف. حدّث قائمة العناوين.',
+      });
+    return errorText(err, language);
+  };
+  const load = async (signal?: AbortSignal) => {
     setLoading(true);
     setMessage('');
     try {
-      setList(await listAddresses(userId));
+      setList(await listAddresses(userId, { ...(signal ? { signal } : {}) }));
+      return true;
     } catch (e) {
-      setMessage(errorText(e, language));
+      if (!signal?.aborted) {
+        setList([]);
+        setMessage(explain(e));
+      }
+      return false;
     } finally {
-      setLoading(false);
+      if (!signal?.aborted) setLoading(false);
     }
   };
   useEffect(() => {
-    void load();
+    const controller = new AbortController();
+    void load(controller.signal);
+    return () => controller.abort();
     // eslint-disable-next-line react-hooks/exhaustive-deps -- intentional dependency scope
   }, [userId]);
   const submit = async (e: FormEvent<HTMLFormElement>) => {
@@ -94,10 +114,9 @@ export default function AddressesSection({
       await saveAddress(userId, form as Record<string, unknown>, editing || undefined);
       setForm(EMPTY);
       setEditing(null);
-      await load();
-      setMessage(pick({ en: 'Address saved.', ar: 'تم حفظ العنوان.' }));
+      if (await load()) setMessage(pick({ en: 'Address saved.', ar: 'تم حفظ العنوان.' }));
     } catch (e) {
-      setMessage(errorText(e, language));
+      setMessage(explain(e));
     } finally {
       setBusy(false);
     }
@@ -112,9 +131,25 @@ export default function AddressesSection({
     setBusy(true);
     try {
       await deleteAddress(userId, String(a.id || ''));
-      await load();
+      if (editing === a.id) {
+        setEditing(null);
+        setForm(EMPTY);
+        setErrors({});
+      }
+      if (await load()) setMessage(pick({ en: 'Address deleted.', ar: 'تم حذف العنوان.' }));
     } catch (e) {
-      setMessage(errorText(e, language));
+      setMessage(explain(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const makeDefault = async (id: string) => {
+    setBusy(true);
+    try {
+      setList(await setDefaultAddress(userId, id));
+      setMessage(pick({ en: 'Default address updated.', ar: 'تم تغيير العنوان الافتراضي.' }));
+    } catch (e) {
+      setMessage(explain(e));
     } finally {
       setBusy(false);
     }
@@ -170,24 +205,21 @@ export default function AddressesSection({
                 </p>
               </div>
               <div className="address-actions">
-                <button type="button" onClick={() => edit(a)}>
+                <button type="button" disabled={busy} onClick={() => edit(a)}>
                   {pick({ en: 'Edit', ar: 'تعديل' })}
                 </button>
                 {!a.is_default && (
                   <button
                     type="button"
-                    onClick={() => {
-                      void (async () => {
-                        await setDefaultAddress(userId, String(a.id || ''));
-                        await load();
-                      })();
-                    }}
+                    disabled={busy}
+                    onClick={() => void makeDefault(String(a.id || ''))}
                   >
                     {pick({ en: 'Set default', ar: 'تعيين افتراضي' })}
                   </button>
                 )}
                 <button
                   type="button"
+                  disabled={busy}
                   onClick={() => {
                     void remove(a);
                   }}
@@ -332,7 +364,7 @@ export default function AddressesSection({
           {pick({ en: 'Make this my default address', ar: 'اجعل هذا عنواني الافتراضي' })}
         </label>
         <div className="form-actions">
-          <button className="btn-primary" disabled={busy}>
+          <button className="btn-primary" disabled={busy || loading}>
             {busy
               ? pick({ en: 'Saving…', ar: 'جارٍ الحفظ…' })
               : pick({ en: 'Save address', ar: 'حفظ العنوان' })}

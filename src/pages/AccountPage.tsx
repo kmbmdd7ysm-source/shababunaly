@@ -1091,6 +1091,7 @@ export default function AccountPage(): ReactElement {
               )}
               {section === 'addresses' && (
                 <AddressesSection
+                  key={auth.user?.id}
                   userId={String(auth.user?.id || '')}
                   pick={pickLoose}
                   language={lang}
