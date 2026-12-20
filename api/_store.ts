@@ -116,3 +116,28 @@ export function verifiedOrder(value: unknown, number?: string) {
     order_items: row.order_items,
   } as Row & { order_number: string; customer_email: string; order_items: unknown[] };
 }
+
+export function publicShipment(value: unknown) {
+  if (!value || typeof value !== 'object') return null;
+  const row = value as Record<string, unknown>;
+  if (
+    typeof row.status !== 'string' ||
+    ![
+      'READY',
+      'PICKED_UP',
+      'IN_TRANSIT',
+      'CUSTOMS',
+      'OUT_FOR_DELIVERY',
+      'DELIVERED',
+      'ISSUE',
+      'RETURNED',
+      'CANCELLED',
+    ].includes(row.status)
+  )
+    return null;
+  return Object.fromEntries(
+    ['status', 'trackingNumber', 'carrier', 'pickedUpAt', 'shippedAt', 'deliveredAt', 'updatedAt']
+      .filter((key) => typeof row[key] === 'string')
+      .map((key) => [key, String(row[key]).slice(0, 160)]),
+  );
+}

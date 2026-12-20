@@ -6,6 +6,7 @@ import {
   normalizeGuestOrderNumber,
   verifyGuestOrderToken,
 } from './_guest-order-token.js';
+import { publicShipment } from './_store.js';
 import { readNativeOrder } from './_native-orders.js';
 
 const clean = (value: unknown, max = 5000): string =>
@@ -41,7 +42,6 @@ function publicOrder(row: Record<string, unknown>) {
     'display_total',
     'display_remaining_balance',
     'display_amount_due_now',
-    'shipment',
     'verifiedAt',
   ];
   const safe = Object.fromEntries(
@@ -63,7 +63,14 @@ function publicOrder(row: Record<string, unknown>) {
         );
       })
     : [];
-  return { ...safe, items };
+  return {
+    ...safe,
+    items,
+    shipment: publicShipment(row.shipment),
+    shipments: Array.isArray(row.shipments)
+      ? row.shipments.slice(0, 50).map(publicShipment).filter(Boolean)
+      : [],
+  };
 }
 
 function orderEmail(row: Record<string, unknown>): string {

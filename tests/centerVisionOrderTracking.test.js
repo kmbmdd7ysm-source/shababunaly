@@ -70,6 +70,16 @@ describe('Center Vision verified Shababuna order status proxy', () => {
           paymentStatus: 'PAID',
           fulfillmentStatus: 'PARTIAL',
           shipment: { status: 'IN_TRANSIT', trackingNumber: 'TRACK-1' },
+          shipments: [
+            {
+              status: 'IN_TRANSIT',
+              trackingNumber: 'TRACK-1',
+              notes: 'private',
+              packages: [{ contents: 'internal' }],
+            },
+            { status: 'DELIVERED', trackingNumber: 'TRACK-2', carrier: 'Local', cost: 50 },
+            { status: 'DRAFT', trackingNumber: 'TRACK-3' },
+          ],
           customerPersonId: 'secret-person-id',
           shippingAddress: { city: 'Tripoli' },
         }),
@@ -90,6 +100,10 @@ describe('Center Vision verified Shababuna order status proxy', () => {
     );
     expect(globalThis.fetch.mock.calls[0][1].redirect).toBe('error');
     expect(response.body.shipment.trackingNumber).toBe('TRACK-1');
+    expect(response.body.shipments).toEqual([
+      { status: 'IN_TRANSIT', trackingNumber: 'TRACK-1' },
+      { status: 'DELIVERED', trackingNumber: 'TRACK-2', carrier: 'Local' },
+    ]);
     expect(Object.hasOwn(response.body, 'customerPersonId')).toBe(false);
     expect(Object.hasOwn(response.body, 'shippingAddress')).toBe(false);
   });

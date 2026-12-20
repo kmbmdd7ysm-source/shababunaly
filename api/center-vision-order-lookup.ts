@@ -1,4 +1,4 @@
-import { centerVisionApi } from './_store.js';
+import { centerVisionApi, publicShipment } from './_store.js';
 import { applyApiHeaders } from './_request-security.js';
 
 type ApiReq = { method?: string; body?: unknown };
@@ -6,30 +6,6 @@ type ApiRes = {
   setHeader: (name: string, value: string | string[]) => void;
   status: (code: number) => { json: (body: unknown) => unknown };
 };
-function publicShipment(value: unknown) {
-  if (!value || typeof value !== 'object') return null;
-  const row = value as Record<string, unknown>;
-  if (
-    typeof row.status !== 'string' ||
-    ![
-      'READY',
-      'PICKED_UP',
-      'IN_TRANSIT',
-      'CUSTOMS',
-      'OUT_FOR_DELIVERY',
-      'DELIVERED',
-      'ISSUE',
-      'RETURNED',
-      'CANCELLED',
-    ].includes(row.status)
-  )
-    return null;
-  return Object.fromEntries(
-    ['status', 'trackingNumber', 'carrier', 'pickedUpAt', 'shippedAt', 'deliveredAt', 'updatedAt']
-      .filter((key) => typeof row[key] === 'string')
-      .map((key) => [key, String(row[key]).slice(0, 160)]),
-  );
-}
 export default async function handler(req: ApiReq, res: ApiRes) {
   applyApiHeaders(res);
   res.setHeader('Cache-Control', 'no-store, max-age=0, must-revalidate');
