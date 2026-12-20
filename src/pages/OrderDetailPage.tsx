@@ -1,7 +1,8 @@
+import { readPrivateSession, savePrivateSession } from '../services/privateSession';
 import OrderShipments from '../components/account/OrderShipments';
 import type { ReactElement } from 'react';
 import { useCallback, useEffect, useState } from 'react';
-import { Link, useLocation, useParams } from 'react-router-dom';
+import { Link, useParams } from 'react-router-dom';
 import { useLanguage } from '../context/LanguageContext';
 import { useAuth } from '../context/AuthContext';
 import { getOrderDetails } from '../services/orders';
@@ -72,16 +73,10 @@ export default function OrderDetailPage(): ReactElement {
 
 function VerifiedDetail(): ReactElement {
   const { orderNumber = '' } = useParams();
-  const location = useLocation();
   const auth = useAuth();
   const { pick, lang } = useLanguage();
   const storageKey = `shababuna-order-access:${orderNumber}`;
-  const locationState = (location.state || {}) as {
-    accessToken?: string;
-  };
-  const [accessToken, setAccessToken] = useState(
-    locationState.accessToken || sessionStorage.getItem(storageKey) || '',
-  );
+  const [accessToken, setAccessToken] = useState('');
   const [email, setEmail] = useState('');
   const [state, setState] = useState<OrderDetailState>({
     state: 'loading',
@@ -105,13 +100,17 @@ function VerifiedDetail(): ReactElement {
       } = { orderNumber };
       if (auth.user?.id) detailQuery.userId = String(auth.user.id);
       if (verifiedEmail) detailQuery.email = verifiedEmail;
-      if (token) detailQuery.accessToken = token;
+      const credential =
+        token || (!verifiedEmail && !auth.user?.id ? await readPrivateSession(storageKey) : '');
+      if (credential && !auth.user?.id) detailQuery.accessToken = credential;
       const result = (await getOrderDetails(detailQuery)) as OrderDetailState & {
         accessToken?: string;
       };
-      if (result.accessToken) {
+      if (!auth.user?.id && result.accessToken) {
         setAccessToken(String(result.accessToken));
-        sessionStorage.setItem(storageKey, String(result.accessToken));
+        await savePrivateSession(storageKey, String(result.accessToken));
+      } else if (!auth.user?.id && result.order && credential) {
+        setAccessToken(credential);
       }
       setState({
         state: String(result.state || 'error'),

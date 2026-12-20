@@ -12,7 +12,7 @@ export async function fetchUsdToLydRate(): Promise<number> {
   const { data, error } = await supabase.rpc('get_public_commerce_settings', {}, { get: true });
   if (error) throw error;
   const rate =
-    data && typeof data === 'object' && data !== null && 'usd_to_lyd_rate' in data
+    data && typeof data === 'object' && 'usd_to_lyd_rate' in data
       ? (data as { usd_to_lyd_rate?: unknown }).usd_to_lyd_rate
       : undefined;
   return validateUsdToLydRate(rate);

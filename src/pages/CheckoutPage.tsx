@@ -1,3 +1,4 @@
+import { savePrivateSession } from '../services/privateSession';
 import type { ChangeEvent, ReactElement } from 'react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
@@ -549,16 +550,14 @@ export default function CheckoutPage(): ReactElement {
         );
         return;
       }
-      rememberCheckout(snapshot, number);
+      await rememberCheckout(snapshot, number);
+      if (activeScope.current !== scope) return;
       if (confirmation.accessToken && !auth.user?.id) {
-        try {
-          sessionStorage.setItem(
-            `shababuna-order-access:${number}`,
-            String(confirmation.accessToken),
-          );
-        } catch {
-          /* Tracking can still be unlocked later with order number + email. */
-        }
+        await savePrivateSession(
+          'shababuna-order-access:' + number,
+          String(confirmation.accessToken),
+        );
+        if (activeScope.current !== scope) return;
       }
       trackEvent('order_created', {
         value: total,

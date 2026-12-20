@@ -108,7 +108,7 @@ describe('independent final hardening invariants', () => {
     const source = read('src/services/formspree.ts');
     expect(source.includes('fetch(FORMSPREE_ENDPOINT')).toBe(false);
     expect(source.includes("fetch('/api/formspree'")).toBe(true);
-    expect(read('src/context/ReadinessContext.tsx').includes('https://formspree.io/')).toBe(false);
+    expect(/\bformspree\.io\b/i.test(read('src/context/ReadinessContext.tsx'))).toBe(false);
   });
 
   it('keeps quote persistence and email fallback entirely on the same-origin API', () => {

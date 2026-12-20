@@ -19,7 +19,7 @@ const writeResult = async () => {
   await mkdir('reports/browser', { recursive: true });
   await writeFile(
     `reports/browser/${resultKind}-result.json`,
-    `${JSON.stringify({ status: resultStatus, generatedAt: new Date().toISOString(), commitSha: process.env.GITHUB_SHA || null, runId: process.env.GITHUB_RUN_ID || null, target: baseURL || null, spec: joinedArgs || 'default', stats: resultStats, error: resultError || null }, null, 2)}\n`,
+    `${JSON.stringify({ status: resultStatus, generatedAt: new Date().toISOString(), commitSha: process.env.GITHUB_SHA || null, runId: process.env.GITHUB_RUN_ID || null, target: baseURL && URL.canParse(baseURL) ? new URL(baseURL).origin : null, spec: joinedArgs || 'default', stats: resultStats, error: resultError || null }, null, 2)}\n`,
   );
 };
 const external = process.env.PLAYWRIGHT_BASE_URL;
@@ -63,21 +63,19 @@ for (const signal of ['SIGINT', 'SIGTERM'])
     process.exit(130);
   });
 const waitReady = async (url) => {
-  let lastError;
+  let responded = false;
   for (let i = 0; i < 120; i += 1) {
     try {
       const response = await fetch(url, { redirect: 'manual' });
       const body = await response.text();
       if (response.ok && /<div id=["']root["']/.test(body)) return;
-      lastError = new Error(`HTTP ${response.status}; expected application HTML`);
-    } catch (error) {
-      lastError = error;
+      responded = true;
+    } catch {
+      // Retry while the local server starts. Never copy a remote response into artifacts.
     }
     await new Promise((resolve) => setTimeout(resolve, 250));
   }
-  throw new Error(
-    `Browser server readiness failed for ${url}: ${lastError?.message || 'unknown error'}`,
-  );
+  throw new Error(responded ? 'Application shell missing' : 'Server unreachable');
 };
 let baseURL = external;
 try {
@@ -104,7 +102,11 @@ try {
     server.stdout.on('data', (chunk) => process.stdout.write(`[production-test] ${chunk}`));
     server.stderr.on('data', (chunk) => process.stderr.write(`[production-test] ${chunk}`));
   }
-  log(`Browser target: ${baseURL}${external ? ' (external)' : ' (local dynamic port)'}`);
+  log(
+    external
+      ? 'Running against the configured browser target.'
+      : 'Running against a local dynamic port.',
+  );
   await waitReady(baseURL);
   log('Server readiness check passed.');
   const browser = await chromium.launch(
@@ -147,14 +149,15 @@ try {
       resultError = code === 0 ? '' : `Playwright exited with code ${code}`;
       process.exitCode = code;
     }
-  } catch (error) {
+  } catch {
     resultStatus = 'failed';
-    resultError = `Playwright JSON report missing or invalid: ${error?.message || error}`;
+    resultError = 'Playwright JSON report missing or invalid';
     process.exitCode = 1;
   }
 } catch (error) {
-  resultError = error?.stack || String(error);
-  log(`Browser execution unavailable or failed: ${resultError}`);
+  resultError = 'Browser execution unavailable or failed';
+  log(resultError);
+  console.error(error?.name || 'BrowserError');
   process.exitCode = 1;
 } finally {
   await writeFile('reports/browser-runner/last-run.txt', `${diagnostics.join('\n')}\n`);

@@ -1,9 +1,11 @@
 import { createServer } from 'node:http';
 import { spawn } from 'node:child_process';
-import { cp, mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { cp, mkdir, rm, writeFile } from 'node:fs/promises';
 import { extname, join, resolve } from 'node:path';
 import net from 'node:net';
 import { chromium } from 'playwright';
+
+import { readTestAsset } from './read-test-asset.mjs';
 
 const root = process.cwd();
 const workspace = resolve('reports/pwa-upgrade');
@@ -60,15 +62,12 @@ const handler = async (request, response) => {
   try {
     const url = new URL(request.url || '/', 'http://localhost');
     const pathname = decodeURIComponent(url.pathname);
-    if (pathname.includes('\0') || pathname.includes('..')) throw new Error('unsafe path');
-    let candidate = resolve(activeDir, `.${pathname}`);
-    if (!candidate.startsWith(activeDir)) throw new Error('unsafe path');
-    try {
-      if ((await stat(candidate)).isDirectory()) candidate = join(candidate, 'index.html');
-    } catch {
-      candidate = join(activeDir, 'index.html');
+    const asset = await readTestAsset(activeDir, pathname);
+    if (!asset) {
+      response.writeHead(404).end('Not found');
+      return;
     }
-    const body = await readFile(candidate);
+    const { filename: candidate, body } = asset;
     response.statusCode = 200;
     response.setHeader('content-type', mime[extname(candidate)] || 'application/octet-stream');
     response.setHeader(
@@ -78,9 +77,9 @@ const handler = async (request, response) => {
         : 'public, max-age=31536000, immutable',
     );
     response.end(body);
-  } catch (error) {
+  } catch {
     response.statusCode = 500;
-    response.end(String(error));
+    response.end('test_server_error');
   }
 };
 

@@ -269,6 +269,17 @@ test.describe('isolated browser contract workflows with mocked provider boundari
       expect(captured).toHaveLength(1);
       expect(captured[0].paymentMethod).toBe('cash');
       expect(captured[0].paymentPlan).toBe(plan);
+      const reference = 'SHB-20260802-0000001';
+      const sealed = await page.evaluate(() => sessionStorage.getItem('shababuna-return:guest'));
+      expect(sealed).toBeTruthy();
+      expect(sealed).not.toContain(reference);
+      expect(sealed).not.toContain(captured[0].idempotencyKey);
+      expect(sealed).not.toContain('GOAT-K03');
+      await page.goto('/checkout/success?ref=' + reference);
+      await expect(page.locator('.gw-terminal-ref')).toHaveText(reference);
+      await page.reload();
+      await expect(page.locator('.gw-terminal-ref')).toHaveText(reference);
+      expect(captured).toHaveLength(1);
     });
 
   test('card provider configuration alone cannot authorize a session or an incomplete receipt', async ({

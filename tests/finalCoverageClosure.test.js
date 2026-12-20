@@ -809,7 +809,7 @@ describe(
         vi
           .fn()
           .mockImplementation(async (url) =>
-            String(url).includes('challenges.cloudflare.com')
+            new URL(String(url), 'http://localhost').origin === 'https://challenges.cloudflare.com'
               ? reply({ success: true })
               : reply(true),
           ),

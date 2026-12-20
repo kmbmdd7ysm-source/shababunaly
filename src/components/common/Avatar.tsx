@@ -1,3 +1,4 @@
+import { profileImageSource } from '../../utils/profileImage';
 import { useEffect, useMemo, useState } from 'react';
 import { useLanguage } from '../../context/LanguageContext';
 
@@ -28,17 +29,18 @@ export default function Avatar({
   const [failed, setFailed] = useState(false);
   useEffect(() => setFailed(false), [src]);
   const initials = useMemo(() => getInitials(name), [name]);
-  const dimension =
-    AVATAR_DIMENSIONS[size as AvatarSize] || AVATAR_DIMENSIONS.medium;
+  const imageUrl = useMemo(() => profileImageSource(src), [src]);
+  const dimension = AVATAR_DIMENSIONS[size as AvatarSize] || AVATAR_DIMENSIONS.medium;
   const label = pick({
     en: `${name || 'User'} profile photo`,
     ar: `الصورة الشخصية لـ ${name || 'المستخدم'}`,
   });
   return (
     <span className={`avatar avatar-${size} ${className}`.trim()} role="img" aria-label={label}>
-      {src && !failed ? (
+      {imageUrl && !failed ? (
         <img
-          src={src}
+          src={imageUrl}
+          referrerPolicy="no-referrer"
           alt=""
           width={dimension}
           height={dimension}

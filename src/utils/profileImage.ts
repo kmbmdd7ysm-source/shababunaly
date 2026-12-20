@@ -24,13 +24,40 @@ export async function validateProfileImage(
   if (!file || !String(file.type || '').startsWith('image/'))
     return { valid: false, reason: 'type' };
   if (file.size > PROFILE_IMAGE_MAX_BYTES) return { valid: false, reason: 'size' };
-  if (!PROFILE_IMAGE_TYPES.includes(file.type)) return { valid: true };
+  if (!PROFILE_IMAGE_TYPES.includes(file.type)) return { valid: false, reason: 'type' };
   const bytes = new Uint8Array(await file.slice(0, 16).arrayBuffer());
   const signatureValid =
     (file.type === 'image/jpeg' && SIGNATURES.jpeg(bytes)) ||
     (file.type === 'image/png' && SIGNATURES.png(bytes)) ||
     (file.type === 'image/webp' && SIGNATURES.webp(bytes));
   return signatureValid ? { valid: true } : { valid: false, reason: 'signature' };
+}
+
+// Reconstruct an image URL from an allowed raster format. Never render SVG,
+// arbitrary data documents, blob strings from metadata or protocol-relative links.
+export function profileImageSource(value: string | undefined): string {
+  if (!value || value.length > 2_000_000 || /[<>"'\\\s]/u.test(value)) return '';
+  try {
+    if (value.startsWith('data:')) {
+      const comma = value.indexOf(',');
+      const mime = value.slice(5, comma).split(';')[0] || '';
+      if (
+        !PROFILE_IMAGE_TYPES.includes(mime) ||
+        value.slice(0, comma) !== 'data:' + mime + ';base64'
+      )
+        return '';
+      const payload = value.slice(comma + 1);
+      if (!payload || !/^[A-Za-z0-9+/]+={0,2}$/.test(payload)) return '';
+      const header = Uint8Array.from(atob(payload.slice(0, 24)), (c) => c.charCodeAt(0));
+      const format = mime === 'image/jpeg' ? 'jpeg' : mime === 'image/png' ? 'png' : 'webp';
+      if (!SIGNATURES[format](header)) return '';
+      return 'data:image/' + format + ';base64,' + payload;
+    }
+    const url = new URL(value);
+    return url.protocol === 'https:' && !url.username && !url.password ? url.href : '';
+  } catch {
+    return '';
+  }
 }
 
 interface DrawableSource {

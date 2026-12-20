@@ -190,7 +190,8 @@ describe('remaining special-request branches', { concurrency: false }, () => {
       vi.fn().mockImplementation(async (url) => {
         const target = String(url);
         if (target.includes('consume_edge_rate_limit')) return reply(true);
-        if (target.includes('challenges.cloudflare.com')) return reply({ success: true });
+        if (new URL(target, 'http://localhost').origin === 'https://challenges.cloudflare.com')
+          return reply({ success: true });
         return reply([]);
       }),
     );

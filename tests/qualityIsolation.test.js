@@ -17,7 +17,7 @@ test('required source scan rejects empty roots and detects nested TSX and API co
   assert.match(run().stderr, /No source files.*api/);
   writeFileSync(join(cwd, 'api/test.ts'), 'export {}');
   assert.equal(run().status, 0);
-  writeFileSync(join(cwd, 'src/pages/page.tsx'), '// FIX' + 'ME');
+  writeFileSync(join(cwd, 'src/pages/page.tsx'), ['// FIX', 'ME'].join(''));
   const result = run();
   assert.match(result.stderr, /page\.tsx/);
   assert.equal(result.status, 1);

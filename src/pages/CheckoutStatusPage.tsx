@@ -43,14 +43,16 @@ export default function CheckoutStatusPage({ status = 'success' }) {
   useEffect(() => {
     setResult(null);
     if (cancelled || auth.loading || !hydrated) return;
-    const pending = pendingCheckout(owner);
-    if (!pending || !ref || pending.number !== ref) return;
+    if (!ref) return;
     const controller = new AbortController();
-    void verifyCheckout(pending, accountId, controller.signal).then((state) => {
+    void (async () => {
+      const pending = await pendingCheckout(owner);
+      if (controller.signal.aborted || !pending || pending.number !== ref) return;
+      const state = await verifyCheckout(pending, accountId, controller.signal);
       if (controller.signal.aborted || state === 'unknown') return;
       setResult({ owner, state, number: pending.number, ref });
       if (state === 'paid' || state === 'received') settleCheckout(pending, pending.number);
-    });
+    })();
     return () => controller.abort();
   }, [accountId, auth.loading, cancelled, hydrated, owner, ref, settleCheckout]);
   const verified =

@@ -756,5 +756,5 @@ export async function getTeamLocker(
     .eq('status', 'active')
     .order('sort_order', { ascending: true });
   if (productsError) throw productsError;
-  return { store: (store || null) as Row | null, products: (products || []) as Row[] };
+  return { store: store as Row, products: (products || []) as Row[] };
 }

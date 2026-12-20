@@ -1,8 +1,8 @@
 import { gzipSync } from 'node:zlib';
 import { createServer } from 'node:http';
-import { readFile, stat } from 'node:fs/promises';
+import { readTestAsset } from './read-test-asset.mjs';
 import { existsSync } from 'node:fs';
-import { extname, join, normalize, resolve } from 'node:path';
+import { extname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 const host = process.env.TEST_SERVER_HOST || '127.0.0.1';
@@ -107,35 +107,15 @@ const serveApi = async (req, res, url) => {
   return true;
 };
 
-const safeStaticPath = (pathname) => {
-  const decoded = decodeURIComponent(pathname).replaceAll('\\', '/');
-  const clean = normalize(decoded)
-    .replace(/^(\.\.(\/|\\|$))+/, '')
-    .replace(/^\/+/, '');
-  const target = resolve(root, clean || 'index.html');
-  return target.startsWith(root) ? target : null;
-};
-
 const serveStatic = async (req, res, url) => {
-  let target = safeStaticPath(url.pathname);
-  if (!target) {
-    res.statusCode = 400;
-    res.end('Bad request');
-    return;
-  }
   try {
-    const info = await stat(target);
-    if (info.isDirectory()) target = join(target, 'index.html');
-  } catch {
-    if (extname(url.pathname)) {
+    const asset = await readTestAsset(root, decodeURIComponent(url.pathname));
+    if (!asset) {
       res.statusCode = 404;
       res.end('Not found');
       return;
     }
-    target = join(root, 'index.html');
-  }
-  try {
-    const data = await readFile(target);
+    const { filename: target, body: data } = asset;
     const type = mime.get(extname(target).toLowerCase()) || 'application/octet-stream';
     res.setHeader('Content-Type', type);
     if (/\/assets\//.test(url.pathname))
@@ -168,15 +148,7 @@ const server = createServer(async (req, res) => {
     console.error(error);
     if (!res.headersSent) res.setHeader('Content-Type', 'application/json; charset=utf-8');
     res.statusCode = error?.status || 500;
-    res.end(
-      JSON.stringify({
-        ok: false,
-        error:
-          process.env.NODE_ENV === 'production'
-            ? 'test_server_error'
-            : String(error?.message || error),
-      }),
-    );
+    res.end(JSON.stringify({ ok: false, error: 'test_server_error' }));
   }
 });
 server.listen(port, host, () =>

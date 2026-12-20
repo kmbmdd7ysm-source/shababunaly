@@ -1,3 +1,4 @@
+import { savePrivateSession } from '../services/privateSession';
 import type { FormEvent, ReactElement, ChangeEvent } from 'react';
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
@@ -36,9 +37,19 @@ export default function OrderTrackingPage(): ReactElement {
   }[lang];
   const auth = useAuth();
   const navigate = useNavigate();
-  const [orderNumber, setOrderNumber] = useState(
-    () => pendingCheckout(checkoutOwner(auth.user?.id))?.number || '',
-  );
+  const [orderNumber, setOrderNumber] = useState('');
+  const owner = checkoutOwner(auth.user?.id);
+  useEffect(() => {
+    setOrderNumber('');
+    if (auth.loading) return;
+    let active = true;
+    void pendingCheckout(owner).then((pending) => {
+      if (active && pending) setOrderNumber((current) => current || pending.number);
+    });
+    return () => {
+      active = false;
+    };
+  }, [owner, auth.loading]);
   const [email, setEmail] = useState('');
   const [lookup, setLookup] = useState<{
     state: string;
@@ -87,9 +98,9 @@ export default function OrderTrackingPage(): ReactElement {
     if (order) {
       const number = String(order.orderNumber || order.order_number || orderNumber).trim();
       if (accessToken) {
-        sessionStorage.setItem(`shababuna-order-access:${number}`, String(accessToken));
+        await savePrivateSession(`shababuna-order-access:${number}`, String(accessToken));
       }
-      navigate('/order-tracking/' + encodeURIComponent(number), { state: { accessToken } });
+      navigate('/order-tracking/' + encodeURIComponent(number));
     }
   };
 

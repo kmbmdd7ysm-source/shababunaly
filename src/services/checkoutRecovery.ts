@@ -1,3 +1,4 @@
+import { savePrivateSession, readPrivateSession } from './privateSession.ts';
 import type { CartItem } from '../context/CartContext';
 import { readScoped, writeScoped } from './sync/storage.ts';
 
@@ -61,11 +62,22 @@ export async function prepareCheckout(items: CartItem[], owner: string, details:
 
 const storageKey = (owner: string) => 'shababuna-return:' + owner;
 export function rememberCheckout(snapshot: Snapshot, number: string) {
-  sessionStorage.setItem(storageKey(snapshot.owner), JSON.stringify({ ...snapshot, number }));
+  if (!/^SHB-\d{8}-\d{7}$/.test(number)) throw new Error('invalid_receipt_reference');
+  return savePrivateSession(
+    storageKey(snapshot.owner),
+    JSON.stringify({
+      owner: snapshot.owner,
+      requestId: snapshot.requestId,
+      lines: snapshot.lines,
+      number,
+    }),
+  );
 }
-export function pendingCheckout(owner: string): (Snapshot & { number: string }) | null {
+export async function pendingCheckout(
+  owner: string,
+): Promise<(Snapshot & { number: string }) | null> {
   try {
-    const parsed = JSON.parse(sessionStorage.getItem(storageKey(owner)) || 'null');
+    const parsed = JSON.parse((await readPrivateSession(storageKey(owner))) || 'null');
     return parsed?.owner === owner &&
       /^SHB-\d{8}-\d{7}$/.test(parsed.number) &&
       Array.isArray(parsed.lines)

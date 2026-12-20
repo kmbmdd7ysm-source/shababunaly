@@ -245,12 +245,6 @@ export default function AccountPage(): ReactElement {
     else nextParams.set('section', nextSection);
     setParams(nextParams);
   };
-  useEffect(
-    () => () => {
-      if (photoPreview) URL.revokeObjectURL(photoPreview);
-    },
-    [photoPreview],
-  );
   const loadId = useRef(0);
   const [pagination, setPagination] = useState({
     total: 0,
@@ -288,7 +282,6 @@ export default function AccountPage(): ReactElement {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- intentional dependency scope
   }, [auth.user?.id]);
   const clearPhotoPreview = () => {
-    if (photoPreview) URL.revokeObjectURL(photoPreview);
     setPhotoPreview('');
   };
   const t = useMemo(
@@ -584,12 +577,15 @@ export default function AccountPage(): ReactElement {
                         ref={photoRef}
                         className="sb-photo-upload__input"
                         type="file"
-                        accept="image/*"
+                        accept="image/jpeg,image/png,image/webp"
                         onChange={(e) => {
                           void (async () => {
-                            const f = e.target.files?.[0];
+                            const input = e.currentTarget;
+                            const f = input.files?.[0];
+                            clearPhotoPreview();
                             if (!f) return;
                             const result = await validateProfileImage(f);
+                            if (input.files?.[0] !== f) return;
                             if (!result.valid) {
                               const message =
                                 result.reason === 'signature'
@@ -602,13 +598,26 @@ export default function AccountPage(): ReactElement {
                                       ar: 'اختر صورة بصيغة JPG أو PNG أو WebP.',
                                     });
                               setMsg(message);
-                              e.target.value = '';
+                              input.value = '';
                               focusField(photoRef);
                               return;
                             }
-                            if (photoPreview) URL.revokeObjectURL(photoPreview);
-                            setPhotoPreview(URL.createObjectURL(f));
-                            setMsg('');
+                            try {
+                              const safePreview = await createProfileImageDataUrl(f);
+                              if (input.files?.[0] !== f) return;
+                              setPhotoPreview(safePreview);
+                              setMsg('');
+                            } catch {
+                              if (input.files?.[0] !== f) return;
+                              input.value = '';
+                              clearPhotoPreview();
+                              setMsg(
+                                pick({
+                                  en: 'This file is not a valid image.',
+                                  ar: 'هذا الملف ليس صورة صالحة.',
+                                }),
+                              );
+                            }
                           })();
                         }}
                       />
@@ -631,7 +640,13 @@ export default function AccountPage(): ReactElement {
                         height={320}
                         decoding="async"
                       />
-                      <button type="button" onClick={clearPhotoPreview}>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (photoRef.current) photoRef.current.value = '';
+                          clearPhotoPreview();
+                        }}
+                      >
                         {pick({ en: 'Remove', ar: 'إزالة' })}
                       </button>
                     </div>
@@ -883,7 +898,7 @@ export default function AccountPage(): ReactElement {
               <span>{pick({ en: 'Change photo', ar: 'تغيير الصورة' })}</span>
               <input
                 type="file"
-                accept="image/*"
+                accept="image/jpeg,image/png,image/webp"
                 disabled={busy}
                 aria-label={pick({ en: 'Choose profile photo', ar: 'اختر صورة شخصية' })}
                 onChange={(event) => {
@@ -893,9 +908,7 @@ export default function AccountPage(): ReactElement {
                     if (!file) return;
 
                     const previousAvatar = profile.avatarUrl;
-                    const previewUrl = URL.createObjectURL(file);
                     clearPhotoPreview();
-                    setPhotoPreview(previewUrl);
                     setBusy(true);
                     setMsg(pick({ en: 'Saving profile photo…', ar: 'جارٍ حفظ الصورة الشخصية…' }));
 
@@ -903,6 +916,7 @@ export default function AccountPage(): ReactElement {
                       const validation = await validateProfileImage(file);
                       if (!validation.valid) throw new Error('invalid_profile_image');
                       const avatarUrl = await createProfileImageDataUrl(file);
+                      setPhotoPreview(avatarUrl);
                       const nextProfile = {
                         ...profile,
                         avatarUrl,

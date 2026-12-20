@@ -140,7 +140,7 @@ record(
   'forms:no-browser-third-party-post',
   !formspree.includes('fetch(FORMSPREE_ENDPOINT') &&
     formspree.includes("fetch('/api/formspree'") &&
-    !read('src/context/ReadinessContext.tsx').includes('https://formspree.io/'),
+    !/\bformspree\.io\b/i.test(read('src/context/ReadinessContext.tsx')),
 );
 record(
   'quotes:server-only-fallback',
