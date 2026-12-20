@@ -170,16 +170,26 @@ export function CartProvider({ children }: { children?: ReactNode }) {
     ready.current = false;
     setHydrationReady(false);
     const saved = readScoped<CartItem[]>(STORAGE_KEYS.cart, scope, []);
-    dispatch({
-      type: 'REPLACE',
-      items: Array.isArray(saved)
-        ? saved.map((line) => ({ ...line, lineId: line.lineId || crypto.randomUUID() }))
-        : [],
-    });
+    let initial = Array.isArray(saved) ? saved : [];
+    // The first render is a read, not a cart edit. Assign missing identifiers
+    // only if this is still the stored revision. Never persist a stale render.
+    if (initial.some((line) => !line.lineId)) {
+      const latest = readScoped<CartItem[]>(STORAGE_KEYS.cart, scope, []);
+      if (JSON.stringify(latest) === JSON.stringify(initial)) {
+        initial = initial.map((line) =>
+          line.lineId ? line : { ...line, lineId: crypto.randomUUID() },
+        );
+        writeScoped(STORAGE_KEYS.cart, scope, initial);
+      } else {
+        initial = Array.isArray(latest) ? latest : [];
+      }
+    }
+    storedSnapshots.current.add(initial);
+    dispatch({ type: 'REPLACE', items: initial });
     priorScope.current = scope;
     // Persistence effects from the scope-changing render run before this
     // microtask, so they cannot overwrite the newly selected scope with the
-    // previous scope's cart. The following render persists only hydrated data.
+    // previous scope's cart. Only subsequent user edits are persisted.
     queueMicrotask(() => {
       if (hydrationVersion.current !== version) return;
       ready.current = true;
