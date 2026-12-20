@@ -71,7 +71,7 @@ const asFeatureList = (product: CatalogProduct | undefined, lang: string): strin
 
 export default function ProductPage(): ReactElement {
   const { slug } = useParams();
-  const { getProduct, relatedProducts, isLowStock } = useCatalog();
+  const { getProduct, relatedProducts, isLowStock, capabilities } = useCatalog();
   const [searchParams, setSearchParams] = useSearchParams();
   const { t, pick, lang } = useLanguage();
   const productCopy = (t.product || {}) as Record<string, string>;
@@ -157,7 +157,10 @@ export default function ProductPage(): ReactElement {
     return matching.reduce((sum, variant) => sum + Number(variant.stock || 0), 0);
   };
 
-  const reservationAvailable = product.reservationAvailable === true;
+  const reservationAvailable = matchedVariant
+    ? matchedVariant.availabilityState === 'preorder'
+    : product.reservationAvailable === true;
+  const browsing = !capabilities.cart || product.legacyLha === true;
   const comingSoon = product.comingSoon === true || product.status === 'coming_soon';
   const soldOut =
     !comingSoon &&
@@ -179,7 +182,10 @@ export default function ProductPage(): ReactElement {
   const onSale = Boolean(activeCompareAt && activeCompareAt > activePrice);
   const maxStock = getVariantPurchaseLimit(matchedVariant);
   const isLibya = countryCode === 'LY';
-  const showReady = isLibya && product.readyToShip;
+  const showReady =
+    isLibya &&
+    !reservationAvailable &&
+    (product.readyToShip || matchedVariant?.readyToShip === true);
 
   const cat = getCategory(String(product.category || ''));
   const sub = getSubcategory(String(product.category || ''), String(product.subcategory || ''));
@@ -200,7 +206,7 @@ export default function ProductPage(): ReactElement {
   };
 
   const addToCart = () => {
-    if (soldOut || comingSoon || quoteOnly || adding) return;
+    if (browsing || soldOut || comingSoon || quoteOnly || adding) return;
     if (needsColor && !color) return setError(productCopy.chooseColor || '');
     if (needsSize && !size) {
       setError(productCopy.chooseSize || pick({ en: 'Choose a size', ar: 'اختر المقاس' }));
@@ -247,7 +253,7 @@ export default function ProductPage(): ReactElement {
       href: `/products/${product.slug}`,
       quantity: qty,
       purchaseMode,
-      readyToShip: product.readyToShip === true,
+      readyToShip: matchedVariant.readyToShip === true,
       reservationAvailable,
       customizable: product.customizable === true,
       madeInUSA:
@@ -256,7 +262,11 @@ export default function ProductPage(): ReactElement {
         Boolean(product.claimEvidenceReference),
       largeEquipment: product.largeEquipment === true,
       deliveryProfile:
-        isWholesale || reservationAvailable ? 'custom' : product.readyToShip ? 'ready' : 'standard',
+        isWholesale || reservationAvailable
+          ? 'custom'
+          : matchedVariant.readyToShip
+            ? 'ready'
+            : 'standard',
     } as CartItem);
     trackEvent('add_to_cart', {
       item_id: product.id,
@@ -322,7 +332,7 @@ export default function ProductPage(): ReactElement {
     },
   ].filter((entry): entry is { title: string; content: ReactElement } => Boolean(entry));
 
-  const purchasable = !comingSoon && !soldOut && !quoteOnly;
+  const purchasable = !browsing && !comingSoon && !soldOut && !quoteOnly;
 
   const canUseAdvancedViewer = ['SPIN_360', 'MODEL_3D', 'VIDEO_GALLERY', 'HYBRID'].includes(
     mediaMode,
@@ -499,7 +509,14 @@ export default function ProductPage(): ReactElement {
               </div>
 
               <div className="pdx-status-row">
-                {reservationAvailable ? (
+                {browsing && !soldOut && !quoteOnly && !comingSoon ? (
+                  <span role="status">
+                    {pick({
+                      en: 'Preview only. Ordering is currently closed.',
+                      ar: 'للعرض فقط. الطلبات متوقفة حالياً.',
+                    })}
+                  </span>
+                ) : !browsing && reservationAvailable ? (
                   <span className="pdx-ready">
                     <i className="ready-dot" />
                     {pick({ en: 'Available by reservation', ar: 'متوفر بالحجز' })}
@@ -519,12 +536,17 @@ export default function ProductPage(): ReactElement {
               </div>
 
               <p className="pdx-description">
-                {reservationAvailable
+                {browsing && reservationAvailable
                   ? pick({
-                      en: `${String(product.brand || '')} basketball product available by reservation through Shababuna.`,
-                      ar: `منتج كرة سلة من ${String(product.brand || '')} متوفر بالحجز عبر شبابنا.`,
+                      en: 'Explore this basketball shoe and save it to your favourites.',
+                      ar: 'تعرّف على حذاء كرة السلة واحفظه في المفضلة.',
                     })
-                  : pick(product.description as { en?: string; ar?: string })}
+                  : reservationAvailable
+                    ? pick({
+                        en: `${String(product.brand || '')} basketball product available by reservation through Shababuna.`,
+                        ar: `منتج كرة سلة من ${String(product.brand || '')} متوفر بالحجز عبر شبابنا.`,
+                      })
+                    : pick(product.description as { en?: string; ar?: string })}
               </p>
             </div>
 

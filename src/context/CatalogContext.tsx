@@ -24,6 +24,7 @@ import {
   type ProductLike,
 } from '../utils/productEligibility.ts';
 import { applySiteRatePricing } from '../utils/siteRatePricing.ts';
+import { useLocation } from 'react-router-dom';
 import { useCommerce } from './CommerceContext.tsx';
 
 type LocaleText = { en?: string; ar?: string } | string | null | undefined;
@@ -71,7 +72,21 @@ type CatalogRow = Record<string, unknown> & {
   variant_data?: unknown;
 };
 
+const browseOnly = { cart: false, checkout: false, cod: false, internationalQuote: false };
+function releaseControls(value: unknown) {
+  const raw = asRecord(value);
+  const cart = raw.cart === true;
+  const checkout = cart && raw.checkout === true;
+  return {
+    cart,
+    checkout,
+    cod: checkout && raw.cod === true,
+    internationalQuote: checkout && raw.internationalQuote === true,
+  };
+}
+
 export type CatalogContextValue = {
+  capabilities: typeof browseOnly;
   products: CatalogProduct[];
   status: string;
   error: unknown;
@@ -526,13 +541,9 @@ export function storeProducts(base: CatalogProduct[], feed: unknown[]): CatalogP
     if (product.legacyLha) return [failClosedTrackedInventory(product)];
     const variants = (product.variants || []).flatMap((variant) => {
       const offer = records.get(product.slug + ':' + variant.sku);
-      if (
-        !offer ||
-        offer.preorder !== Boolean(product.reservationAvailable) ||
-        variant.active === false
-      )
+      if (!offer || (offer.preorder && !product.reservationAvailable) || variant.active === false)
         return [];
-      const stock = Number(offer.available);
+      const stock = offer.preorder ? 0 : Number(offer.available);
       return [
         {
           ...variant,
@@ -550,7 +561,7 @@ export function storeProducts(base: CatalogProduct[], feed: unknown[]): CatalogP
     });
     if (!variants.length) return [];
     const stock = variants.reduce((sum, v) => sum + v.stock, 0);
-    const preorder = Boolean(product.reservationAvailable);
+    const preorder = variants.some((v) => v.availabilityState === 'preorder');
     const wholesale =
       product.wholesaleAvailable === true &&
       variants.every((v) => Number(v.wholesaleMin) > 0 && Number(v.wholesalePrice) > 0);
@@ -558,6 +569,7 @@ export function storeProducts(base: CatalogProduct[], feed: unknown[]): CatalogP
       {
         ...product,
         variants,
+        reservationAvailable: preorder,
         stock,
         inventoryTracking: !preorder,
         inventoryVerified: !preorder,
@@ -581,6 +593,8 @@ export function storeProducts(base: CatalogProduct[], feed: unknown[]): CatalogP
 
 export function CatalogProvider({ children }: { children?: ReactNode }) {
   const commerce = useCommerce();
+  const { pathname } = useLocation();
+  const enrich = /^\/(shop|discover|search|products)(\/|$)/.test(pathname);
   const { acceptPolicy } = commerce;
   const [sourceProducts, setSourceProducts] = useState<CatalogProduct[]>(
     () => SAFE_FALLBACK_PRODUCTS,
@@ -601,6 +615,7 @@ export function CatalogProvider({ children }: { children?: ReactNode }) {
       }),
     [sourceProducts, commerce.usdToLydRate, commerce.rateReady],
   );
+  const [capabilities, setCapabilities] = useState(browseOnly);
   const [status, setStatus] = useState('static');
   const [error, setError] = useState<unknown>(null);
   const [updatedAt, setUpdatedAt] = useState<string | null>(null);
@@ -623,6 +638,7 @@ export function CatalogProvider({ children }: { children?: ReactNode }) {
         const merged = storeProducts(BASE_PRODUCTS, result.variants);
         if (current !== revision.current) return published.current ?? SAFE_FALLBACK_PRODUCTS;
         acceptPolicy(result.policy);
+        setCapabilities(releaseControls(result.capabilities));
         published.current = merged;
         const withMarketplace = mergeMarketplaceProducts(merged, marketplaceProductsRef.current);
         setSourceProducts(withMarketplace);
@@ -637,6 +653,7 @@ export function CatalogProvider({ children }: { children?: ReactNode }) {
         // During an outage retain the last confirmed assortment, including an empty one.
         const browsing =
           published.current?.map(failClosedTrackedInventory) ?? SAFE_FALLBACK_PRODUCTS;
+        setCapabilities(browseOnly);
         setSourceProducts(browsing);
         setError(nextError);
         setStatus('static');
@@ -647,6 +664,7 @@ export function CatalogProvider({ children }: { children?: ReactNode }) {
   );
 
   useEffect(() => {
+    if (!enrich || marketplaceProductsRef.current.length) return;
     const controller = new AbortController();
     let cancelled = false;
 
@@ -690,7 +708,7 @@ export function CatalogProvider({ children }: { children?: ReactNode }) {
       if (typeof window.cancelIdleCallback === 'function') window.cancelIdleCallback(idleId);
       else window.clearTimeout(idleId);
     };
-  }, []);
+  }, [enrich]);
 
   useEffect(() => {
     let cancelled = false;
@@ -703,7 +721,8 @@ export function CatalogProvider({ children }: { children?: ReactNode }) {
         if (document.visibilityState === 'visible') void refresh({ quiet: true });
       }, REFRESH_MS);
     };
-    if (typeof window.requestIdleCallback === 'function')
+    if (/^\/(products|checkout|cart)(\/|$)/.test(window.location.pathname)) start();
+    else if (typeof window.requestIdleCallback === 'function')
       idleId = window.requestIdleCallback(start, { timeout: 1800 });
     else timer = window.setTimeout(start, 900);
     return () => {
@@ -714,6 +733,18 @@ export function CatalogProvider({ children }: { children?: ReactNode }) {
         window.clearTimeout(timer);
         window.clearInterval(timer);
       }
+    };
+  }, [refresh]);
+
+  useEffect(() => {
+    const resume = () => {
+      if (document.visibilityState === 'visible') void refresh({ quiet: true });
+    };
+    window.addEventListener('online', resume);
+    document.addEventListener('visibilitychange', resume);
+    return () => {
+      window.removeEventListener('online', resume);
+      document.removeEventListener('visibilitychange', resume);
     };
   }, [refresh]);
 
@@ -745,6 +776,7 @@ export function CatalogProvider({ children }: { children?: ReactNode }) {
     return {
       products: visualProducts,
       status,
+      capabilities,
       error,
       updatedAt,
       refresh,
@@ -795,7 +827,7 @@ export function CatalogProvider({ children }: { children?: ReactNode }) {
         return types.length ? types : staticProductTypes;
       })(),
     };
-  }, [products, status, error, updatedAt, refresh]);
+  }, [products, status, capabilities, error, updatedAt, refresh]);
 
   return <CatalogContext.Provider value={value}>{children}</CatalogContext.Provider>;
 }

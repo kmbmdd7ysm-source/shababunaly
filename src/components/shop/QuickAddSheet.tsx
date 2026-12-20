@@ -64,7 +64,9 @@ export default function QuickAddSheet({
     [product],
   );
   const colors = useMemo(() => {
-    const keys = [...new Set(variants.map((variant) => String(variant.color || '')).filter(Boolean))];
+    const keys = [
+      ...new Set(variants.map((variant) => String(variant.color || '')).filter(Boolean)),
+    ];
     return keys.map((key) => {
       const meta = (product.colors || []).find((color) => color.key === key);
       return {
@@ -77,15 +79,14 @@ export default function QuickAddSheet({
   }, [product.colors, variants]);
   const [color, setColor] = useState(String(colors[0]?.key || ''));
   const sizes = useMemo(
-    () =>
-      [
-        ...new Set(
-          variants
-            .filter((variant) => !color || String(variant.color || '') === color)
-            .map((variant) => String(variant.size || ''))
-            .filter(Boolean),
-        ),
-      ],
+    () => [
+      ...new Set(
+        variants
+          .filter((variant) => !color || String(variant.color || '') === color)
+          .map((variant) => String(variant.size || ''))
+          .filter(Boolean),
+      ),
+    ],
     [variants, color],
   );
   const [size, setSize] = useState(String(sizes[0] || ''));
@@ -115,12 +116,10 @@ export default function QuickAddSheet({
 
   const selected =
     variants.find(
-      (variant) =>
-        String(variant.color || '') === color && String(variant.size || '') === size,
+      (variant) => String(variant.color || '') === color && String(variant.size || '') === size,
     ) || null;
   const unitPrice = Number(selected?.unitPrice ?? product.price ?? 0);
-  const image =
-    colors.find((entry) => entry.key === color)?.image || product.image || '';
+  const image = colors.find((entry) => entry.key === color)?.image || product.image || '';
 
   const commit = () => {
     if (!selected || status === 'adding' || !Number.isFinite(unitPrice) || unitPrice <= 0) return;
@@ -134,27 +133,35 @@ export default function QuickAddSheet({
       image: String(image || ''),
       price: unitPrice,
       retailPrice: unitPrice,
-      wholesalePrice:
-        Number(selected.wholesalePrice ?? product.wholesalePrice ?? 0) || null,
+      wholesalePrice: Number(selected.wholesalePrice ?? product.wholesalePrice ?? 0) || null,
       size,
       color,
       sku: String(selected.sku || ''),
-      maxStock: getVariantPurchaseLimit(selected as import('../../utils/productEligibility').VariantLike),
+      maxStock: getVariantPurchaseLimit(
+        selected as import('../../utils/productEligibility').VariantLike,
+      ),
       inventoryTracking: selected.inventoryTracking !== false,
       inventoryPoolKey: selected.inventoryPoolKey ? String(selected.inventoryPoolKey) : undefined,
-      inventoryPoolStock: Number.isFinite(Number(selected.inventoryPoolStock)) ? Number(selected.inventoryPoolStock) : undefined,
+      inventoryPoolStock: Number.isFinite(Number(selected.inventoryPoolStock))
+        ? Number(selected.inventoryPoolStock)
+        : undefined,
       href: `/products/${String(product.slug || '')}`,
       quantity: 1,
       purchaseMode: 'retail',
-      readyToShip: product.readyToShip === true && selected.readyToShip !== false,
-      reservationAvailable: product.reservationAvailable === true,
+      readyToShip: selected.readyToShip === true,
+      reservationAvailable: selected.availabilityState === 'preorder',
       customizable: product.customizable === true,
       madeInUSA:
         product.madeInUSA === true &&
         product.claimVerified === true &&
         Boolean(product.claimEvidenceReference),
       largeEquipment: product.largeEquipment === true,
-      deliveryProfile: product.reservationAvailable === true ? 'custom' : product.readyToShip ? 'ready' : 'standard',
+      deliveryProfile:
+        product.reservationAvailable === true
+          ? 'custom'
+          : product.readyToShip
+            ? 'ready'
+            : 'standard',
     });
     window.setTimeout(() => {
       setStatus('added');
@@ -180,7 +187,11 @@ export default function QuickAddSheet({
       >
         <div className="gw-quick-sheet-head">
           <div>
-            <p className="gw-spec">{product.reservationAvailable === true ? pick({ en: 'Reservation order', ar: 'طلب بالحجز' }) : pick({ en: 'Quick add', ar: 'إضافة سريعة' })}</p>
+            <p className="gw-spec">
+              {product.reservationAvailable === true
+                ? pick({ en: 'Reservation order', ar: 'طلب بالحجز' })
+                : pick({ en: 'Quick add', ar: 'إضافة سريعة' })}
+            </p>
             <h2 id={titleId}>{pick(product.name as { en?: string; ar?: string })}</h2>
           </div>
           <button
@@ -254,7 +265,6 @@ export default function QuickAddSheet({
                   : pick({ en: 'Add to bag', ar: 'أضف إلى الحقيبة' })}
           </button>
         </div>
-
       </div>
     </div>
   );

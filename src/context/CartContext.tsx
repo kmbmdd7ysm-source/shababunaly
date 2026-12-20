@@ -16,13 +16,8 @@ import { useAuth } from './AuthContext';
 import { useCatalog } from './CatalogContext';
 import { readScoped, writeScoped, createChannel, scopeKey } from '../services/sync/storage.ts';
 import { cartRequiresPhysicalShipping, type FulfillmentItem } from '../utils/fulfillment.ts';
-import {
-  getVariantPurchaseLimit,
-  isVariantPurchasable,
-  type ProductLike,
-  type VariantLike,
-} from '../utils/productEligibility.ts';
-import { enforceInventoryPools, getMaxInventoryPoolQuantity } from '../utils/inventoryPools.ts';
+import { reviewCart } from '../utils/cartReview';
+import { getMaxInventoryPoolQuantity } from '../utils/inventoryPools.ts';
 
 export type CartItem = {
   lineId?: string | undefined;
@@ -48,6 +43,7 @@ export type CartItem = {
   reservationAvailable?: boolean;
   deliveryProfile?: string;
   unavailable?: boolean;
+  offer?: { price: number; quantity: number; preorder: boolean } | null;
   updatedAt?: string;
   [key: string]: unknown;
 };
@@ -58,11 +54,12 @@ type CartAction =
   | { type: 'REMOVE'; key: string }
   | { type: 'CLEAR' }
   | { type: 'REPLACE'; items: CartItem[] }
-  | { type: 'RECONCILE_CATALOG'; byId: Map<string, Record<string, unknown>> };
+  | { type: 'ACCEPT_OFFER'; key: string; offer: NonNullable<CartItem['offer']> };
 
 export type CartContextValue = {
   items: CartItem[];
   addItem: (item: CartItem, options?: { openDrawer?: boolean }) => void;
+  acceptOffer: (item: CartItem) => void;
   updateQuantity: (key: string, quantity: number) => void;
   removeItem: (key: string) => void;
   clearCart: () => void;
@@ -121,6 +118,18 @@ function reducer(state: CartItem[], action: CartAction): CartItem[] {
         },
       ];
     }
+    case 'ACCEPT_OFFER':
+      return state.map((line) =>
+        line.key === action.key
+          ? {
+              ...line,
+              price: action.offer.price,
+              quantity: action.offer.quantity,
+              reservationAvailable: action.offer.preorder,
+              updatedAt: new Date().toISOString(),
+            }
+          : line,
+      );
     case 'UPDATE_QTY':
       return state.map((i) => {
         if (i.key !== action.key) return i;
@@ -137,61 +146,6 @@ function reducer(state: CartItem[], action: CartAction): CartItem[] {
       return [];
     case 'REPLACE':
       return Array.isArray(action.items) ? action.items : state;
-    case 'RECONCILE_CATALOG':
-      return enforceInventoryPools(
-        state.map((item): CartItem => {
-          if (item.type !== 'product') return item;
-          const product = action.byId.get(item.id) as Record<string, unknown> | undefined;
-          if (!product) return { ...item, unavailable: true, maxStock: 0 };
-          const variants = Array.isArray(product.variants)
-            ? (product.variants as Array<Record<string, unknown>>)
-            : [];
-          const variant = variants.find((entry) => entry.sku === item.sku);
-          if (!variant) return { ...item, unavailable: true, maxStock: 0 };
-          const wholesale = item.purchaseMode === 'wholesale';
-          const retailPrice = Number(variant.unitPrice ?? product.price);
-          const wholesalePrice = Number(variant.wholesalePrice ?? product.wholesalePrice ?? 0);
-          const price = wholesale && wholesalePrice > 0 ? wholesalePrice : retailPrice;
-          const tracked = variant.inventoryTracking !== false;
-          const purchasable = isVariantPurchasable(product as ProductLike, variant as VariantLike);
-          const maxStock = getVariantPurchaseLimit(variant as VariantLike);
-          return {
-            ...item,
-            name: product.name as CartItem['name'],
-            image: String(product.image || item.image || ''),
-            slug: String(product.slug || ''),
-            href: `/products/${product.slug}`,
-            price,
-            retailPrice,
-            wholesalePrice: wholesalePrice > 0 ? wholesalePrice : null,
-            minQuantity: wholesale ? Number(product.wholesaleMin || product.minimumOrder || 1) : 1,
-            maxStock,
-            inventoryTracking: tracked,
-            inventoryPoolKey: variant.inventoryPoolKey
-              ? String(variant.inventoryPoolKey)
-              : undefined,
-            inventoryPoolStock: Number.isFinite(Number(variant.inventoryPoolStock))
-              ? Number(variant.inventoryPoolStock)
-              : undefined,
-            readyToShip: Boolean(product.readyToShip && (!tracked || maxStock > 0)),
-            reservationAvailable: product.reservationAvailable === true,
-            deliveryProfile: wholesale
-              ? 'custom'
-              : product.reservationAvailable === true
-                ? 'standard'
-                : product.readyToShip
-                  ? 'ready'
-                  : 'standard',
-            unavailable: !purchasable,
-            quantity: !purchasable
-              ? Number(item.quantity || 1)
-              : Math.max(
-                  wholesale ? Number(product.wholesaleMin || 1) : 1,
-                  Math.min(Number(item.quantity || 1), maxStock || 99),
-                ),
-          };
-        }),
-      );
     default:
       return state;
   }
@@ -235,18 +189,13 @@ export function CartProvider({ children }: { children?: ReactNode }) {
       ready.current = false;
     };
   }, [scope, auth.loading]);
-  useEffect(() => {
-    if (!ready.current || !catalog.products?.length) return;
-    dispatch({
-      type: 'RECONCILE_CATALOG',
-      byId: new Map(
-        (catalog.products as Array<Record<string, unknown>>).map((product) => [
-          String(product.id),
-          product,
-        ]),
-      ),
-    });
-  }, [catalog.products, hydrationReady]);
+  const reviewed = useMemo(
+    () => (catalog.status === 'ready' ? reviewCart(items, catalog.products) : items),
+    [catalog.status, catalog.products, items],
+  );
+  const acceptOffer = useCallback((item: CartItem) => {
+    if (item.offer) dispatch({ type: 'ACCEPT_OFFER', key: item.key, offer: item.offer });
+  }, []);
   useEffect(() => {
     channel.current?.close();
     const readLatest = () => {
@@ -328,7 +277,8 @@ export function CartProvider({ children }: { children?: ReactNode }) {
     <CartContext.Provider
       value={useMemo<CartContextValue>(
         () => ({
-          items,
+          items: reviewed,
+          acceptOffer,
           addItem,
           updateQuantity,
           removeItem,
@@ -345,7 +295,8 @@ export function CartProvider({ children }: { children?: ReactNode }) {
           closeDrawer: () => setDrawerOpen(false),
         }),
         [
-          items,
+          reviewed,
+          acceptOffer,
           addItem,
           updateQuantity,
           removeItem,
@@ -370,6 +321,7 @@ export const useCart = (): CartContextValue => {
   if (!ctx) {
     return {
       items: [],
+      acceptOffer: () => undefined,
       addItem: () => undefined,
       updateQuantity: () => undefined,
       removeItem: () => undefined,

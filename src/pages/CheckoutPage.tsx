@@ -2,6 +2,7 @@ import type { ChangeEvent, ReactElement } from 'react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useLanguage } from '../context/LanguageContext';
+import { useCatalog } from '../context/CatalogContext';
 import { useCart } from '../context/CartContext';
 import { useAuth } from '../context/AuthContext';
 import { createOrder } from '../services/orders';
@@ -62,6 +63,7 @@ export default function CheckoutPage(): ReactElement {
   const cartCopy = (t.cart || {}) as Record<string, string>;
   const nav = (t.nav || {}) as Record<string, string>;
   const common = (t.common || {}) as Record<string, string>;
+  const { capabilities, refresh } = useCatalog();
   const { items, subtotal, digitalOnly, hasPhysical, settleCheckout } = useCart();
   const {
     currency,
@@ -150,6 +152,12 @@ export default function CheckoutPage(): ReactElement {
     : '';
   const addressRequirements = getAddressRequirements(shippingCountryCode);
   const isLibya = shippingCountryCode === 'LY';
+  const channelOpen = isLibya ? capabilities.cod : capabilities.internationalQuote;
+  const reviewRequired = items.some((item) => item.unavailable);
+  const closedMessage = pick({
+    en: 'Orders are currently closed for this destination. Your bag is saved.',
+    ar: 'الطلبات لهذه الوجهة متوقفة حالياً. سلّتك محفوظة.',
+  });
   const hasReservation = items.some((item) => item.reservationAvailable === true);
   const stagedOrder = items.some(
     (item) =>
@@ -331,6 +339,7 @@ export default function CheckoutPage(): ReactElement {
         en: 'The exchange rate is temporarily unavailable.',
         ar: 'سعر الصرف غير متاح مؤقتًا.',
       });
+    if (!channelOpen) next.cart = closedMessage;
     if (items.some((item) => item.unavailable))
       next.cart = pick({
         en: 'One or more cart items are no longer available. Remove them or choose another variant.',
@@ -621,6 +630,7 @@ export default function CheckoutPage(): ReactElement {
         settleCheckout(snapshot, number);
     } catch (error) {
       if (activeScope.current !== scope) return;
+      void refresh({ quiet: true });
       reportClientError(error, { source: 'checkout_order_creation' });
       trackEvent('checkout_failed', {
         stage: 'trusted_order_creation',
@@ -763,6 +773,17 @@ export default function CheckoutPage(): ReactElement {
             <p className="gw-checkout-assurance">{checkout.secureNote}</p>
           </div>
 
+          {(reviewRequired || !channelOpen) && (
+            <p role="status" className="cart-review">
+              {reviewRequired
+                ? pick({
+                    en: 'Your bag has changed. Review prices and availability before continuing.',
+                    ar: 'تغيّرت سلّتك. راجع الأسعار والتوفر قبل المتابعة.',
+                  })
+                : closedMessage}{' '}
+              <Link to="/cart">{checkout.backToCart}</Link>
+            </p>
+          )}
           <div className="gw-checkout-body">
             <div className="checkout-main gw-checkout-steps">
               {!auth.user && (
@@ -953,7 +974,9 @@ export default function CheckoutPage(): ReactElement {
                 <button
                   type="submit"
                   className="btn-primary block checkout-submit"
-                  disabled={busy || (!rateReady && currency === 'LYD')}
+                  disabled={
+                    busy || !channelOpen || reviewRequired || (!rateReady && currency === 'LYD')
+                  }
                 >
                   {busy
                     ? checkout.processing

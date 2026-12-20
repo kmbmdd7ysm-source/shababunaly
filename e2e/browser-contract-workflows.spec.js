@@ -63,6 +63,23 @@ function totp(secret, timestamp = Date.now()) {
   return String(value % 1_000_000).padStart(6, '0');
 }
 async function addReservationProduct(page) {
+  await page.route('**/api/store-catalog', (route) =>
+    route.fulfill({
+      json: {
+        ok: true,
+        capabilities: { cart: true, checkout: true, cod: true, internationalQuote: true },
+        policy: { version: 1, rate: 9, deliveryLyd: 2000, freeUsd: 7000 },
+        variants: [
+          {
+            slug: 'nike-kobe-3-protro-halo',
+            sku: 'GOAT-K03-01-LISTED-COLORWAY-9',
+            price: 135,
+            preorder: true,
+          },
+        ],
+      },
+    }),
+  );
   await page.goto('/products/nike-kobe-3-protro-halo');
   await page.getByRole('button', { name: '9', exact: true }).click();
   await page.getByRole('button', { name: /Order by reservation/i }).click();

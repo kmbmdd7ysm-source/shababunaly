@@ -51,7 +51,9 @@ export async function createNativeOrder(req: Request, body: Row) {
       quantity: line.quantity,
       mode,
       priceMinor: line.priceMinor,
-      preorder: product.reservationAvailable === true,
+      // The store validates the selected fulfilment mode against the current SKU.
+      preorder:
+        typeof line.preorder === 'boolean' ? line.preorder : product.reservationAvailable === true,
     };
   });
   const shipping = object(body.shipping);

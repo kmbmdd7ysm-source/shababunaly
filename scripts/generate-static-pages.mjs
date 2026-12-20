@@ -54,6 +54,15 @@ function render(route) {
     : OG;
   const description = esc(route.description || '');
   let html = template;
+  if (route.path === '/') {
+    html = html.replace(
+      '<body>',
+      `<body><picture id="home-opening" aria-hidden="true">
+        <source media="(max-width: 700px)" srcset="/media/hero-posters/home-portrait.webp">
+        <img src="/media/hero-posters/home.webp" fetchpriority="high" width="1600" height="900" alt="">
+      </picture>`,
+    );
+  }
 
   html = html.replace(/<title>[\s\S]*?<\/title>/i, `<title>${esc(title)}</title>`);
   html = html.replace(
@@ -98,7 +107,9 @@ async function emit(route) {
 }
 
 const homeSchema = createHomeSchema();
-const storefrontProducts = [...products, ...spaldingOfficialProducts].filter((product) => hasRealProductMedia(product));
+const storefrontProducts = [...products, ...spaldingOfficialProducts].filter((product) =>
+  hasRealProductMedia(product),
+);
 
 /** @type {Array<Record<string, any>>} */
 const routes = [
@@ -209,7 +220,8 @@ const routes = [
   {
     path: '/gift-cards',
     title: 'Gift Cards',
-    description: 'Request a digital Shababuna gift card for a basketball player, teammate or friend.',
+    description:
+      'Request a digital Shababuna gift card for a basketball player, teammate or friend.',
   },
   {
     path: '/lha-store',

@@ -27,3 +27,46 @@ describe('published catalog', () => {
     ).toMatchObject({ stock: 0, available: false });
   });
 });
+
+import { reviewCart } from '../../src/utils/cartReview';
+import { products } from '../../src/data/products';
+
+describe('Saved offer review', () => {
+  const product = products.find((p) => p.reservationAvailable && !p.legacyLha && p.available);
+  const variant = product.variants[0];
+  const line = Object.freeze({
+    key: 'line',
+    type: 'product',
+    id: product.id,
+    sku: variant.sku,
+    quantity: 2,
+    price: 39,
+    reservationAvailable: true,
+  });
+  const feed = { slug: product.slug, sku: variant.sku, preorder: true, available: null, price: 39 };
+  const review = (updates = {}) =>
+    reviewCart([line], storeProducts([product], [{ ...feed, ...updates }]))[0];
+  it('keeps agreed prices until consent for a new price or fulfilment mode', () => {
+    expect(review().unavailable).toBe(false);
+    expect(review({ price: 42 })).toMatchObject({
+      price: 39,
+      quantity: 2,
+      unavailable: true,
+      offer: { price: 42, preorder: true },
+    });
+    expect(review({ preorder: false, available: 1 })).toMatchObject({
+      quantity: 2,
+      unavailable: true,
+      offer: { price: 39, quantity: 1, preorder: false },
+    });
+  });
+  it('never permits consent to a missing SKU, an empty catalogue or zero stock', () => {
+    for (const reviewed of [
+      review({ preorder: false, available: 0 }),
+      review({ sku: 'other' }),
+      reviewCart([line], [])[0],
+    ]) {
+      expect(reviewed).toMatchObject({ quantity: 2, unavailable: true, offer: null });
+    }
+  });
+});

@@ -6,9 +6,9 @@ export default async function handler(req: Request, res: Response) {
   if (req.method !== 'GET') return res.status(405).json({ ok: false });
   if (!configured()) return res.status(200).json({ ok: false, configured: false });
   try {
-    const { variants, policy } = await store('catalog', {});
+    const { variants, policy, capabilities } = await store('catalog', {});
     if (!Array.isArray(variants)) throw new Error('invalid_catalog');
-    return res.status(200).json({ ok: true, variants, policy });
+    return res.status(200).json({ ok: true, variants, policy, capabilities });
   } catch {
     return res.status(503).json({ ok: false });
   }

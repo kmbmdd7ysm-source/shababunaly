@@ -459,6 +459,7 @@ export async function createOrder(input: unknown, options: Row = {}): Promise<Ro
         variantId: item.sku ? `${item.id}:${item.sku}` : `${item.type}:${item.id}`,
         quantity: item.quantity,
         priceMinor: Math.round(Number(item.unitPrice) * 100),
+        preorder: item.reservationAvailable === true,
         registrationId: item.registrationId || null,
         purchaseMode: item.purchaseMode || 'retail',
       })),

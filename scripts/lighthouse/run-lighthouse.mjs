@@ -75,15 +75,23 @@ try {
     server = spawn(
       process.execPath,
       [
-        './node_modules/vite/bin/vite.js',
-        'preview',
-        '--host',
-        '127.0.0.1',
-        '--port',
+        '--experimental-strip-types',
+        '--import',
+        './scripts/register-typescript-imports.mjs',
+        '--import',
+        './tests/browser-network.mjs',
+        'scripts/serve-production-test.mjs',
         String(port),
-        '--strictPort',
       ],
-      { stdio: ['ignore', 'pipe', 'pipe'], env: process.env },
+      {
+        stdio: ['ignore', 'pipe', 'pipe'],
+        env: {
+          ...process.env,
+          PORT: String(port),
+          TEST_SERVER_HOST: '127.0.0.1',
+          NODE_ENV: 'test',
+        },
+      },
     );
     server.stdout.on('data', (c) => process.stdout.write(`[preview] ${c}`));
     server.stderr.on('data', (c) => process.stderr.write(`[preview] ${c}`));
@@ -102,6 +110,7 @@ try {
       `--form-factor=${mode}`,
       ...(mode === 'desktop'
         ? [
+            '--preset=desktop',
             '--screenEmulation.mobile=false',
             '--screenEmulation.width=1440',
             '--screenEmulation.height=900',

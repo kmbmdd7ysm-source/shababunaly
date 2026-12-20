@@ -40,6 +40,7 @@ type CardProduct = ProductLike & {
   bestSeller?: boolean;
   readyToShip?: boolean;
   reservationAvailable?: boolean;
+  legacyLha?: boolean;
 };
 
 const asCardProduct = (product: unknown): CardProduct => (product || {}) as CardProduct;
@@ -59,12 +60,13 @@ export default function ProductCard({
   const a11y = (t.a11y || {}) as Record<string, string>;
   const { addItem } = useCart();
   const { countryCode } = useCommerce();
-  const { isLowStock } = useCatalog();
+  const { isLowStock, capabilities } = useCatalog();
   const wishlist = useWishlist();
   const navigate = useNavigate();
   const [sheetOpen, setSheetOpen] = useState(false);
   const [addState, setAddState] = useState<'idle' | 'adding' | 'added'>('idle');
 
+  const ordering = capabilities.cart && p.legacyLha !== true;
   const availability = resolveAvailabilityState(p, { countryCode });
   const comingSoon = availability === 'COMING_SOON';
   const reservationAvailable = p.reservationAvailable === true;
@@ -78,7 +80,13 @@ export default function ProductCard({
   const onSale = Boolean(p.compareAt && Number(p.compareAt) > Number(p.price || 0));
 
   const runPrimaryAction = () => {
-    if (comingSoon || soldOut || action.type === 'unavailable') return;
+    if (
+      (!ordering && action.type !== 'quote') ||
+      comingSoon ||
+      soldOut ||
+      action.type === 'unavailable'
+    )
+      return;
     if (action.type === 'quote') {
       navigate(`/teams-wholesale?product=${encodeURIComponent(String(p.slug || ''))}#quote`);
       return;
@@ -115,8 +123,8 @@ export default function ProductCard({
       href: to,
       quantity: 1,
       purchaseMode: 'retail',
-      readyToShip: p.readyToShip === true && variant.readyToShip !== false,
-      reservationAvailable: reservationAvailable,
+      readyToShip: variant.readyToShip === true,
+      reservationAvailable: variant.availabilityState === 'preorder',
       customizable: p.customizable === true,
       madeInUSA:
         p.madeInUSA === true && p.claimVerified === true && Boolean(p.claimEvidenceReference),
@@ -133,19 +141,21 @@ export default function ProductCard({
     ? availabilityCopy.label
     : soldOut
       ? availabilityCopy.label
-      : reservationAvailable
-        ? pick({ en: 'Available by reservation', ar: 'متوفر بالحجز' })
-        : availability === 'READY_TO_SHIP'
-          ? availabilityCopy.label
-          : p.newArrival
-            ? pick({ en: 'New', ar: 'جديد' })
-            : p.bestSeller
-              ? pick({ en: 'Popular', ar: 'رائج' })
-              : onSale
-                ? pick({ en: 'Sale', ar: 'تخفيض' })
-                : low
-                  ? pick({ en: 'Limited', ar: 'كمية محدودة' })
-                  : null;
+      : !ordering && reservationAvailable
+        ? pick({ en: 'Preview', ar: 'للعرض' })
+        : reservationAvailable
+          ? pick({ en: 'Available by reservation', ar: 'متوفر بالحجز' })
+          : availability === 'READY_TO_SHIP'
+            ? availabilityCopy.label
+            : p.newArrival
+              ? pick({ en: 'New', ar: 'جديد' })
+              : p.bestSeller
+                ? pick({ en: 'Popular', ar: 'رائج' })
+                : onSale
+                  ? pick({ en: 'Sale', ar: 'تخفيض' })
+                  : low
+                    ? pick({ en: 'Limited', ar: 'كمية محدودة' })
+                    : null;
 
   const actionLabel = reservationAvailable
     ? action.type === 'choose-options'
@@ -198,7 +208,10 @@ export default function ProductCard({
           <Icon name="heart" size={20} />
         </button>
 
-        {!comingSoon && !soldOut && action.type !== 'unavailable' ? (
+        {(ordering || action.type === 'quote') &&
+        !comingSoon &&
+        !soldOut &&
+        action.type !== 'unavailable' ? (
           <button
             type="button"
             className={`s2-product-card__quick${addState === 'added' ? ' is-added' : ''}`}
@@ -259,7 +272,7 @@ export default function ProductCard({
         </div>
       </div>
 
-      <QuickAddSheet product={p} open={sheetOpen} onClose={() => setSheetOpen(false)} />
+      <QuickAddSheet product={p} open={sheetOpen && ordering} onClose={() => setSheetOpen(false)} />
     </article>
   );
 }

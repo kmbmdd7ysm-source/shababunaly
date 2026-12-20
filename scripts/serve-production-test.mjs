@@ -1,3 +1,4 @@
+import { gzipSync } from 'node:zlib';
 import { createServer } from 'node:http';
 import { readFile, stat } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
@@ -21,6 +22,8 @@ const mime = new Map([
   ['.jpeg', 'image/jpeg'],
   ['.webp', 'image/webp'],
   ['.avif', 'image/avif'],
+  ['.mp4', 'video/mp4'],
+  ['.webm', 'video/webm'],
   ['.woff2', 'font/woff2'],
   ['.pdf', 'application/pdf'],
   ['.txt', 'text/plain; charset=utf-8'],
@@ -140,7 +143,14 @@ const serveStatic = async (req, res, url) => {
     else res.setHeader('Cache-Control', 'no-store');
     res.statusCode = 200;
     if (req.method === 'HEAD') res.end();
-    else res.end(data);
+    else if (
+      /^(text\/|application\/(json|javascript)|image\/svg)/.test(type) &&
+      /\bgzip\b/.test(req.headers['accept-encoding'] || '')
+    ) {
+      res.setHeader('Content-Encoding', 'gzip');
+      res.setHeader('Vary', 'Accept-Encoding');
+      res.end(gzipSync(data));
+    } else res.end(data);
   } catch {
     res.statusCode = 404;
     res.end('Not found');
