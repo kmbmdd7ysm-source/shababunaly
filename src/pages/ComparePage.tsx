@@ -109,7 +109,7 @@ export default function ComparePage(): ReactElement {
               })}
             </p>
           </div>
-          {list.length ? (
+          {compare.count ? (
             <button className="cc-text-action" type="button" onClick={compare.clear}>
               {pick({ en: 'Clear all', ar: 'مسح الكل' })}
             </button>
@@ -121,7 +121,7 @@ export default function ComparePage(): ReactElement {
             <h2>{pick({ en: 'Nothing to compare yet.', ar: 'لا توجد منتجات للمقارنة بعد.' })}</h2>
             <p>
               {pick({
-                en: 'Add products from a PDP or use the Basketball Shoe Finder.',
+                en: 'Choose products on their detail pages or use the Basketball Shoe Finder.',
                 ar: 'أضف منتجات من صفحة المنتج أو استخدم أداة اختيار حذاء كرة السلة.',
               })}
             </p>

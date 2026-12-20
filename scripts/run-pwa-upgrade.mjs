@@ -107,6 +107,13 @@ try {
     process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {},
   );
   const context = await browser.newContext({ serviceWorkers: 'allow' });
+  const unexpected = [];
+  await context.route('**/*', (route) => {
+    const req = route.request();
+    if (new URL(req.url()).origin === baseURL) return route.continue();
+    if (!['GET', 'HEAD'].includes(req.method())) unexpected.push(req.method());
+    return route.abort();
+  });
   const page = await context.newPage();
   await page.goto(baseURL, { waitUntil: 'networkidle' });
   // App defers SW registration until first input or 20s — nudge it now.
@@ -183,6 +190,7 @@ try {
     passed: sensitive.length === 0,
     matches: sensitive,
   });
+  result.checks.push({ name: 'no_external_writes', passed: unexpected.length === 0 });
   result.status = result.checks.every((check) => check.passed) ? 'passed' : 'failed';
 } catch (error) {
   result.error = error?.stack || String(error);

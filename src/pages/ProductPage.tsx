@@ -19,6 +19,7 @@ import { getCategory, getSubcategory } from '../data/categories';
 import { getSizeGuide } from '../data/sizeGuide';
 import NotFoundPage from './NotFoundPage';
 import MediaLightbox from '../components/media/MediaLightbox';
+import { useCompare } from '../context/CompareContext';
 import { useWishlist } from '../hooks/useWishlist';
 import Icon from '../components/icons/Icon';
 import ColorSwatch from '../components/common/ColorSwatch';
@@ -80,6 +81,7 @@ export default function ProductPage(): ReactElement {
   const { countryCode } = useCommerce();
   const { addItem } = useCart();
   const wishlist = useWishlist();
+  const compare = useCompare();
   const { record } = useRecentlyViewed();
   const product = slug ? getProduct(String(slug)) : undefined;
 
@@ -730,6 +732,29 @@ export default function ProductPage(): ReactElement {
                 ) : null}
               </div>
             ) : null}
+
+            {!isLha && (
+              <div className="pdx-secondary-actions pdx-compare">
+                <button
+                  type="button"
+                  className="pdx-text-link"
+                  aria-pressed={compare.has(product.id)}
+                  disabled={!compare.has(product.id) && compare.count >= compare.max}
+                  onClick={() => compare.toggle(product.id)}
+                >
+                  {compare.has(product.id)
+                    ? pick({ en: 'Remove from comparison', ar: 'إزالة من المقارنة' })
+                    : compare.count >= compare.max
+                      ? pick({ en: 'Four products selected', ar: 'اخترت أربعة منتجات' })
+                      : pick({ en: 'Add to comparison', ar: 'أضف للمقارنة' })}
+                </button>
+                {compare.count > 0 && (
+                  <Link className="pdx-text-link" to="/compare">
+                    {pick({ en: 'Compare', ar: 'المقارنة' })} ({compare.count})
+                  </Link>
+                )}
+              </div>
+            )}
 
             <div className="pdx-details">
               {details.map((entry) => (

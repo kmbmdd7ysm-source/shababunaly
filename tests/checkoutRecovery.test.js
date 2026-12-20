@@ -94,3 +94,53 @@ test('delivery is converted at settlement precision, without catalog mark-up', (
   assert.equal(quote.canonicalAmount, 2.22);
   assert.equal(resolveShipping('LY', { hasPhysical: true, subtotalUsd: 70 }).amount, 0);
 });
+
+test('a tab with a changed session cannot read or overwrite the new account through a stale sync', async () => {
+  const previous = process.env.SHABABUNA_AUTH_SECRET;
+  process.env.SHABABUNA_AUTH_SECRET = crypto.randomUUID();
+  try {
+    const { default: handler } = await import('../api/customer-state.ts');
+    const token = createSessionToken({ id: 'alice', email: 'alice@example.invalid' });
+    for (const method of ['GET', 'POST']) {
+      const req = {
+        method,
+        headers: { cookie: 'shababuna_customer_session=' + token, 'x-shababuna-account': 'bob' },
+        body: { action: 'state', state: { wishlist: ['wrong'] } },
+      };
+      let result;
+      await handler(req, {
+        setHeader() {},
+        status(code) {
+          return {
+            json(body) {
+              result = { code, body };
+            },
+          };
+        },
+      });
+      assert.deepEqual(result, {
+        code: 409,
+        body: { ok: false, error: 'customer_session_changed' },
+      });
+    }
+  } finally {
+    if (previous) process.env.SHABABUNA_AUTH_SECRET = previous;
+    else delete process.env.SHABABUNA_AUTH_SECRET;
+  }
+});
+test('repeat cart synchronization preserves the line identity and latest quantity', async () => {
+  const { mergeCart } = await import('../src/services/sync/protocol.ts');
+  const old = { ...line, quantity: 3, updatedAt: '2026-01-01T10:15:00Z' };
+  const latest = { ...line, quantity: 1, lineId: 'readded', updatedAt: '2026-01-01T10:16:00Z' };
+  for (const pair of [
+    [old, latest],
+    [latest, old],
+    [latest, latest],
+  ]) {
+    const restored = mergeCart([pair[0]], [pair[1]]).items;
+    assert.equal(restored.length, 1);
+    assert.equal(restored[0].quantity, 1);
+    assert.equal(restored[0].lineId, 'readded');
+    assert.deepEqual(mergeCart(restored, restored).items, restored);
+  }
+});

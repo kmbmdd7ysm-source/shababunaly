@@ -3210,3 +3210,17 @@ html[dir='ltr'] main {
     scroll-margin-block: 100px;
   }
 }
+.pdx-buy .pdx-compare {
+  flex-wrap: wrap;
+  gap: 4px 20px;
+  padding-block-start: 6px;
+}
+.pdx-compare .pdx-text-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+}
+.pdx-compare .pdx-text-link:disabled {
+  cursor: default;
+  text-decoration: none;
+}

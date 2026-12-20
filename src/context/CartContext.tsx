@@ -292,7 +292,7 @@ export function CartProvider({ children }: { children?: ReactNode }) {
       (next: CartItem[]) =>
         dispatch({
           type: 'REPLACE',
-          items: next.map((line) => ({ ...line, lineId: crypto.randomUUID() })),
+          items: next.map((line) => ({ ...line, lineId: line.lineId || crypto.randomUUID() })),
         }),
       [],
     );

@@ -26,50 +26,72 @@ export type CompareContextValue = {
 
 const CompareContext = createContext<CompareContextValue | null>(null);
 const MAX = 4;
+function normalizeSelection(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  return [
+    ...new Set(raw.filter((id): id is string => typeof id === 'string' && !!id.trim())),
+  ].slice(0, MAX);
+}
 
 export function CompareProvider({ children }: { children?: ReactNode }) {
   const auth = useAuth();
   const scope = auth.user?.id || null;
-  const [ids, setIds] = useState<string[]>([]);
-  const ready = useRef(false);
+  const [selection, setSelection] = useState<{ owner: typeof scope; items: string[] } | null>(null);
+  const ids = useMemo(
+    () => (selection?.owner === scope ? selection.items : []),
+    [scope, selection],
+  );
+  const setIds = useCallback(
+    (change: (previous: string[]) => string[]) =>
+      setSelection((previous) => ({
+        owner: scope,
+        items: change(previous?.owner === scope ? previous.items : []),
+      })),
+    [scope],
+  );
   const channel = useRef<ReturnType<typeof createChannel> | null>(null);
 
   useEffect(() => {
     if (auth.loading) return;
-    ready.current = false;
-    setIds(readScoped<string[]>(STORAGE_KEYS.compare, scope, []).slice(0, MAX));
-    ready.current = true;
+    setSelection({
+      owner: scope,
+      items: normalizeSelection(readScoped(STORAGE_KEYS.compare, scope, [])),
+    });
   }, [scope, auth.loading]);
 
   useEffect(() => {
     channel.current?.close();
     channel.current = createChannel('shababuna-compare-channel', (m) => {
       if (m.type === 'compare' && m.scope === (scope || 'guest'))
-        setIds((Array.isArray(m.payload) ? (m.payload as string[]) : []).slice(0, MAX));
+        setSelection({
+          owner: scope,
+          items: normalizeSelection(readScoped(STORAGE_KEYS.compare, scope, [])),
+        });
     });
     return () => channel.current?.close();
   }, [scope]);
 
   useEffect(() => {
-    if (!ready.current) return;
-    writeScoped(STORAGE_KEYS.compare, scope, ids);
-    channel.current?.post('compare', ids, { scope: scope || 'guest', version: Date.now() });
-  }, [ids, scope]);
+    if (auth.loading || selection?.owner !== scope) return;
+    if (JSON.stringify(readScoped(STORAGE_KEYS.compare, scope, [])) === JSON.stringify(ids)) return;
+    if (writeScoped(STORAGE_KEYS.compare, scope, ids))
+      channel.current?.post('compare', null, { scope: scope || 'guest', version: Date.now() });
+  }, [auth.loading, ids, scope, selection]);
 
-  const toggle = useCallback((id: string) => {
-    setIds((s) => {
-      const has = s.includes(id);
-      const next = has ? s.filter((x) => x !== id) : s.length < MAX ? [...s, id] : s;
-      trackEvent(has ? 'comparison_remove' : 'comparison_add', { item_id: id });
-      return next;
-    });
-  }, []);
-  const remove = useCallback((id: string) => setIds((s) => s.filter((x) => x !== id)), []);
-  const clear = useCallback(() => setIds([]), []);
-  const replace = useCallback(
-    (next: string[]) => setIds(Array.isArray(next) ? next.slice(0, MAX) : []),
-    [],
+  const toggle = useCallback(
+    (id: string) => {
+      setIds((s) => {
+        const has = s.includes(id);
+        const next = has ? s.filter((x) => x !== id) : s.length < MAX ? [...s, id] : s;
+        trackEvent(has ? 'comparison_remove' : 'comparison_add', { item_id: id });
+        return next;
+      });
+    },
+    [setIds],
   );
+  const remove = useCallback((id: string) => setIds((s) => s.filter((x) => x !== id)), [setIds]);
+  const clear = useCallback(() => setIds(() => []), [setIds]);
+  const replace = useCallback((next: string[]) => setIds(() => normalizeSelection(next)), [setIds]);
 
   const value = useMemo<CompareContextValue>(
     () => ({

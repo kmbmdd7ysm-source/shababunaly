@@ -75,23 +75,18 @@ export function mergeCart(
       ...raw,
       price: currentPrice,
       maxStock: max,
-      updatedAt: raw.updatedAt || new Date().toISOString(),
     };
     if (product && Number(raw.price) !== Number(currentPrice))
       notices.push({ code: 'price_changed', id: raw.id, from: raw.price, to: currentPrice });
+    // These are snapshots of a single customer's cart. Adding both copies
+    // doubles quantities on every reconnect. Prefer the latest intentional edit.
     const prev = map.get(raw.key);
-    if (!prev)
-      map.set(raw.key, {
-        ...next,
-        quantity: Math.min(max, Math.max(1, Number(raw.quantity) || 1)),
-      } as CartLike);
-    else
-      map.set(raw.key, {
-        ...prev,
-        ...next,
-        quantity: Math.min(max, (Number(prev.quantity) || 1) + (Number(raw.quantity) || 1)),
-        updatedAt: new Date(Math.max(stamp(prev), stamp(next), Date.now())).toISOString(),
-      } as CartLike);
+    if (prev && stamp(prev) > stamp(raw)) continue;
+    map.set(raw.key, {
+      ...next,
+      updatedAt: raw.updatedAt || new Date(0).toISOString(),
+      quantity: Math.min(max, Math.max(1, Number(raw.quantity) || 1)),
+    } as CartLike);
   }
   return { items: [...map.values()], notices };
 }
