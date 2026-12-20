@@ -3,11 +3,11 @@ import { test, expect } from '@playwright/test';
 test('home, shop and customize routes expose the new brand', async ({ page }) => {
   await page.goto('/');
   await expect(page).toHaveTitle(/Shababuna/i);
-  await expect(page.getByText('BUILT DIFFERENT.', { exact: true }).first()).toBeVisible();
+  await expect(page.getByRole('heading', { name: /Built for the game/i })).toBeVisible();
   await page.goto('/shop');
-  await expect(page.getByRole('heading', { name: 'Shop' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: /Shop basketball/i })).toBeVisible();
   await page.goto('/customize');
-  await expect(page.getByRole('heading', { name: 'Customize Everything' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Make it yours.' })).toBeVisible();
 });
 
 test('mobile layout does not create horizontal overflow', async ({ page }) => {
@@ -30,19 +30,19 @@ test('ProductCard renders across storefront discovery routes', async ({ page }) 
 test('customize accepts a valid product slug without scope errors', async ({ page }) => {
   await page.goto('/customize?product=all-i-know-is-win-tee');
   await expect(page.locator('body')).not.toContainText('getProduct is not defined');
-  await expect(page.getByRole('heading', { name: /Customize/i })).toBeVisible();
+  await expect(page.getByRole('heading', { name: /Make it yours/i })).toBeVisible();
 });
 
 test('special request validates URL-or-image and supports RTL', async ({ page }) => {
   await page.goto('/special-request');
   await expect(page.getByRole('heading', { name: /Can’t find it|لم تجده/i })).toBeVisible();
   await page.getByLabel(/Customer name|اسم العميل/i).fill('Test Customer');
-  await page.getByLabel('Email').fill('customer@example.com');
+  await page.locator('main form input[type=email]').fill('customer@example.com');
   await page
-    .getByLabel(/Description|الوصف/i)
+    .getByLabel(/Short note|ملاحظة قصيرة/i)
     .fill('A real basketball product requested for sourcing.');
   await page.getByLabel(/Desired quantity|الكمية المطلوبة/i).fill('2');
-  await page.getByRole('checkbox').check();
+  await page.locator('.special-request-form').getByRole('checkbox').check();
   await page.getByRole('button', { name: /Submit Special Request|إرسال الطلب الخاص/i }).click();
   await expect(page.getByRole('alert')).toContainText(/link|رابط|image|صورة/i);
 
@@ -54,7 +54,7 @@ test('special request validates URL-or-image and supports RTL', async ({ page })
 test('invalid customize product fails safely without runtime errors', async ({ page }) => {
   await page.goto('/customize?product=does-not-exist');
   await expect(page.locator('body')).not.toContainText(/ReferenceError|Application error/);
-  await expect(page.getByRole('heading', { name: /Customize/i })).toBeVisible();
+  await expect(page.getByRole('heading', { name: /Make it yours/i })).toBeVisible();
 });
 
 test('language and currency preferences remain independent', async ({ page }) => {
@@ -83,13 +83,13 @@ test('special request URL submission handles a verified API response', async ({ 
   );
   await page.goto('/special-request');
   await page.getByLabel(/Customer name|اسم العميل/i).fill('Test Customer');
-  await page.getByLabel('Email').fill('customer@example.com');
-  await page.getByLabel(/Product URL|رابط المنتج/i).fill('https://example.com/product');
+  await page.locator('main form input[type=email]').fill('customer@example.com');
+  await page.getByLabel(/Product link|رابط المنتج/i).fill('https://example.com/product');
   await page
-    .getByLabel(/Description|الوصف/i)
+    .getByLabel(/Short note|ملاحظة قصيرة/i)
     .fill('A verified basketball product sourcing request.');
   await page.getByLabel(/Desired quantity|الكمية المطلوبة/i).fill('2');
-  await page.getByRole('checkbox').check();
+  await page.locator('.special-request-form').getByRole('checkbox').check();
   await page.getByRole('button', { name: /Submit Special Request|إرسال الطلب الخاص/i }).click();
   await expect(page.locator('body')).toContainText('SR-20260801-0000001');
 });
@@ -155,12 +155,22 @@ test('custom production studio exposes production-grade controls and XLSX import
   page,
 }) => {
   await page.goto('/customize?product=all-i-know-is-win-tee');
+  await page.getByRole('link', { name: /advanced/i }).click();
+  await expect(page).toHaveURL(/customize\/advanced/);
   await expect(page.getByRole('button', { name: /Front/i })).toBeVisible();
   await expect(page.getByRole('button', { name: /Back/i })).toBeVisible();
-  await expect(page.getByRole('button', { name: /Side/i })).toBeVisible();
+  await expect(page.getByRole('button', { name: /Right/i })).toBeVisible();
+  await page
+    .locator('.gw-lab-steps')
+    .getByRole('button', { name: /Roster/i })
+    .click();
   await expect(page.getByText(/Import CSV\/XLSX|استيراد CSV\/XLSX/i)).toBeVisible();
   const rosterInput = page.locator('input[type="file"][accept*="xlsx"]');
   await expect(rosterInput).toHaveCount(1);
+  await page
+    .locator('.gw-lab-steps')
+    .getByRole('button', { name: /Design/i })
+    .click();
   await expect(
     page.getByRole('button', { name: /Download Proof PDF|تحميل بروفة PDF/i }),
   ).toBeVisible();

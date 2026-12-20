@@ -29,6 +29,14 @@ export default function MediaLightbox({
     const old = document.activeElement;
     dialog.current?.focus();
     const key = (e: KeyboardEvent) => {
+      if (e.key === 'Tab' && dialog.current) {
+        const enabled = Array.from(dialog.current.querySelectorAll<HTMLButtonElement>('button:not(:disabled)')).filter(button=>button.getClientRects().length);
+        const current = enabled.findIndex(button=>button===document.activeElement);
+        if(current<0 || (e.shiftKey ? current===0 : current===enabled.length-1)){
+          e.preventDefault();
+          (e.shiftKey ? enabled.at(-1) : enabled[0])?.focus();
+        }
+      }
       if (e.key === 'Escape') onClose();
       if (e.key === 'ArrowRight') next();
       if (e.key === 'ArrowLeft') prev();

@@ -49,7 +49,7 @@ export default function OurWorkPage(): ReactElement {
         description={pick({ en: 'Basketball stories, product intelligence, custom teamwear and Shababuna projects.', ar: 'قصص كرة السلة ومعلومات المنتجات وأطقم الفرق المخصصة ومشاريع شبابنا.' })}
         path="/stories"
       />
-      <main className="story-page">
+      <div className="story-page">
         <header className="story-hero">
           <div className="story-hero-copy">
             <p className="cc-eyebrow">{pick({ en: 'Stories / Discover', ar: 'القصص / اكتشف' })}</p>
@@ -81,7 +81,7 @@ export default function OurWorkPage(): ReactElement {
           <h2>{pick({ en: 'Make the next story yours.', ar: 'خلّي القصة القادمة قصتك.' })}</h2>
           <div className="cc-actions"><Link className="gw-btn gw-btn--primary" to="/customize">{pick({ en: 'Start customizing', ar: 'ابدأ التصميم' })}</Link><Link className="gw-btn gw-btn--ghost" to="/teams-wholesale">{pick({ en: 'Outfit a team', ar: 'جهّز فريقًا' })}</Link></div>
         </section>
-      </main>
+      </div>
     </>
   );
 }

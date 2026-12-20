@@ -44,8 +44,8 @@ export default function CustomProductShowcase(props: Props): ReactElement {
         <p>{pick({ en: 'SHABABUNA CUSTOM', ar: 'تخصيص شبابنا' })}</p>
         <strong>{props.label}</strong>
         <div className="cx-media-stage__identity" aria-label={pick({ en: 'Current customization selections', ar: 'خيارات التخصيص الحالية' })}>
-          <span className="cx-media-stage__swatch" data-color={bodyKey} aria-label={pick({ en: `Body color ${bodyKey}`, ar: `لون القماش ${bodyKey}` })} />
-          <span className="cx-media-stage__swatch" data-color={trimKey} aria-label={pick({ en: `Trim color ${trimKey}`, ar: `لون الحواف ${trimKey}` })} />
+          <span role="img" className="cx-media-stage__swatch" data-color={bodyKey} aria-label={pick({ en: `Body color ${bodyKey}`, ar: `لون القماش ${bodyKey}` })} />
+          <span role="img" className="cx-media-stage__swatch" data-color={trimKey} aria-label={pick({ en: `Trim color ${trimKey}`, ar: `لون الحواف ${trimKey}` })} />
           <b>{props.teamName || (lang === 'ar' ? 'شبابنا' : 'SHABABUNA')}</b>
           {showsPlayerIdentity && props.playerName ? <em>{props.playerName}</em> : null}
           {showsPlayerIdentity && props.playerNumber ? <i>{props.playerNumber}</i> : null}

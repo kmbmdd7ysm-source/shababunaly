@@ -832,9 +832,8 @@ describe(
       };
       const res = resMock();
       await specialRequestHandler(req(body), res);
-      expect(res.statusCode).toBe(202);
-      expect(res.body.request.attachmentStatus).toBe('not_stored');
-      expect(res.body.notification).toBe('delivered');
+      expect(res.statusCode).toBe(503);
+      expect(res.body.error).toBe('secure_file_scanning_unavailable');
     });
     it('builds versioned bilingual notification templates and all fallbacks', () => {
       expect(notificationReference({ entity_id: 'e' }, {})).toBe('e');

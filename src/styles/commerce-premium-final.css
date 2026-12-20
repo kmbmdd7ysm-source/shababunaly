@@ -1024,3 +1024,17 @@
   .cc-tracking__inner .track-form button{grid-column:1!important}
   .sb-auth-form .gw-gate-title{font-size:40px!important}
 }
+
+/* Foreground pairs measured against the light product, studio and request surfaces. */
+.cx-page .cx-request-summary small,
+.cx-page .cx-upload-control small,
+.cx-page .cx-product-card small,
+.tw-page .tw-section-head > p,
+.gw-request .custom-upload small {
+  color: #595955;
+  opacity: 1;
+}
+.gw-request .gw-request-rail a.btn-secondary {
+  color: #161616;
+  background: #fff;
+}

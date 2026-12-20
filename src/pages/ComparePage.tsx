@@ -76,7 +76,7 @@ export default function ComparePage(): ReactElement {
         path="/compare"
         noindex
       />
-      <main className="cc-compare-page">
+      <div className="cc-compare-page">
         <header className="cc-page-head">
           <div>
             <p className="cc-eyebrow">{pick({ en: 'Basketball intelligence', ar: 'ذكاء كرة السلة' })}</p>
@@ -136,7 +136,7 @@ export default function ComparePage(): ReactElement {
             </div>
           </section>
         )}
-      </main>
+      </div>
     </>
   );
 }

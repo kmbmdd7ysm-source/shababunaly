@@ -126,7 +126,7 @@ export default function SearchPage(): ReactElement {
         ) : null}
       </div>
 
-      <main className="s2-search-page-body s2-container">
+      <div className="s2-search-page-body s2-container">
         {!query.trim() ? (
           <section className="s2-search-page-empty">
             <h1>{pick({ en: 'Search Shababuna.', ar: 'ابحث في شبابنا.' })}</h1>
@@ -174,7 +174,7 @@ export default function SearchPage(): ReactElement {
             ) : null}
           </>
         )}
-      </main>
+      </div>
     </>
   );
 }

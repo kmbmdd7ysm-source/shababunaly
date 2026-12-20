@@ -1,3 +1,4 @@
+import { requestRetry } from './requestRetry';
 import { integrations } from '../config/integrations.ts';
 
 export const FORMSPREE_ENDPOINT = integrations.formspreeEndpoint;
@@ -58,7 +59,9 @@ export function normalizeFormspreePayload(
   return normalized;
 }
 
-async function postCanonicalFormspree(body: Record<string, unknown>): Promise<Record<string, unknown>> {
+async function postCanonicalFormspree(
+  body: Record<string, unknown>,
+): Promise<Record<string, unknown>> {
   const clean = Object.fromEntries(
     Object.entries(body)
       .filter(([key, value]) => key !== 'turnstileToken' && value != null)
@@ -68,10 +71,11 @@ async function postCanonicalFormspree(body: Record<string, unknown>): Promise<Re
   // Customer browsers never post directly to a third-party inbox. The
   // Shababuna API is the sole browser-facing boundary so sanitization, abuse
   // controls, observability and provider changes stay server-side.
+  const retry = await requestRetry(clean);
   const response = await fetch('/api/formspree', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-    body: JSON.stringify(clean),
+    body: JSON.stringify({ ...clean, idempotencyKey: retry.id }),
     credentials: 'same-origin',
     cache: 'no-store',
   });
@@ -79,6 +83,7 @@ async function postCanonicalFormspree(body: Record<string, unknown>): Promise<Re
   if (!response.ok || result.ok === false) {
     throw new Error(String(result.error || `formspree_${response.status}`));
   }
+  retry.complete();
   return result;
 }
 

@@ -1,3 +1,5 @@
+import { configured } from './_store.js';
+import { saveInquiry } from './_store-inquiry.js';
 import { randomUUID } from 'node:crypto';
 import { guardPublicPost, applyApiHeaders } from './_request-security.js';
 import { resolveSupabaseUser, supabaseAdminRequest } from './_supabase-admin.js';
@@ -172,42 +174,32 @@ export default async function handler(req: ApiReq, res: ApiRes) {
     const idempotencyKey = /^[0-9a-f-]{36}$/i.test(clean(body.idempotencyKey, 36))
       ? clean(body.idempotencyKey, 36)
       : randomUUID();
+    const persist = async (reference?: string) => {
+      const request = await saveInquiry({
+        ...payload,
+        requestType: 'special_request',
+        idempotencyKey,
+        reference,
+        attachments: files.length
+          ? JSON.stringify(
+              files.map((f) => ({ sha256: f.sha256, role: f.role, state: 'quarantined' })),
+            )
+          : undefined,
+      });
+      return res
+        .status(201)
+        .json({ ok: true, request, filesReceived: files.length, notification: 'queued' });
+    };
+    if (configured()) {
+      if (!files.length) return await persist();
+      if (!isMalwareScannerConfigured())
+        return res.status(503).json({ ok: false, error: 'secure_file_scanning_unavailable' });
+    }
     const fallbackNumber = `WEB-SR-${new Date().toISOString().slice(0, 10).replace(/-/g, '')}-${idempotencyKey.replace(/-/g, '').slice(0, 8).toUpperCase()}`;
 
-    // Never pass unscanned customer attachments into email. If secure scanning
-    // is not provisioned, preserve the inquiry details in the canonical inbox
-    // and ask operations to collect the attachment directly from the customer.
-    if (files.length > 0 && process.env.NODE_ENV === 'production' && !isMalwareScannerConfigured()) {
-      const emailResult = await sendInternalFormNotification(
-        {
-          form_type: 'special_request',
-          request_number: fallbackNumber,
-          persistence_status: 'email_only_fallback',
-          attachment_status: 'not_stored_security_scanner_unavailable',
-          files_received: 0,
-          file_names: files.map((file) => file.name).join(', '),
-          ...payload,
-        },
-        `Shababuna special request · ${payload.customerName}`,
-      );
-      if (emailResult.delivered) {
-        return res.status(202).json({
-          ok: true,
-          request: {
-            id: `email-${idempotencyKey}`,
-            requestNumber: fallbackNumber,
-            status: 'email_only',
-            createdAt: new Date().toISOString(),
-            persisted: false,
-            attachmentStatus: 'not_stored',
-          },
-          filesReceived: 0,
-          notification: 'delivered',
-        });
-      }
+    if (files.length && process.env.NODE_ENV === 'production' && !isMalwareScannerConfigured()) {
       return res.status(503).json({ ok: false, error: 'secure_file_scanning_unavailable' });
     }
-
     try {
       const authHeader = req.headers?.authorization;
       const user = await resolveSupabaseUser(
@@ -221,12 +213,14 @@ export default async function handler(req: ApiReq, res: ApiRes) {
           p_payload: payload,
         }),
       });
-      const requestRow = (
-        Array.isArray(created) ? created[0] : created
-      ) as Record<string, unknown> | null;
+      const requestRow = (Array.isArray(created) ? created[0] : created) as Record<
+        string,
+        unknown
+      > | null;
       if (!requestRow?.id) throw new Error('special_request_create_failed');
       const uploaded = [];
       for (const file of files) uploaded.push(await uploadFile(String(requestRow.id), file));
+      if (configured()) return await persist(String(requestRow.id));
       const emailResult = await sendInternalFormNotification(
         {
           form_type: 'special_request',
@@ -252,6 +246,7 @@ export default async function handler(req: ApiReq, res: ApiRes) {
         notification: emailResult.delivered ? 'delivered' : 'pending',
       });
     } catch (persistenceError: unknown) {
+      if (configured() || process.env.NODE_ENV === 'production') throw persistenceError;
       // Preserve the human inquiry even during a temporary database/storage
       // outage. Files are intentionally not attached until they pass the
       // quarantine/scanner workflow.

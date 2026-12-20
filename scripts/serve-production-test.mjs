@@ -68,6 +68,13 @@ const readBody = async (req) => {
 const serveApi = async (req, res, url) => {
   const slug = url.pathname.slice('/api/'.length);
   if (!/^[a-z0-9-]+$/i.test(slug)) return false;
+  // Discovery normally enriches local media with third-party provenance.
+  // Production-like tests use a deterministic empty provider feed.
+  if (['kobe-marketplace-catalog', 'kobe-stockx-catalog'].includes(slug)) {
+    res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+    res.end(JSON.stringify({ items: [] }));
+    return true;
+  }
   const file = join(apiRoot, slug + (existsSync(join(apiRoot, slug + '.ts')) ? '.ts' : '.js'));
   if (!existsSync(file)) return false;
   const module = await import(pathToFileURL(file).href);

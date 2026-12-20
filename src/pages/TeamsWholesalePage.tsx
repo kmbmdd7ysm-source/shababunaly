@@ -56,7 +56,7 @@ export default function TeamsWholesalePage(): ReactElement {
   return (
     <>
       <Seo title="Teams & Wholesale" description="Custom uniforms, teamwear, equipment and wholesale supply from Shababuna." path="/teams-wholesale" />
-      <main className="tw-page">
+      <div className="tw-page">
         <header className="tw-hero">
           <div className="tw-hero-copy"><p>{pick({ en: 'SHABABUNA TEAM', ar: 'فريق شبابنا' })}</p><h1>{pick({ en: 'Build your program.', ar: 'جهّز فريقك.' })}</h1><span>{pick({ en: 'Uniforms, training, teamwear and equipment — handled through one Shababuna team.', ar: 'أطقم لعب وتدريب وملابس فريق ومعدات — كلها عبر فريق شبابنا.' })}</span><a href="#team-quote" className="btn-primary">{pick({ en: 'Start a team request', ar: 'ابدأ طلب فريق' })}</a></div>
           <div className="tw-hero-visual"><EditorialMedia
@@ -94,7 +94,7 @@ export default function TeamsWholesalePage(): ReactElement {
             {status ? <p className="form-status" role="status">{status}</p> : null}
           </form>
         </section>
-      </main>
+      </div>
     </>
   );
 }

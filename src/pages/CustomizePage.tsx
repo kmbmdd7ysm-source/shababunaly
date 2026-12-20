@@ -176,7 +176,7 @@ export default function CustomizePage(): ReactElement {
   return (
     <>
       <Seo title="Custom Basketball Uniforms" description="Create a Shababuna custom basketball concept, then send the complete configuration to our team for a production quote." path="/customize" />
-      <main className="cx-page">
+      <div className="cx-page">
         <header className="cx-hero cx-hero--editorial">
           <div className="cx-hero-media" aria-hidden="true">
             <EditorialMedia desktopVideo={LOCAL_HERO_MEDIA.custom.desktopVideo} mobileVideo={LOCAL_HERO_MEDIA.custom.mobileVideo} loading="eager" />
@@ -261,7 +261,7 @@ export default function CustomizePage(): ReactElement {
             </div>
           </section>
         </form>
-      </main>
+      </div>
     </>
   );
 }

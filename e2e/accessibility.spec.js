@@ -46,7 +46,7 @@ test('keyboard-only navigation reaches the main action and preserves visible foc
 
 test('modal traps focus, closes with Escape and returns focus to its trigger', async ({ page }) => {
   await page.goto('/products/all-i-know-is-win-tee');
-  const trigger = page.getByRole('button', { name: /Size guide/i });
+  const trigger = page.getByRole('button', { name: /Open product gallery/i });
   await trigger.focus();
   await trigger.click();
   const dialog = page.getByRole('dialog');
@@ -101,8 +101,8 @@ test('checkout validation errors are announced and focus moves to an invalid fie
   await expect(summary).toBeVisible();
   await expect(summary).toBeFocused();
   await expect(summary).toHaveAttribute('aria-live', 'assertive');
-  await expect(page.getByLabel('Email')).toHaveAttribute('aria-invalid', 'true');
-  await expect(page.getByLabel('Email')).toHaveAttribute(
+  await expect(page.locator('main form input[type=email]')).toHaveAttribute('aria-invalid', 'true');
+  await expect(page.locator('main form input[type=email]')).toHaveAttribute(
     'aria-describedby',
     'checkout-email-error',
   );
@@ -120,7 +120,7 @@ test('layout remains usable at 200% and 400% browser zoom', async ({ page }) => 
       () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
     );
     expect(overflow).toBeLessThanOrEqual(2);
-    await expect(page.getByRole('heading', { name: 'Shop' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: /Shop basketball/i })).toBeVisible();
   }
 });
 

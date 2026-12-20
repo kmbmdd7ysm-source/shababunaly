@@ -1,5 +1,4 @@
 import { useLayoutEffect } from 'react';
-import { Helmet } from 'react-helmet-async';
 import { SITE } from '../../config.ts';
 import { useLanguage } from '../../context/LanguageContext';
 
@@ -27,38 +26,50 @@ export default function Seo({
   const fullTitle =
     title?.includes(SITE.name) || title?.includes(SITE.nameAr) ? title : `${title} | ${siteName}`;
 
-  // Keep the live browser title synchronized even when a statically pre-rendered
-  // route supplied the initial English <title>. Helmet still owns the remaining
-  // metadata; this effect makes language switches deterministic in every browser.
+  // React 19 hoists meta elements. Reuse initial static tags instead of appending conflicting
+  // robots or canonical directives when navigating between public and private routes.
   useLayoutEffect(() => {
     document.title = fullTitle;
-  }, [fullTitle]);
-
-  return (
-    <Helmet key={lang} htmlAttributes={{ lang, dir: lang === 'ar' ? 'rtl' : 'ltr' }}>
-      <meta name="description" content={description} />
-      <meta
-        name="robots"
-        content={noindex ? 'noindex, nofollow' : 'index, follow, max-image-preview:large'}
-      />
-      <link rel="canonical" href={canonical} />
-      <meta property="og:site_name" content={siteName} />
-      <meta property="og:type" content={type} />
-      <meta property="og:url" content={canonical} />
-      <meta property="og:title" content={fullTitle} />
-      <meta property="og:description" content={description} />
-      <meta property="og:image" content={absoluteImage} />
-      <meta property="og:image:width" content="1200" />
-      <meta property="og:image:height" content="630" />
-      <meta property="og:image:type" content="image/png" />
-      <meta property="og:locale" content={lang === 'ar' ? 'ar_AR' : 'en_US'} />
-      <meta property="og:locale:alternate" content={lang === 'ar' ? 'en_US' : 'ar_AR'} />
-      <meta name="twitter:card" content="summary_large_image" />
-      <meta name="twitter:title" content={fullTitle} />
-      <meta name="twitter:description" content={description} />
-      <meta name="twitter:image" content={absoluteImage} />
-    </Helmet>
-  );
+    const set = (attribute: 'name' | 'property', values: Record<string, string>) => {
+      for (const [key, content] of Object.entries(values)) {
+        const [first, ...extra] = document.head.querySelectorAll<HTMLMetaElement>(
+          `meta[${attribute}="${key}"]`,
+        );
+        extra.forEach((el) => el.remove());
+        const node = first ?? document.head.appendChild(document.createElement('meta'));
+        node.setAttribute(attribute, key);
+        node.content = content;
+      }
+    };
+    set('name', {
+      description,
+      robots: noindex ? 'noindex, nofollow' : 'index, follow, max-image-preview:large',
+      'twitter:card': 'summary_large_image',
+      'twitter:title': fullTitle,
+      'twitter:description': description,
+      'twitter:image': absoluteImage,
+    });
+    set('property', {
+      'og:site_name': siteName,
+      'og:type': type,
+      'og:url': canonical,
+      'og:title': fullTitle,
+      'og:description': description,
+      'og:image': absoluteImage,
+      'og:image:width': '1200',
+      'og:image:height': '630',
+      'og:image:type': 'image/png',
+      'og:locale': lang === 'ar' ? 'ar_AR' : 'en_US',
+      'og:locale:alternate': lang === 'ar' ? 'en_US' : 'ar_AR',
+    });
+    const [first, ...extra] =
+      document.head.querySelectorAll<HTMLLinkElement>('link[rel="canonical"]');
+    extra.forEach((el) => el.remove());
+    const link = first ?? document.head.appendChild(document.createElement('link'));
+    link.rel = 'canonical';
+    link.href = canonical;
+  }, [absoluteImage, canonical, description, fullTitle, lang, noindex, siteName, type]);
+  return null;
 }
 
 export function organizationSchema(): Array<Record<string, unknown>> {

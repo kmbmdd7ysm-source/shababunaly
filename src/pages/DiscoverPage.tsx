@@ -91,7 +91,7 @@ export default function DiscoverPage(): ReactElement {
           </div>
         </header>
 
-        <main className="s2-discover-index s2-container">
+        <div className="s2-discover-index s2-container">
           {visibleCollections.map((collection, index) => (
             <Link
               key={collection.slug}
@@ -110,7 +110,7 @@ export default function DiscoverPage(): ReactElement {
               </span>
             </Link>
           ))}
-        </main>
+        </div>
       </>
     );
   }

@@ -58,7 +58,7 @@ export default function GiftCardsPage(): ReactElement {
         description={pick({ en: 'Request a digital Shababuna gift card for a basketball player, teammate or friend.', ar: 'اطلب بطاقة هدية رقمية من شبابنا للاعب أو زميل أو صديق.' })}
         path="/gift-cards"
       />
-      <main className="gc-page">
+      <div className="gc-page">
         <header className="gc-hero">
           <div className="gc-hero__art" aria-hidden="true"><span>{lang === 'ar' ? 'شبابنا' : 'SHABABUNA'}</span><b>{pick({ en: 'GIFT CARD', ar: 'بطاقة هدية' })}</b></div>
           <div className="gc-hero__copy">
@@ -119,7 +119,7 @@ export default function GiftCardsPage(): ReactElement {
             )}
           </form>
         </section>
-      </main>
+      </div>
     </>
   );
 }
