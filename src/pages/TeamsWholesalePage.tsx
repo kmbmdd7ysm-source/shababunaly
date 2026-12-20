@@ -1,6 +1,7 @@
 import type { FormEvent, ReactElement } from 'react';
-import { useState } from 'react';
-import { Link } from 'react-router-dom';
+import { useState, useEffect, useRef } from 'react';
+import { Link, useLocation } from 'react-router-dom';
+import { useCatalog } from '../context/CatalogContext';
 import Seo from '../components/common/Seo';
 import CountrySelect from '../components/common/CountrySelect';
 import EditorialMedia from '../components/common/EditorialMedia';
@@ -53,6 +54,18 @@ export default function TeamsWholesalePage(): ReactElement {
   const auth = useAuth();
   const meta = ((auth.user as { user_metadata?: Record<string, unknown> } | null)?.user_metadata ||
     {}) as Record<string, unknown>;
+  const { search, hash } = useLocation();
+  const { getProduct } = useCatalog();
+  const requested = getProduct(new URLSearchParams(search).get('product') || '');
+  const slug = requested?.quoteOnly && !requested.legacyLha ? requested.slug : undefined;
+  const requestKey = useRef('');
+  useEffect(() => {
+    if (hash === '#team-quote' || hash === '#quote')
+      document.getElementById('team-quote')?.scrollIntoView({ block: 'start' });
+  }, [hash, search]);
+  useEffect(() => {
+    if (slug) setForm((current) => (current.needs ? current : { ...current, needs: slug }));
+  }, [slug]);
   const [service, setService] = useState('custom-teamwear');
   const [form, setForm] = useState({
     name: '',
@@ -72,6 +85,7 @@ export default function TeamsWholesalePage(): ReactElement {
     event.preventDefault();
     setStatus('');
     setBusy(true);
+    requestKey.current ||= globalThis.crypto.randomUUID();
     try {
       const result = (await submitPublicQuote({
         payload: {
@@ -83,7 +97,7 @@ export default function TeamsWholesalePage(): ReactElement {
           accountType: form.type,
           country: form.country,
           package: service,
-          productGroup: service,
+          productGroup: slug || service,
           quantity: Number(form.quantity || 1),
           deadline: form.deadline,
           requirements: form.needs,
@@ -91,7 +105,7 @@ export default function TeamsWholesalePage(): ReactElement {
           estimatedTimeline: 'Confirmed after product, quantity and destination review',
           language: lang,
         },
-        idempotencyKey: globalThis.crypto?.randomUUID?.(),
+        idempotencyKey: requestKey.current,
       })) as { quote?: Record<string, unknown>; persisted?: boolean };
       const reference = String(result.quote?.quote_number || '');
       setStatus(
@@ -241,6 +255,9 @@ export default function TeamsWholesalePage(): ReactElement {
             </Link>
           </div>
           <form
+            onChange={() => {
+              requestKey.current = '';
+            }}
             onSubmit={(e) => {
               void submit(e);
             }}
@@ -368,6 +385,7 @@ export default function TeamsWholesalePage(): ReactElement {
                 <textarea
                   required
                   rows={5}
+                  maxLength={5000}
                   value={form.needs}
                   onChange={(e) => setForm({ ...form, needs: e.target.value })}
                   placeholder={pick({

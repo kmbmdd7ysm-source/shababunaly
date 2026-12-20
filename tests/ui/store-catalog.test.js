@@ -70,3 +70,56 @@ describe('Saved offer review', () => {
     }
   });
 });
+
+describe('reviewed range before activation', () => {
+  it('keeps preview references out of retail and wholesale stock', () => {
+    const preview = { ...offer, displayOnly: true };
+    expect(storeProducts(base, [preview])[0]).toMatchObject({
+      displayOnly: true,
+      available: false,
+      stock: 0,
+      readyToShip: false,
+      wholesaleAvailable: false,
+    });
+    expect(() => storeProducts(base, [{ ...preview, available: 1 }])).toThrow('invalid_catalog');
+    expect(() => storeProducts(base, [{ ...preview, wholesale: 10, minimum: 3 }])).toThrow(
+      'invalid_catalog',
+    );
+  });
+  it('uses current server terms only for eligible non-partner wholesale offers', () => {
+    const published = { ...offer, wholesale: 25, minimum: 10, available: 20 };
+    expect(storeProducts(base, [published])[0]).toMatchObject({
+      wholesaleMin: 10,
+      wholesaleAvailable: true,
+      wholesalePrice: 25,
+    });
+    for (const changes of [
+      { minimum: null },
+      { minimum: 1.5 },
+      { wholesale: 36 },
+      { wholesale: 0 },
+    ]) {
+      expect(storeProducts(base, [{ ...published, ...changes }])[0].wholesaleAvailable).toBe(false);
+    }
+  });
+});
+
+it('permits only an unpriced and unstocked request for quotation', () => {
+  const request = { ...offer, quoteOnly: true, price: 0 };
+  expect(storeProducts(base, [request])[0]).toMatchObject({
+    quoteOnly: true,
+    price: 0,
+    available: false,
+    stock: 0,
+    wholesaleAvailable: false,
+    reservationAvailable: false,
+  });
+  for (const invalid of [
+    { price: 2 },
+    { available: 1 },
+    { minimum: 3 },
+    { preorder: true },
+    { displayOnly: true },
+  ])
+    expect(() => storeProducts(base, [{ ...request, ...invalid }])).toThrow('invalid_catalog');
+});

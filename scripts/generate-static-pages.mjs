@@ -32,15 +32,17 @@ const esc = (value = '') =>
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;');
 const en = (value) => (value && typeof value === 'object' ? (value.en ?? '') : (value ?? ''));
-const ABS = (path) => `${SITE.domain}${path === '/' ? '' : path}`;
-const OG = SITE.defaultOg.startsWith('http') ? SITE.defaultOg : `${SITE.domain}${SITE.defaultOg}`;
+const ABS = (path) => `${SITE.storefrontOrigin}${path === '/' ? '' : path}`;
+const OG = SITE.defaultOg.startsWith('http')
+  ? SITE.defaultOg
+  : `${SITE.storefrontOrigin}${SITE.defaultOg}`;
 const safeJson = serializeStructuredData;
 
 function setMeta(html, attr, key, value) {
-  const expression = new RegExp(`<meta\\s+${attr}="${key}"[^>]*>`, 'i');
-  const tag = `<meta ${attr}="${key}" content="${value}">`;
+  const expression = new RegExp(`<meta\\b(?=[^>]*\\s${attr}="${key}")[^>]*>`, 'i');
+  const tag = `<meta data-rh="true" ${attr}="${key}" content="${value}">`;
   return expression.test(html)
-    ? html.replace(expression, tag)
+    ? html.replace(expression, () => tag)
     : html.replace('</head>', `  ${tag}\n</head>`);
 }
 
@@ -50,7 +52,7 @@ function render(route) {
   const image = route.image
     ? route.image.startsWith('http')
       ? route.image
-      : `${SITE.domain}${route.image}`
+      : `${SITE.storefrontOrigin}${route.image}`
     : OG;
   const description = esc(route.description || '');
   let html = template;
@@ -65,22 +67,18 @@ function render(route) {
   }
 
   html = html.replace(/<title>[\s\S]*?<\/title>/i, `<title>${esc(title)}</title>`);
-  html = html.replace(
-    /<meta\s+name="description"[^>]*>/i,
-    `<meta name="description" content="${description}">`,
-  );
+  html = setMeta(html, 'name', 'description', description);
   html = setMeta(
     html,
     'name',
     'robots',
     route.noindex ? 'noindex, nofollow' : 'index, follow, max-image-preview:large',
   );
-
-  if (/rel="canonical"/i.test(html)) {
-    html = html.replace(/<link\s+rel="canonical"[^>]*>/i, `<link rel="canonical" href="${url}">`);
-  } else {
-    html = html.replace('</head>', `  <link rel="canonical" href="${url}">\n</head>`);
-  }
+  const canonical = `<link data-rh="true" rel="canonical" href="${url}">`;
+  const pattern = /<link\b(?=[^>]*\srel="canonical")[^>]*>/i;
+  html = pattern.test(html)
+    ? html.replace(pattern, () => canonical)
+    : html.replace('</head>', `  ${canonical}\n</head>`);
 
   html = setMeta(html, 'property', 'og:title', esc(title));
   html = setMeta(html, 'property', 'og:description', description);
@@ -96,6 +94,17 @@ function render(route) {
       '</head>',
       `  <script type="application/ld+json">${safeJson(route.jsonLd)}</script>\n</head>`,
     );
+  }
+  // Reject stale shell defaults and duplicated SEO directives before publishing.
+  for (const [key, expected] of [
+    ['rel="canonical"', url],
+    ['property="og:url"', url],
+    ['name="description"', description],
+    ['name="robots"', route.noindex ? 'noindex' : 'index'],
+  ]) {
+    const tags = (html.match(/<(?:meta|link)\b[^>]*>/gi) || []).filter((tag) => tag.includes(key));
+    if (tags.length !== 1 || !tags[0].includes('data-rh="true"') || !tags[0].includes(expected))
+      throw new Error('Invalid static metadata for ' + route.path + ' ' + key);
   }
   return html;
 }

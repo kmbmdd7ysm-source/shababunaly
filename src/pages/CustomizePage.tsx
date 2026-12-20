@@ -1,3 +1,4 @@
+import { useCatalog } from '../context/CatalogContext';
 import { Link } from 'react-router-dom';
 import type { ChangeEvent, FormEvent, ReactElement } from 'react';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -46,6 +47,7 @@ const NO_SIZE_BREAKDOWN = new Set(['basketball', 'hoop-padding', 'team-bag', 'sl
 
 export default function CustomizePage(): ReactElement {
   const { pick, lang } = useLanguage();
+  const { capabilities } = useCatalog();
   const [productType, setProductType] = useState('game-jersey');
   const [bodyColor, setBodyColor] = useState('#0b0b0b');
   const [trimColor, setTrimColor] = useState('#ffffff');
@@ -127,7 +129,7 @@ export default function CustomizePage(): ReactElement {
     try {
       const idempotencyKey = requestKeyRef.current;
       let logoAsset: { id: string; scanStatus: string; name: string } | null = null;
-      if (logoFile) {
+      if (logoFile && !capabilities.inbox) {
         setStatus(
           pick({
             en: 'Securely uploading and scanning your logo…',
@@ -141,6 +143,7 @@ export default function CustomizePage(): ReactElement {
         });
       }
       const result = (await submitPublicQuote({
+        files: logoFile && capabilities.artwork ? [logoFile] : [],
         payload: {
           formType: 'custom_design_quote',
           customerName: contact.name,
@@ -193,15 +196,20 @@ export default function CustomizePage(): ReactElement {
       })) as { quote?: Record<string, unknown>; notification?: string; persisted?: boolean };
       const reference = String(result.quote?.quote_number || '');
       setStatus(
-        result.persisted === false
+        logoFile && capabilities.inbox && !capabilities.artwork
           ? pick({
-              en: `Request ${reference} was delivered by email with your full customization, but it is not yet saved in the account system. Our team will follow up; do not submit a duplicate.`,
-              ar: `تم توصيل الطلب ${reference} بالبريد مع كامل تفاصيل التخصيص، لكنه لم يُحفظ بعد في نظام الحسابات. سيتابع معك فريقنا؛ لا ترسل طلبًا مكررًا.`,
+              en: `Request ${reference} saved. The logo was previewed locally. Keep the original for review.`,
+              ar: `حفظنا الطلب ${reference}. الشعار للعرض على جهازك بس، احتفظ بالأصل للمراجعة.`,
             })
-          : pick({
-              en: `Request ${reference} received with your full customization. Our team will contact you to finalize production.`,
-              ar: `تم استلام الطلب ${reference} مع كامل تفاصيل التخصيص. سيتواصل معك فريقنا لإكمال الإنتاج.`,
-            }),
+          : result.persisted === false
+            ? pick({
+                en: `Request ${reference} was delivered by email with your full customization, but it is not yet saved in the account system. Our team will follow up; do not submit a duplicate.`,
+                ar: `تم توصيل الطلب ${reference} بالبريد مع كامل تفاصيل التخصيص، لكنه لم يُحفظ بعد في نظام الحسابات. سيتابع معك فريقنا؛ لا ترسل طلبًا مكررًا.`,
+              })
+            : pick({
+                en: `Request ${reference} received with your full customization. Our team will contact you to finalize production.`,
+                ar: `تم استلام الطلب ${reference} مع كامل تفاصيل التخصيص. سيتواصل معك فريقنا لإكمال الإنتاج.`,
+              }),
       );
     } catch {
       setStatus(
@@ -350,10 +358,15 @@ export default function CustomizePage(): ReactElement {
                       {logoName || pick({ en: 'Upload team logo', ar: 'ارفع شعار الفريق' })}
                     </strong>
                     <small>
-                      {pick({
-                        en: 'PNG / JPG / WEBP · optional · securely scanned',
-                        ar: 'PNG / JPG / WEBP · اختياري · يُفحص بأمان',
-                      })}
+                      {capabilities.inbox && !capabilities.artwork
+                        ? pick({
+                            en: 'Local preview only. File uploads are closed.',
+                            ar: 'معاينة على جهازك بس. رفع الملفات متوقف.',
+                          })
+                        : pick({
+                            en: 'PNG / JPG / WEBP · optional · securely scanned',
+                            ar: 'PNG / JPG / WEBP · اختياري · يُفحص بأمان',
+                          })}
                     </small>
                   </div>
                   <b>{pick({ en: 'Browse', ar: 'اختيار' })}</b>

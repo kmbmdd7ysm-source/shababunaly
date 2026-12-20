@@ -53,7 +53,7 @@ export default function ComparePage(): ReactElement {
       return navigate(`/products/${String(product.slug || '')}`);
     if (action.type === 'quote')
       return navigate(
-        `/teams-wholesale?product=${encodeURIComponent(String(product.slug || ''))}#quote`,
+        `/teams-wholesale?product=${encodeURIComponent(String(product.slug || ''))}#team-quote`,
       );
     if (action.type === 'unavailable' || !action.variant) return;
     const variant = action.variant as Record<string, unknown>;

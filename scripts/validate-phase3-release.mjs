@@ -66,17 +66,20 @@ for (const route of ['/programs', '/events', '/online-training', '/coaches']) {
   );
   record(
     `sitemap-unpublished:${route}`,
-    !sitemap.includes(`<loc>https://shababuna.ly${route}</loc>`),
+    !sitemap.includes(`<loc>https://shababunaly.vercel.app${route}</loc>`),
   );
 }
 record(
   'route:our-work-redirects',
   /path=["']\/our-work["'][\s\S]{0,180}to=["']\/stories["']/.test(app),
 );
-record('sitemap:stories-current', sitemap.includes('<loc>https://shababuna.ly/stories</loc>'));
+record(
+  'sitemap:stories-current',
+  sitemap.includes('<loc>https://shababunaly.vercel.app/stories</loc>'),
+);
 record(
   'sitemap:no-our-work-duplicate',
-  !sitemap.includes('<loc>https://shababuna.ly/our-work</loc>'),
+  !sitemap.includes('<loc>https://shababunaly.vercel.app/our-work</loc>'),
 );
 
 // Sitemap has no duplicate URL entries.

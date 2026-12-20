@@ -44,7 +44,9 @@ export function reviewCart(
       href: `/products/${product.slug}`,
       retailPrice,
       wholesalePrice: wholesalePrice > 0 ? wholesalePrice : null,
-      minQuantity: wholesale ? Number(product.wholesaleMin || product.minimumOrder || 1) : 1,
+      minQuantity: wholesale
+        ? Number(variant.wholesaleMin || product.wholesaleMin || product.minimumOrder || 1)
+        : 1,
       maxStock,
       inventoryTracking: tracked,
       inventoryPoolKey: variant.inventoryPoolKey ? String(variant.inventoryPoolKey) : undefined,

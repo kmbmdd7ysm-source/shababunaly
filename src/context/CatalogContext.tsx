@@ -73,7 +73,14 @@ type CatalogRow = Record<string, unknown> & {
   variant_data?: unknown;
 };
 
-const browseOnly = { cart: false, checkout: false, cod: false, internationalQuote: false };
+const browseOnly = {
+  inbox: false,
+  artwork: false,
+  cart: false,
+  checkout: false,
+  cod: false,
+  internationalQuote: false,
+};
 function releaseControls(value: unknown) {
   const raw = asRecord(value);
   const cart = raw.cart === true;
@@ -81,6 +88,8 @@ function releaseControls(value: unknown) {
   return {
     cart,
     checkout,
+    inbox: raw.inbox === true,
+    artwork: raw.artwork === true && raw.inbox === true,
     cod: checkout && raw.cod === true,
     internationalQuote: checkout && raw.internationalQuote === true,
   };
@@ -529,7 +538,14 @@ export function storeProducts(base: CatalogProduct[], feed: unknown[]): CatalogP
       typeof row.slug !== 'string' ||
       typeof row.sku !== 'string' ||
       typeof row.price !== 'number' ||
-      !(row.price > 0) ||
+      (row.quoteOnly === true
+        ? row.price !== 0 ||
+          row.preorder ||
+          row.available !== 0 ||
+          row.wholesale ||
+          row.minimum ||
+          row.displayOnly
+        : !(row.price > 0)) ||
       typeof row.preorder !== 'boolean' ||
       (!row.preorder && (!Number.isSafeInteger(row.available) || Number(row.available) < 0))
     )
@@ -544,6 +560,12 @@ export function storeProducts(base: CatalogProduct[], feed: unknown[]): CatalogP
       const offer = records.get(product.slug + ':' + variant.sku);
       if (!offer || (offer.preorder && !product.reservationAvailable) || variant.active === false)
         return [];
+      const displayOnly = offer.displayOnly === true;
+      if (
+        displayOnly &&
+        (offer.preorder || offer.available !== 0 || offer.wholesale || offer.minimum)
+      )
+        throw new Error('invalid_catalog');
       const stock = offer.preorder ? 0 : Number(offer.available);
       return [
         {
@@ -551,6 +573,8 @@ export function storeProducts(base: CatalogProduct[], feed: unknown[]): CatalogP
           sku: variant.sku,
           stock,
           unitPrice: Number(offer.price),
+          displayOnly,
+          quoteOnly: offer.quoteOnly === true,
           wholesalePrice: offer.wholesale,
           inventoryTracking: !offer.preorder,
           inventoryVerified: !offer.preorder,
@@ -563,14 +587,23 @@ export function storeProducts(base: CatalogProduct[], feed: unknown[]): CatalogP
     if (!variants.length) return [];
     const stock = variants.reduce((sum, v) => sum + v.stock, 0);
     const preorder = variants.some((v) => v.availabilityState === 'preorder');
-    const wholesale =
-      product.wholesaleAvailable === true &&
-      variants.every((v) => Number(v.wholesaleMin) > 0 && Number(v.wholesalePrice) > 0);
+    const quoteOnly = variants.some((v) => v.quoteOnly);
+    if (quoteOnly && !variants.every((v) => v.quoteOnly)) throw new Error('invalid_catalog');
+    const wholesale = variants.every(
+      (v) =>
+        !v.displayOnly &&
+        Number.isSafeInteger(v.wholesaleMin) &&
+        Number(v.wholesaleMin) > 0 &&
+        Number(v.wholesalePrice) > 0 &&
+        Number(v.wholesalePrice) <= v.unitPrice,
+    );
     return [
       {
         ...product,
         variants,
         reservationAvailable: preorder,
+        quoteOnly: quoteOnly || product.quoteOnly === true,
+        displayOnly: variants.every((v) => v.displayOnly),
         stock,
         inventoryTracking: !preorder,
         inventoryVerified: !preorder,

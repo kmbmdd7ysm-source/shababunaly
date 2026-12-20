@@ -45,6 +45,7 @@ type VariantEntry = Record<string, unknown> & {
   inventoryTracking?: boolean;
   unitPrice?: number;
   wholesalePrice?: number | null;
+  wholesaleMin?: number | null;
   compareAt?: number | null;
   sku?: string;
 };
@@ -160,9 +161,11 @@ export default function ProductPage(): ReactElement {
   const reservationAvailable = matchedVariant
     ? matchedVariant.availabilityState === 'preorder'
     : product.reservationAvailable === true;
-  const browsing = !capabilities.cart || product.legacyLha === true;
+  const browsing = !capabilities.cart || product.legacyLha === true || product.displayOnly === true;
   const comingSoon = product.comingSoon === true || product.status === 'coming_soon';
   const soldOut =
+    product.displayOnly !== true &&
+    product.quoteOnly !== true &&
     !comingSoon &&
     !reservationAvailable &&
     (product.available === false || product.availability === 'sold-out');
@@ -170,7 +173,9 @@ export default function ProductPage(): ReactElement {
   const low = isLowStock(product);
   const quoteOnly = product.quoteOnly === true;
   const isWholesale = purchaseMode === 'wholesale';
-  const minQuantity = isWholesale ? Number(product.wholesaleMin || product.minimumOrder || 1) : 1;
+  const minQuantity = isWholesale
+    ? Number(matchedVariant?.wholesaleMin || product.wholesaleMin || product.minimumOrder || 1)
+    : 1;
   const retailPrice = Number(matchedVariant?.unitPrice ?? product.price);
   const wholesalePrice = Number(
     matchedVariant?.wholesalePrice ?? product.wholesalePrice ?? retailPrice,
@@ -200,7 +205,8 @@ export default function ProductPage(): ReactElement {
 
   const changeMode = (mode: string) => {
     setPurchaseMode(mode);
-    const nextMin = mode === 'wholesale' ? Number(product.wholesaleMin || 1) : 1;
+    const nextMin =
+      mode === 'wholesale' ? Number(matchedVariant?.wholesaleMin || product.wholesaleMin || 1) : 1;
     setQty(nextMin);
     setError('');
   };
@@ -707,7 +713,7 @@ export default function ProductPage(): ReactElement {
                   })}
                 </p>
                 <Link
-                  to={`/teams-wholesale?product=${encodeURIComponent(String(product.slug || ''))}#quote`}
+                  to={`/teams-wholesale?product=${encodeURIComponent(String(product.slug || ''))}#team-quote`}
                   className="pdx-add"
                 >
                   {pick({ en: 'Request price', ar: 'اطلب السعر' })}

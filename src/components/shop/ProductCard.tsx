@@ -23,6 +23,7 @@ import '../../styles/design/phase2-commerce.css';
 
 type CardColor = { key?: string; image?: string; name?: unknown; hex?: string };
 type CardProduct = ProductLike & {
+  displayOnly?: boolean;
   id?: string;
   slug?: string;
   price?: number;
@@ -70,14 +71,14 @@ export default function ProductCard({
   const availability = resolveAvailabilityState(p, { countryCode });
   const comingSoon = availability === 'COMING_SOON';
   const reservationAvailable = p.reservationAvailable === true;
-  const soldOut = availability === 'OUT_OF_STOCK' && !reservationAvailable;
+  const soldOut = availability === 'OUT_OF_STOCK' && !reservationAvailable && p.quoteOnly !== true;
   const low = isLowStock(p) && p.inventoryVerified === true;
   const availabilityCopy = availabilityLabel(availability, lang === 'ar' ? 'ar' : 'en');
   const to = `/products/${String(p.slug || '')}${displayColor ? `?color=${displayColor}` : ''}`;
   const selectedColor = (p.colors || []).find((color) => color.key === displayColor);
   const image = selectedColor?.image || p.image;
   const action = getCompareAction(p);
-  const onSale = Boolean(p.compareAt && Number(p.compareAt) > Number(p.price || 0));
+  const onSale = Boolean(!p.quoteOnly && p.compareAt && Number(p.compareAt) > Number(p.price || 0));
 
   const runPrimaryAction = () => {
     if (
@@ -88,7 +89,7 @@ export default function ProductCard({
     )
       return;
     if (action.type === 'quote') {
-      navigate(`/teams-wholesale?product=${encodeURIComponent(String(p.slug || ''))}#quote`);
+      navigate(`/teams-wholesale?product=${encodeURIComponent(String(p.slug || ''))}#team-quote`);
       return;
     }
     if (action.type === 'choose-options') {
@@ -137,25 +138,27 @@ export default function ProductCard({
     }, 140);
   };
 
-  const primaryBadge = comingSoon
-    ? availabilityCopy.label
-    : soldOut
+  const primaryBadge = p.displayOnly
+    ? pick({ en: 'Preview', ar: 'للعرض' })
+    : comingSoon
       ? availabilityCopy.label
-      : !ordering && reservationAvailable
-        ? pick({ en: 'Preview', ar: 'للعرض' })
-        : reservationAvailable
-          ? pick({ en: 'Available by reservation', ar: 'متوفر بالحجز' })
-          : availability === 'READY_TO_SHIP'
-            ? availabilityCopy.label
-            : p.newArrival
-              ? pick({ en: 'New', ar: 'جديد' })
-              : p.bestSeller
-                ? pick({ en: 'Popular', ar: 'رائج' })
-                : onSale
-                  ? pick({ en: 'Sale', ar: 'تخفيض' })
-                  : low
-                    ? pick({ en: 'Limited', ar: 'كمية محدودة' })
-                    : null;
+      : soldOut
+        ? availabilityCopy.label
+        : !ordering && reservationAvailable
+          ? pick({ en: 'Preview', ar: 'للعرض' })
+          : reservationAvailable
+            ? pick({ en: 'Available by reservation', ar: 'متوفر بالحجز' })
+            : availability === 'READY_TO_SHIP'
+              ? availabilityCopy.label
+              : p.newArrival
+                ? pick({ en: 'New', ar: 'جديد' })
+                : p.bestSeller
+                  ? pick({ en: 'Popular', ar: 'رائج' })
+                  : onSale
+                    ? pick({ en: 'Sale', ar: 'تخفيض' })
+                    : low
+                      ? pick({ en: 'Limited', ar: 'كمية محدودة' })
+                      : null;
 
   const actionLabel = reservationAvailable
     ? action.type === 'choose-options'

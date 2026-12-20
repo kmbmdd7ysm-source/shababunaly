@@ -5,6 +5,8 @@ export const SITE = {
   shortName: 'SHABABUNA',
   slogan: { en: 'BUILT DIFFERENT.', ar: 'BUILT DIFFERENT.' },
   domain: 'https://shababuna.ly',
+  // Canonical links use the project's serving alias while custom DNS is unavailable.
+  storefrontOrigin: 'https://shababunaly.vercel.app',
 
   // Interim typographic plate; the previous mark reproduced the NBA Logoman
   // and is quarantined. See public/brand/quarantine/README.md.

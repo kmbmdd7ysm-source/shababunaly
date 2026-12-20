@@ -39,7 +39,8 @@ export async function createNativeOrder(req: Request, body: Row) {
       variant.active === false ||
       (mode !== 'retail' && mode !== 'wholesale') ||
       (mode === 'retail' && product.retailAvailable === false) ||
-      (mode === 'wholesale' && product.wholesaleAvailable !== true) ||
+      // The backend verifies the published variant's live wholesale price and
+      // minimum inside the transaction, including repeated lines for one SKU.
       !Number.isSafeInteger(line.quantity) ||
       !Number.isSafeInteger(line.priceMinor)
     )

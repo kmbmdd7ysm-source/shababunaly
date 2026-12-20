@@ -38,6 +38,7 @@ globalThis.fetch = async (input, init) => {
       const key = url.searchParams.get('pathname');
       if (
         (!/^users\/[a-f0-9-]+\/(addresses|state|designs)\.json$/.test(key || '') &&
+          !/^store-artwork\/[a-f0-9]{64}\.json$/.test(key || '') &&
           !/^proofs\/[a-f0-9]{64}\.json$/.test(key || '') &&
           !/^accounts\/(by-id\/[a-f0-9-]{36}|by-email\/[a-f0-9]{64})\.json$/.test(key || '')) ||
         headers.get('x-vercel-blob-access') !== 'private'

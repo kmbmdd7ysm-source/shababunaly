@@ -148,8 +148,9 @@ export default function CustomizePage(): ReactElement {
 
 function StudioWorkspace(): ReactElement {
   const savedVersion = useRef(0);
+  const requestKey = useRef({ fingerprint: '', key: '' });
   const previousArtwork = useRef('');
-  const { getProduct } = useCatalog();
+  const { getProduct, capabilities } = useCatalog();
   const { pick, lang } = useLanguage();
   const auth = useAuth();
   const userMeta = ((auth.user as { user_metadata?: Record<string, unknown> } | null)
@@ -582,7 +583,11 @@ function StudioWorkspace(): ReactElement {
         savedVersion.current = Number(saved.version || 1);
         setSavedId(String(saved.id));
         setWorkflowStatus(String(saved.status || 'quote_requested'));
-        if (selected.supportsRoster && normalizedRoster.length) {
+        if (
+          !persistedDesignId.startsWith('native-') &&
+          selected.supportsRoster &&
+          normalizedRoster.length
+        ) {
           rosterRecord = await saveRoster({
             userId: String(auth.user.id),
             organizationId,
@@ -619,19 +624,47 @@ ${design.notes || ''}`.trim() || `${selected.label.en} customization`,
         language: lang,
         productionPreflight,
       };
+      const fingerprint = JSON.stringify([
+        quotePayload,
+        files.map((f) => [f.name, f.size, f.lastModified]),
+      ]);
+      if (requestKey.current.fingerprint !== fingerprint)
+        requestKey.current = { fingerprint, key: globalThis.crypto.randomUUID() };
       const result = (await submitPublicQuote({
         payload: quotePayload,
+        files: capabilities.artwork ? files : [],
         organizationId: organization?.id ? String(organization.id) : null,
         turnstileToken,
-        idempotencyKey: globalThis.crypto?.randomUUID?.(),
-      })) as { quote: Record<string, unknown>; persisted?: boolean; notification?: string };
+        idempotencyKey: requestKey.current.key,
+      })) as {
+        quote: Record<string, unknown>;
+        persisted?: boolean;
+        notification?: string;
+        provider?: string;
+        artworkSaved?: boolean;
+      };
       const rosterFile = normalizedRoster.length
         ? new File([rosterToCsv(normalizedRoster)], 'shababuna-team-roster.csv', {
             type: 'text/csv',
           })
         : null;
       const attachments = [...files, ...(rosterFile ? [rosterFile] : [])].slice(0, 5);
-      if (result.persisted === false) {
+      if (result.provider === 'center_vision') {
+        setPendingSubmission(null);
+        setStatus(
+          pick(
+            files.length && !result.artworkSaved
+              ? {
+                  en: `Request ${result.quote.quote_number} saved. Files were not uploaded. Keep them for the team to review separately.`,
+                  ar: `تم حفظ الطلب ${result.quote.quote_number}. الملفات ما ترفعتش. احتفظ بيها للمراجعة مع الفريق.`,
+                }
+              : {
+                  en: `Request ${result.quote.quote_number} saved for review.`,
+                  ar: `تم حفظ الطلب ${result.quote.quote_number} للمراجعة.`,
+                },
+          ),
+        );
+      } else if (result.persisted === false) {
         setPendingSubmission(null);
         setStatus(
           pick({
@@ -1482,6 +1515,7 @@ ${design.notes || ''}`.trim() || `${selected.label.en} customization`,
                     <input
                       type="file"
                       multiple
+                      disabled={capabilities.inbox && !capabilities.artwork}
                       accept=".jpg,.jpeg,.png,.webp,.pdf,.csv,.xlsx,image/jpeg,image/png,image/webp,application/pdf,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
                       onChange={(event) =>
                         setFiles((current) =>
@@ -1504,9 +1538,26 @@ ${design.notes || ''}`.trim() || `${selected.label.en} customization`,
                     <small>
                       {files.length
                         ? files.map((file) => file.name).join(' · ')
-                        : pick({ en: 'Up to five files', ar: 'حتى خمسة ملفات' })}
+                        : capabilities.inbox && !capabilities.artwork
+                          ? pick({
+                              en: 'File uploads are closed. You can still request a quote.',
+                              ar: 'رفع الملفات متوقف. تقدر تطلب عرض سعر.',
+                            })
+                          : pick({
+                              en: 'Up to five files · 3 MB total',
+                              ar: 'حتى خمسة ملفات · 3 ميغابايت إجمالاً',
+                            })}
                     </small>
                   </label>
+                  {files.map((file, index) => (
+                    <button
+                      key={index}
+                      type="button"
+                      onClick={() => setFiles((current) => current.filter((_, i) => i !== index))}
+                    >
+                      {pick({ en: 'Remove', ar: 'إزالة' })} {file.name}
+                    </button>
+                  ))}
                   <label className="field">
                     <span>{pick({ en: 'Final notes', ar: 'الملاحظات النهائية' })}</span>
                     <textarea

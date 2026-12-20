@@ -1,3 +1,5 @@
+import { saveArtwork, artworkReady } from './_store-artwork.js';
+import { requiresInbox, saveInquiry } from './_store-inquiry.js';
 import { randomUUID } from 'node:crypto';
 import { guardPublicPost, applyApiHeaders } from './_request-security.js';
 import { resolveSupabaseUser, supabaseAdminRequest } from './_supabase-admin.js';
@@ -59,7 +61,7 @@ function normalizePayload(body: Record<string, unknown>) {
     throw new Error('invalid_customer_details');
   if (!/^[A-Z]{2}$/.test(payload.country) || payload.organization.length < 2)
     throw new Error('invalid_organization_details');
-  if (!Number.isFinite(payload.quantity) || payload.quantity < 1 || payload.quantity > 100000)
+  if (!Number.isSafeInteger(payload.quantity) || payload.quantity < 1 || payload.quantity > 100000)
     throw new Error('invalid_quantity');
   if (!payload.productGroup && !payload.requirements) throw new Error('quote_details_required');
   return payload;
@@ -73,9 +75,7 @@ async function verifiedOrganizationId(
   const rows = (await supabaseAdminRequest(
     `/rest/v1/organization_members?select=organization_id&organization_id=eq.${encodeURIComponent(String(requestedId))}&user_id=eq.${encodeURIComponent(userId)}&limit=1`,
   )) as Array<Record<string, unknown>>;
-  return Array.isArray(rows) && rows[0]?.organization_id
-    ? String(rows[0].organization_id)
-    : null;
+  return Array.isArray(rows) && rows[0]?.organization_id ? String(rows[0].organization_id) : null;
 }
 
 async function findDuplicate(idempotencyKey: string) {
@@ -111,7 +111,7 @@ export default async function handler(req: ApiReq, res: ApiRes) {
   }
   if (
     !(await guardPublicPost(req, res, {
-      maxBytes: 96_000,
+      maxBytes: artworkReady() ? 4_200_000 : 96_000,
       limit: 6,
       windowMs: 10 * 60_000,
       bucket: 'public-quote',
@@ -149,13 +149,55 @@ export default async function handler(req: ApiReq, res: ApiRes) {
 
   const requestedKey = clean(body.idempotencyKey, 36);
   const idempotencyKey = UUID.test(requestedKey) ? requestedKey : randomUUID();
+  if (requiresInbox()) {
+    // The inbox stores one immutable request. Only the approved staff action
+    // converts it to a draft quotation, never to a paid or confirmed order.
+    res.setHeader('Cache-Control', 'private, no-store');
+    try {
+      if (payload.logoAssetId) {
+        const auth = req.headers?.authorization;
+        const user = await resolveSupabaseUser(Array.isArray(auth) ? auth[0] : auth);
+        await verifyCustomLogoAsset(
+          payload.logoAssetId,
+          idempotencyKey,
+          user?.id ? String(user.id) : undefined,
+        );
+      }
+      const attachments = await saveArtwork(body.artwork, idempotencyKey);
+      const saved = await saveInquiry({
+        attachments,
+        ...payload,
+        idempotencyKey,
+        product: payload.productGroup,
+        desiredQuantity: payload.quantity,
+        requiredDate: payload.deadline,
+        artworkReference: payload.logoAssetId,
+        message: payload.requirements.slice(0, 5000) || payload.productGroup,
+        notes: payload.requirements.slice(5000),
+        design: payload.design ? JSON.stringify(payload.design) : undefined,
+        roster: payload.roster.length ? JSON.stringify(payload.roster) : undefined,
+      });
+      return res.status(201).json({
+        ok: true,
+        persisted: true,
+        artworkSaved: !!attachments,
+        provider: 'center_vision',
+        quote: { id: saved.id, quote_number: saved.requestNumber, status: 'received' },
+      });
+    } catch (error) {
+      if (error instanceof Error && error.message === 'invalid_artwork')
+        return res.status(400).json({ ok: false, error: 'invalid_artwork' });
+      const conflict = error instanceof Error && error.message === 'order_conflict';
+      return res
+        .status(conflict ? 409 : 503)
+        .json({ ok: false, error: conflict ? 'quote_conflict' : 'quote_request_unavailable' });
+    }
+  }
   const subject = `Shababuna ${payload.formType === 'custom_design_quote' ? 'custom design' : 'teams & wholesale'} · ${payload.organization || payload.customerName}`;
 
   try {
     const authHeader = req.headers?.authorization;
-    const user = await resolveSupabaseUser(
-      Array.isArray(authHeader) ? authHeader[0] : authHeader,
-    );
+    const user = await resolveSupabaseUser(Array.isArray(authHeader) ? authHeader[0] : authHeader);
     const duplicate = await findDuplicate(idempotencyKey);
     if (duplicate) return res.status(200).json({ ok: true, duplicate: true, quote: duplicate });
     const userId =
@@ -163,9 +205,10 @@ export default async function handler(req: ApiReq, res: ApiRes) {
         ? String((user as { id?: unknown }).id || '')
         : undefined;
     const organizationId = await verifiedOrganizationId(userId, body.organizationId);
-    const logoAsset = payload.formType === 'custom_design_quote'
-      ? await verifyCustomLogoAsset(payload.logoAssetId, idempotencyKey, userId)
-      : null;
+    const logoAsset =
+      payload.formType === 'custom_design_quote'
+        ? await verifyCustomLogoAsset(payload.logoAssetId, idempotencyKey, userId)
+        : null;
     const now = new Date();
     const suffix = randomUUID().replace(/-/g, '').slice(0, 8).toUpperCase();
     const quoteNumber = `QT-${now.toISOString().slice(0, 10).replace(/-/g, '')}-${suffix}`;
@@ -193,16 +236,21 @@ export default async function handler(req: ApiReq, res: ApiRes) {
         body: JSON.stringify(row),
       },
     );
-    const quote = (
-      Array.isArray(created) ? created[0] : created
-    ) as Record<string, unknown> | null;
+    const quote = (Array.isArray(created) ? created[0] : created) as Record<string, unknown> | null;
     if (!quote?.id) throw new Error('quote_create_failed');
     if (logoAsset?.id) {
-      await supabaseAdminRequest(`/rest/v1/media_assets?id=eq.${encodeURIComponent(String(logoAsset.id))}`, {
-        method: 'PATCH',
-        headers: { Prefer: 'return=minimal' },
-        body: JSON.stringify({ entity_type: 'quote_logo', entity_id: quote.id, updated_at: new Date().toISOString() }),
-      });
+      await supabaseAdminRequest(
+        `/rest/v1/media_assets?id=eq.${encodeURIComponent(String(logoAsset.id))}`,
+        {
+          method: 'PATCH',
+          headers: { Prefer: 'return=minimal' },
+          body: JSON.stringify({
+            entity_type: 'quote_logo',
+            entity_id: quote.id,
+            updated_at: new Date().toISOString(),
+          }),
+        },
+      );
     }
 
     // Analytics/audit enrichment is best-effort and must never prevent the
@@ -250,7 +298,11 @@ export default async function handler(req: ApiReq, res: ApiRes) {
         : persistenceError,
       160,
     );
-    if (['invalid_logo_asset', 'invalid_logo_asset_owner', 'logo_asset_blocked'].includes(persistenceCode)) {
+    if (
+      ['invalid_logo_asset', 'invalid_logo_asset_owner', 'logo_asset_blocked'].includes(
+        persistenceCode,
+      )
+    ) {
       return res.status(400).json({ ok: false, error: persistenceCode });
     }
     // A team/custom inquiry is primarily a human follow-up request. If the

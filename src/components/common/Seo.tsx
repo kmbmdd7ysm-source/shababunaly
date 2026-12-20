@@ -27,8 +27,8 @@ export default function Seo({
     description = lang === 'ar' ? seo.ar : seo.en;
     image = seo.poster || image;
   }
-  const canonical = `${SITE.domain}${path === '/' ? '' : path}`;
-  const absoluteImage = image?.startsWith('http') ? image : `${SITE.domain}${image}`;
+  const canonical = `${SITE.storefrontOrigin}${path === '/' ? '' : path}`;
+  const absoluteImage = image?.startsWith('http') ? image : `${SITE.storefrontOrigin}${image}`;
   const siteName = lang === 'ar' ? SITE.nameAr : SITE.name;
   const fullTitle =
     title?.includes(SITE.name) || title?.includes(SITE.nameAr) ? title : `${title} | ${siteName}`;
@@ -86,8 +86,8 @@ export function organizationSchema(): Array<Record<string, unknown>> {
       '@type': ['Organization', 'OnlineStore'],
       name: SITE.name,
       alternateName: SITE.shortName,
-      url: SITE.domain,
-      logo: `${SITE.domain}${SITE.logo}`,
+      url: SITE.storefrontOrigin,
+      logo: `${SITE.storefrontOrigin}${SITE.logo}`,
       description: 'Basketball retail, custom design requests, team supply and wholesale.',
       areaServed: 'Worldwide',
     },
@@ -95,10 +95,10 @@ export function organizationSchema(): Array<Record<string, unknown>> {
       '@context': 'https://schema.org',
       '@type': 'WebSite',
       name: SITE.name,
-      url: SITE.domain,
+      url: SITE.storefrontOrigin,
       potentialAction: {
         '@type': 'SearchAction',
-        target: `${SITE.domain}/search?q={query}`,
+        target: `${SITE.storefrontOrigin}/search?q={query}`,
         'query-input': 'required name=query',
       },
     },
