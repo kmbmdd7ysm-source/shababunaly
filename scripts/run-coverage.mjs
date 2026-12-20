@@ -32,6 +32,8 @@ const criticalCoverageScope = [
 const args = [
   '--experimental-strip-types',
   '--import',
+  './tests/isolate-network.mjs',
+  '--import',
   typescriptImportRegister,
   '--experimental-test-coverage',
   '--test',

@@ -1,21 +1,24 @@
 import { readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-async function walk(d) {
-  let out = [];
-  for (const x of await readdir(d, { withFileTypes: true })) {
-    const p = join(d, x.name);
-    out = x.isDirectory() ? out.concat(await walk(p)) : out.concat(p);
+
+async function scan(directory) {
+  let count = 0;
+  for (const entry of await readdir(directory, { withFileTypes: true })) {
+    const file = join(directory, entry.name);
+    if (entry.isDirectory()) count += await scan(file);
+    else if (entry.isFile() && /\.[cm]?[jt]sx?$/i.test(entry.name)) {
+      count++;
+      if (/TO(?:DO)|FIX(?:ME)/.test(await readFile(file, 'utf8'))) {
+        console.error('unfinished marker:', file);
+        process.exitCode = 1;
+      }
+    }
   }
-  return out;
+  return count;
 }
-const files = (await walk('src')).filter((x) => /\.(js|jsx)$/.test(x));
-let bad = 0;
-for (const f of files) {
-  const s = await readFile(f, 'utf8');
-  if (/TO(?:DO)|FIX(?:ME)/.test(s)) {
-    console.error('unfinished marker:', f);
-    bad++;
-  }
+
+for (const root of ['src', 'api']) {
+  const count = await scan(root);
+  if (!count) throw new Error(`No source files found in required directory ${root}`);
+  console.info(`Checked ${count} source files in ${root}`);
 }
-if (bad) process.exit(1);
-console.info(`Source check passed: ${files.length} files`);

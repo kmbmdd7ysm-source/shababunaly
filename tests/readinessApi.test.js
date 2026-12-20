@@ -85,8 +85,11 @@ function configureRequired() {
 
 describe('production readiness endpoint', { concurrency: false }, () => {
   it('fails closed without required production services and never exposes secret values', async () => {
+    const probe = vi.fn().mockResolvedValue({ ok: false, status: 503 });
+    vi.stubGlobal('fetch', probe);
     const res = responseMock();
     await handler({ method: 'GET' }, res);
+    expect(probe.mock.calls[0][1].method).toBe('HEAD');
     expect(res.statusCode).toBe(503);
     expect(res.body.ready).toBe(false);
     expect(res.body.required.supabase_service_role).toBe(false);

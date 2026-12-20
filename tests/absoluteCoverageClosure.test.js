@@ -810,6 +810,7 @@ describe('absolute pure-module branch coverage', { concurrency: false }, () => {
     expect(redoHistory(history)).toBe(history);
     expect(buildProductionMetadata({ notes: null }, studio).notes).toBe('');
     __setSupabaseBuildEnvForTests({});
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: false, status: 503 }));
     await expectAsyncReject(autosaveDesignStudio('x', {}, {}));
     __resetSupabaseForTests();
     __setSupabaseBuildEnvForTests({
@@ -839,6 +840,7 @@ describe('absolute pure-module branch coverage', { concurrency: false }, () => {
         .id,
     ).toBe('x');
     saveError = new Error('save');
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: false, status: 503 }));
     await expectAsyncReject(autosaveDesignStudio('x', {}, {}));
     saveError = null;
     vi.stubGlobal('window', { location: { origin: 'https://shop.example' } });

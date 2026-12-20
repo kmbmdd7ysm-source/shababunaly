@@ -128,11 +128,6 @@ export default async function handler(req: ApiReq, res: ApiRes) {
         : {};
     const email = clean(order.customer_email, 254).toLowerCase();
     const items = Array.isArray(order.order_items) ? (order.order_items as Row[]) : [];
-    // Reserved example domains are used only by automated production smoke tests.
-    // They must exercise the real order engine without creating operational
-    // Center Vision records or sending staff notifications.
-    const qaTestOrder = /@example\.(com|net|org)$/i.test(email);
-
     let guestAccessToken: string | null = null;
     if (!created.session?.id) {
       try {
@@ -157,8 +152,8 @@ export default async function handler(req: ApiReq, res: ApiRes) {
       syncTicket = null;
     }
 
-    let centerVision = qaTestOrder ? 'qa-skipped' : 'pending';
-    if (!qaTestOrder) {
+    let centerVision = 'pending';
+    if (!created.duplicate) {
       try {
         centerVision = await syncCenterVisionOrder({
           order,
@@ -174,8 +169,8 @@ export default async function handler(req: ApiReq, res: ApiRes) {
       }
     }
 
-    const notification = qaTestOrder
-      ? { delivered: true }
+    const notification = created.duplicate
+      ? { delivered: false }
       : await sendInternalFormNotification(
           {
             form_type: 'order',
