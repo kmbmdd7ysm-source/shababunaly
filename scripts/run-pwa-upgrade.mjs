@@ -201,7 +201,8 @@ try {
   await new Promise((resolve) => (server ? server.close(resolve) : resolve()));
 }
 if (result.status !== 'passed') {
-  console.error(result.error || 'PWA upgrade verification failed.');
+  const failed = result.checks.filter((check) => !check.passed).map((check) => check.name);
+  console.error(result.error || `PWA upgrade verification failed: ${failed.join(', ')}`);
   process.exit(1);
 }
 console.info(

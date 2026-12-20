@@ -20,10 +20,13 @@ export async function addReservationProduct(page) {
     }),
   );
   await page.goto('/products/nike-kobe-3-protro-halo');
-  await page.getByRole('button', { name: '9', exact: true }).click();
+  const size = page.getByRole('button', { name: '9', exact: true });
+  await size.click();
+  await expect(size).toHaveAttribute('aria-pressed', 'true');
+  // The mobile buy bar stays in view while the product images load.
   await page
     .getByRole('button', { name: /Order by reservation/i })
-    .first()
+    .last()
     .click();
   // The cart is persisted after React commits the add. Reload only once this size is saved.
   await expect
