@@ -1,5 +1,6 @@
 import { addReservationProduct } from './support/reservation.js';
 import { test, expect } from '@playwright/test';
+import { readFile } from 'node:fs/promises';
 import { createHmac } from 'node:crypto';
 
 const contractE2E = process.env.BROWSER_CONTRACT_E2E === 'true';
@@ -173,6 +174,46 @@ test.describe('isolated browser contract workflows with mocked provider boundari
     ).toBeTruthy();
     expect(supabaseUrl, 'SUPABASE_URL is required').toMatch(/^https?:\/\//);
     expect(serviceKey, 'SUPABASE_SERVICE_ROLE_KEY is required').not.toBe('');
+  });
+
+  test('deployed style policy keeps the opening frame off rewritten routes', async ({ page }) => {
+    const config = JSON.parse(await readFile(new URL('../vercel.json', import.meta.url), 'utf8'));
+    const policy = config.headers
+      .find((entry) => entry.source === '/(.*)')
+      .headers.find((header) => header.key === 'Content-Security-Policy').value;
+    expect(policy).toContain("style-src-attr 'none'");
+    await page.addInitScript(() => {
+      document.addEventListener('securitypolicyviolation', (event) => {
+        if (event.effectiveDirective.startsWith('style-src'))
+          document.documentElement.dataset.blockedStyle = event.effectiveDirective;
+      });
+    });
+    await page.route('**/*', async (route) => {
+      if (route.request().resourceType() !== 'document') return route.continue();
+      const response = await route.fetch();
+      await route.fulfill({
+        response,
+        headers: { ...response.headers(), 'content-security-policy': policy },
+      });
+    });
+    for (const [path, heading] of [
+      ['/checkout', '#gw-checkout-title'],
+      ['/special-request', '.gw-request'],
+      ['/basketball', '.s2-plp-head'],
+    ]) {
+      await page.goto(path);
+      await expect(page.locator(heading)).toBeVisible();
+      expect(await page.locator('#home-opening').isVisible()).toBe(false);
+      await expect(page.locator('main h1').first()).toBeInViewport();
+      expect(await page.locator('html').getAttribute('data-blocked-style')).toBeNull();
+    }
+    // Hold back React so the actual opening frame can be checked before handover.
+    await page.route('**/assets/*.js', (route) => route.abort());
+    await page.goto('/');
+    await expect(page.locator('#home-opening')).toBeInViewport();
+    await page.locator('#skip-link').focus();
+    await expect(page.locator('#skip-link')).toBeInViewport();
+    expect(await page.locator('html').getAttribute('data-blocked-style')).toBeNull();
   });
 
   test('registration UI requests verification; an admin-confirmed test account signs in on another browser context', async ({
