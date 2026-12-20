@@ -171,13 +171,11 @@ export default async function handler(req: Request, res: Response) {
       return records;
     });
     const draft = saved.find((d) => d.id === id);
-    return res
-      .status(200)
-      .json({
-        ok: true,
-        design: draft ? strip(draft) : null,
-        ...(action === 'share' ? { token, until } : {}),
-      });
+    return res.status(200).json({
+      ok: true,
+      design: draft ? strip(draft) : null,
+      ...(action === 'share' ? { token, until } : {}),
+    });
   } catch (error) {
     const reason = error instanceof Error ? error.message : '';
     if (['design_conflict', 'invalid_design', 'design_storage_full'].includes(reason))
