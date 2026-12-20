@@ -73,27 +73,30 @@ test('operations is denied to an unauthenticated visitor', async ({ page }) => {
   await expect(page).toHaveURL(/\/account/);
 });
 
-test('special request URL submission handles a verified API response', async ({ page }) => {
-  await page.route('**/api/special-request', async (route) =>
-    route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify({ ok: true, request: { request_number: 'SR-20260801-0000001' } }),
-    }),
-  );
-  await page.goto('/special-request');
-  await page.getByLabel(/Customer name|اسم العميل/i).fill('Test Customer');
-  await page.locator('main form input[type=email]').fill('customer@example.com');
-  await page.getByLabel(/Product link|رابط المنتج/i).fill('https://example.com/product');
-  await page
-    .getByLabel(/Short note|ملاحظة قصيرة/i)
-    .fill('A verified basketball product sourcing request.');
-  await page.getByLabel(/Desired quantity|الكمية المطلوبة/i).fill('2');
-  await page.locator('.special-request-form').getByRole('checkbox').check();
-  await page.getByRole('button', { name: /Submit Special Request|إرسال الطلب الخاص/i }).click();
-  await expect(page.locator('body')).toContainText('SR-20260801-0000001');
+// A service worker can consume network requests before Playwright routing sees them.
+test.describe('isolated provider fixture', () => {
+  test.use({ serviceWorkers: 'block' });
+  test('special request URL submission handles a verified API response', async ({ page }) => {
+    await page.route('**/api/special-request', async (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ ok: true, request: { request_number: 'SR-20260801-0000001' } }),
+      }),
+    );
+    await page.goto('/special-request');
+    await page.getByLabel(/Customer name|اسم العميل/i).fill('Test Customer');
+    await page.locator('main form input[type=email]').fill('customer@example.com');
+    await page.getByLabel(/Product link|رابط المنتج/i).fill('https://example.com/product');
+    await page
+      .getByLabel(/Short note|ملاحظة قصيرة/i)
+      .fill('A verified basketball product sourcing request.');
+    await page.getByLabel(/Desired quantity|الكمية المطلوبة/i).fill('2');
+    await page.locator('.special-request-form').getByRole('checkbox').check();
+    await page.getByRole('button', { name: /Submit Special Request|إرسال الطلب الخاص/i }).click();
+    await expect(page.locator('body')).toContainText('SR-20260801-0000001');
+  });
 });
-
 test('protected staff and team-locker routes never expose private data to guests', async ({
   page,
 }) => {
@@ -114,6 +117,7 @@ test('discovery flows remain stable across Ready to Ship and recently viewed', a
 test('all public routes render without runtime, console or network-fatal errors', async ({
   page,
 }) => {
+  test.setTimeout(180_000);
   const failures = [];
   page.on('pageerror', (error) => failures.push(`page:${error.message}`));
   page.on('console', (message) => {
@@ -142,7 +146,23 @@ test('all public routes render without runtime, console or network-fatal errors'
     '/account',
   ];
   for (const route of routes) {
+    // A hard navigation while a catalog load is still in flight produces WebKit
+    // cancellation errors. Check the response on each actual document.
+    const catalog = Promise.all(
+      [
+        '/api/store-catalog',
+        '/api/kobe-stockx-catalog',
+        ...Array.from(
+          { length: 9 },
+          (_, i) => '/api/kobe-marketplace-catalog?series=' + (i + 4) + '&source=goat',
+        ),
+      ].map(async (path) => {
+        const response = await page.waitForResponse((r) => r.url().endsWith(path));
+        await response.finished();
+      }),
+    );
     await page.goto(route);
+    await catalog;
     await expect(page.locator('main')).toBeVisible();
     await expect(page.locator('body')).not.toContainText(
       /ReferenceError|Application error|is not defined/,
@@ -154,9 +174,13 @@ test('all public routes render without runtime, console or network-fatal errors'
 test('custom production studio exposes production-grade controls and XLSX import', async ({
   page,
 }) => {
+  await page.clock.install();
   await page.goto('/customize?product=all-i-know-is-win-tee');
   await page.getByRole('link', { name: /advanced/i }).click();
   await expect(page).toHaveURL(/customize\/advanced/);
+  // Even a long design session must stay free of modal currency suggestions.
+  await page.clock.fastForward(16000);
+  await expect(page.locator('.commerce-welcome')).toHaveCount(0);
   await expect(page.getByRole('button', { name: /Front/i })).toBeVisible();
   await expect(page.getByRole('button', { name: /Back/i })).toBeVisible();
   await expect(page.getByRole('button', { name: /Right/i })).toBeVisible();

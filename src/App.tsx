@@ -136,7 +136,10 @@ export default function App(): ReactElement {
       <DeferredCartDrawer />
       <CookieBanner />
       <PwaPrompt />
-      <CurrencyWelcome />
+      {/* A delayed currency suggestion must never interrupt an editor, checkout or form. */}
+      {!/^\/(?:customize|checkout|special-request|teams-wholesale|account|cart|contact|order-tracking|gift-cards|operations)(?:\/|$)/.test(
+        location.pathname,
+      ) && <CurrencyWelcome />}
       <BuildMarker />
     </>
   );
