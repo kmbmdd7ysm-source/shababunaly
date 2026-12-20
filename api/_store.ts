@@ -61,7 +61,7 @@ export function identity(req: Request, body: Row) {
   return { session: null, principal: 'guest:' + createHash('sha256').update(guest).digest('hex') };
 }
 export async function store(
-  path: 'checkout' | 'order' | 'history' | 'catalog' | 'inquiry',
+  path: 'checkout' | 'order' | 'history' | 'catalog' | 'inquiry' | 'provider-event',
   body: Row,
 ): Promise<Row> {
   const secret = process.env.SHABABUNA_STORE_SECRET?.trim();

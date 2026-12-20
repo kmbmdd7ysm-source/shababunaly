@@ -19,7 +19,9 @@ describe('Phase 2 destruction-pass regressions', () => {
     expect(cart).toContain('hydrationReady');
     expect(cart).toContain('queueMicrotask');
     expect(cart).toContain('if (!hydrationReady || !ready.current) return;');
-    expect(cart).toContain('[catalog.products, hydrationReady]');
+    expect(cart).toContain("hydrationReady && catalog.status === 'ready'");
+    expect(cart).toContain('[catalog.status, catalog.products, items, hydrationReady]');
+    expect(cart).toContain('reviewCart(items, catalog.products)');
   });
 
   it('keeps the bag full-width across the complete phone/mobile breakpoint', () => {

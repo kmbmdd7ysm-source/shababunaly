@@ -11,6 +11,7 @@ export default createHttpAdapter({
   amountUnitEnv: 'PAYMENTS_WEBHOOK_AMOUNT_UNIT',
   statusMap: {
     'payment.succeeded': { kind: 'payment', status: 'succeeded' },
+    'payment.expired': { kind: 'payment', status: 'expired' },
     'payment.failed': { kind: 'payment', status: 'failed' },
     'payment.cancelled': { kind: 'payment', status: 'cancelled' },
     succeeded: { kind: 'payment', status: 'succeeded' },

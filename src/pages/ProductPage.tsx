@@ -536,17 +536,19 @@ export default function ProductPage(): ReactElement {
               </div>
 
               <p className="pdx-description">
-                {browsing && reservationAvailable
-                  ? pick({
-                      en: 'Explore this basketball shoe and save it to your favourites.',
-                      ar: 'تعرّف على حذاء كرة السلة واحفظه في المفضلة.',
-                    })
-                  : reservationAvailable
+                {product.editorialDescription === true
+                  ? pick(product.description as { en?: string; ar?: string })
+                  : browsing && reservationAvailable
                     ? pick({
-                        en: `${String(product.brand || '')} basketball product available by reservation through Shababuna.`,
-                        ar: `منتج كرة سلة من ${String(product.brand || '')} متوفر بالحجز عبر شبابنا.`,
+                        en: 'Explore this basketball shoe and save it to your favourites.',
+                        ar: 'تعرّف على حذاء كرة السلة واحفظه في المفضلة.',
                       })
-                    : pick(product.description as { en?: string; ar?: string })}
+                    : reservationAvailable
+                      ? pick({
+                          en: `${String(product.brand || '')} basketball product available by reservation through Shababuna.`,
+                          ar: `منتج كرة سلة من ${String(product.brand || '')} متوفر بالحجز عبر شبابنا.`,
+                        })
+                      : pick(product.description as { en?: string; ar?: string })}
               </p>
             </div>
 

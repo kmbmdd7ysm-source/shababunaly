@@ -1,6 +1,7 @@
 import type { ReactElement } from 'react';
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { useEdition } from '../../context/SiteContent';
 import { useLanguage } from '../../context/LanguageContext';
 import { useDeviceCapability } from '../../hooks/useDeviceCapability';
 import { LOCAL_HERO_MEDIA } from '../../data/localHeroMedia';
@@ -13,6 +14,10 @@ const REDUCED_MOTION = '(prefers-reduced-motion: reduce)';
 
 export default function CinematicHero(): ReactElement {
   const { pick } = useLanguage();
+  const { revision, blocks } = useEdition();
+  const hero = blocks.find((b) => b.kind === 'hero' && b.path === '/');
+  const [failed, setFailed] = useState<number | null>(null);
+  const poster = failed !== revision && hero?.poster;
   const capability = useDeviceCapability();
   const [posterReady, setPosterReady] = useState(false);
   const [videoReady, setVideoReady] = useState(false);
@@ -65,7 +70,11 @@ export default function CinematicHero(): ReactElement {
     return () => query.removeEventListener?.('change', syncSource);
   }, []);
 
-  const motionAllowed = capability !== 'c' && !prefersReducedMotion && !videoError;
+  const motionAllowed =
+    capability !== 'c' &&
+    !prefersReducedMotion &&
+    !videoError &&
+    (!hero?.poster || Boolean(hero.video));
   const shouldPlayVideo = motionAllowed && videoReady && !paused;
 
   useEffect(() => {
@@ -104,12 +113,17 @@ export default function CinematicHero(): ReactElement {
     <section className="s2-hero" aria-labelledby="s2-home-title">
       <div className="s2-hero__media" aria-hidden="true">
         <picture>
-          <source media="(max-width: 700px)" srcSet="/media/hero-posters/home-portrait.webp" />
+          {!poster && (
+            <source media="(max-width: 700px)" srcSet="/media/hero-posters/home-portrait.webp" />
+          )}
           <img
             onLoad={handoff}
-            onError={handoff}
+            onError={() => {
+              setFailed(revision);
+              handoff();
+            }}
             className="s2-hero__poster"
-            src={HOME_POSTER}
+            src={poster || HOME_POSTER}
             alt=""
             width="1600"
             height="900"
@@ -119,9 +133,9 @@ export default function CinematicHero(): ReactElement {
         </picture>
         {motionAllowed && videoReady ? (
           <video
-            key={videoSrc}
+            key={hero?.video || videoSrc}
             ref={videoRef}
-            src={videoSrc}
+            src={hero?.video || videoSrc}
             muted
             loop
             playsInline
@@ -144,9 +158,11 @@ export default function CinematicHero(): ReactElement {
         <p className="s2-hero__eyebrow">
           {pick({ en: 'Shababuna Basketball', ar: 'شبابنا لكرة السلة' })}
         </p>
-        <h1 id="s2-home-title">{pick({ en: 'Built for the game.', ar: 'مصنوع للعبة.' })}</h1>
+        <h1 id="s2-home-title">
+          {hero ? pick(hero) : pick({ en: 'Built for the game.', ar: 'مصنوع للعبة.' })}
+        </h1>
         <div className="s2-hero__actions">
-          <Link to="/shop">{pick({ en: 'Shop now', ar: 'تسوق الآن' })}</Link>
+          <Link to={hero?.link || '/shop'}>{pick({ en: 'Shop now', ar: 'تسوق الآن' })}</Link>
           <Link to="/discover">{pick({ en: 'Discover', ar: 'اكتشف' })}</Link>
         </div>
       </div>

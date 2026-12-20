@@ -1,4 +1,5 @@
 import { useLayoutEffect } from 'react';
+import { useEdition } from '../../context/SiteContent';
 import { SITE } from '../../config.ts';
 import { useLanguage } from '../../context/LanguageContext';
 
@@ -20,6 +21,12 @@ export default function Seo({
   noindex = false,
 }: SeoProps) {
   const { lang } = useLanguage();
+  const seo = useEdition().blocks.find((b) => b.kind === 'seo' && b.path === path);
+  if (seo) {
+    title = (lang === 'ar' ? seo.titleAr : seo.titleEn) || title;
+    description = lang === 'ar' ? seo.ar : seo.en;
+    image = seo.poster || image;
+  }
   const canonical = `${SITE.domain}${path === '/' ? '' : path}`;
   const absoluteImage = image?.startsWith('http') ? image : `${SITE.domain}${image}`;
   const siteName = lang === 'ar' ? SITE.nameAr : SITE.name;

@@ -24,12 +24,15 @@ export default function HomePage(): ReactElement {
   const featured = featuredProducts();
   const popular = bestSellers();
   const ready = readyToShipProducts().slice(0, 8);
+  const curated = featured.filter((p) => typeof p.editorialRank === 'number');
   const productRail = (
-    fresh.length
-      ? fresh
-      : featured.length
-        ? featured
-        : products.filter((p) => !p.legacyLha && !p.comingSoon && p.price && p.price > 0)
+    curated.length
+      ? curated
+      : fresh.length
+        ? fresh
+        : featured.length
+          ? featured
+          : products.filter((p) => !p.legacyLha && !p.comingSoon && p.price && p.price > 0)
   ).slice(0, 8);
   const seen = new Set(productRail.map((product) => product.id));
   const performance = [...popular, ...featured]

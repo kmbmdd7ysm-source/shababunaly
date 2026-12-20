@@ -190,8 +190,9 @@ export function CartProvider({ children }: { children?: ReactNode }) {
     };
   }, [scope, auth.loading]);
   const reviewed = useMemo(
-    () => (catalog.status === 'ready' ? reviewCart(items, catalog.products) : items),
-    [catalog.status, catalog.products, items],
+    () =>
+      hydrationReady && catalog.status === 'ready' ? reviewCart(items, catalog.products) : items,
+    [catalog.status, catalog.products, items, hydrationReady],
   );
   const acceptOffer = useCallback((item: CartItem) => {
     if (item.offer) dispatch({ type: 'ACCEPT_OFFER', key: item.key, offer: item.offer });

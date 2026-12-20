@@ -24,6 +24,7 @@ import {
   type ProductLike,
 } from '../utils/productEligibility.ts';
 import { applySiteRatePricing } from '../utils/siteRatePricing.ts';
+import { applyEdition, readEdition, emptyEdition, SiteContext } from './SiteContent';
 import { useLocation } from 'react-router-dom';
 import { useCommerce } from './CommerceContext.tsx';
 
@@ -599,9 +600,10 @@ export function CatalogProvider({ children }: { children?: ReactNode }) {
   const [sourceProducts, setSourceProducts] = useState<CatalogProduct[]>(
     () => SAFE_FALLBACK_PRODUCTS,
   );
+  const [edition, setEdition] = useState(emptyEdition);
   const products = useMemo(
     () =>
-      sourceProducts.map((product) => {
+      applyEdition(sourceProducts, edition, pathname).map((product) => {
         const priced = applySiteRatePricing(product, commerce.usdToLydRate);
         if (product.pricingRateSource === 'site_exchange_rate' && !commerce.rateReady) {
           return {
@@ -613,7 +615,7 @@ export function CatalogProvider({ children }: { children?: ReactNode }) {
         }
         return priced;
       }),
-    [sourceProducts, commerce.usdToLydRate, commerce.rateReady],
+    [sourceProducts, edition, pathname, commerce.usdToLydRate, commerce.rateReady],
   );
   const [capabilities, setCapabilities] = useState(browseOnly);
   const [status, setStatus] = useState('static');
@@ -638,6 +640,8 @@ export function CatalogProvider({ children }: { children?: ReactNode }) {
         const merged = storeProducts(BASE_PRODUCTS, result.variants);
         if (current !== revision.current) return published.current ?? SAFE_FALLBACK_PRODUCTS;
         acceptPolicy(result.policy);
+        const content = readEdition(result.site);
+        setEdition((previous) => (previous.revision >= content.revision ? previous : content));
         setCapabilities(releaseControls(result.capabilities));
         published.current = merged;
         const withMarketplace = mergeMarketplaceProducts(merged, marketplaceProductsRef.current);
@@ -748,6 +752,12 @@ export function CatalogProvider({ children }: { children?: ReactNode }) {
     };
   }, [refresh]);
 
+  const lastRoute = useRef(pathname);
+  useEffect(() => {
+    if (lastRoute.current === pathname) return;
+    lastRoute.current = pathname;
+    void refresh({ quiet: true });
+  }, [refresh, pathname]);
   const value = useMemo<CatalogContextValue>(() => {
     const visualProducts = products.filter((product) =>
       hasRealProductMedia(product as ProductLike),
@@ -829,7 +839,11 @@ export function CatalogProvider({ children }: { children?: ReactNode }) {
     };
   }, [products, status, capabilities, error, updatedAt, refresh]);
 
-  return <CatalogContext.Provider value={value}>{children}</CatalogContext.Provider>;
+  return (
+    <SiteContext.Provider value={edition}>
+      <CatalogContext.Provider value={value}>{children}</CatalogContext.Provider>
+    </SiteContext.Provider>
+  );
 }
 
 export function useCatalog(): CatalogContextValue {

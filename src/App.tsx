@@ -1,5 +1,6 @@
 import type { ReactElement } from 'react';
 import { lazy, Suspense } from 'react';
+import PublishedSections from './components/layout/PublishedSections';
 import BuildMarker from './components/dev/BuildMarker';
 import { Navigate, Routes, Route, useLocation } from 'react-router-dom';
 import GlobalChrome from './components/layout/GlobalChrome';
@@ -130,7 +131,11 @@ export default function App(): ReactElement {
       {ownsLandmark ? (
         <div id="main-content">{content}</div>
       ) : (
-        <main id="main-content">{content}</main>
+        <main id="main-content">
+          <PublishedSections top />
+          {content}
+          <PublishedSections />
+        </main>
       )}
       <DeferredFooter />
       <DeferredCartDrawer />
