@@ -65,13 +65,14 @@ export function reviewCart(
       offer: purchasable ? { price, quantity: item.quantity, preorder } : null,
     };
   });
-  return offers.map((line) => {
+  return offers.map((line, index) => {
     if (!line.offer || line.type !== 'product') return line;
     const minimum = line.minQuantity ?? 1;
     const maximum = getMaxInventoryPoolQuantity(offers, line, line.key);
     if (minimum > maximum) return { ...line, unavailable: true, offer: null };
     const quantity = Math.min(maximum, Math.max(minimum, line.quantity));
-    const saved = state.find((i) => i.key === line.key)!;
+    const saved = state[index];
+    if (!saved || saved.key !== line.key) return { ...line, unavailable: true, offer: null };
     const changed =
       Math.round(Number(line.price) * 100) !== Math.round(line.offer.price * 100) ||
       line.quantity !== quantity ||

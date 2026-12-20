@@ -18,7 +18,7 @@ export const useEdition = () => useContext(SiteContext);
 
 const localPath = /^\/(?:[a-z0-9][a-z0-9_-]*(?:\/[a-z0-9][a-z0-9_-]*)*)?$/;
 const social =
-  /^https:\/\/(?:www\.)?(?:instagram\.com|facebook\.com|youtube\.com|tiktok\.com|x\.com)\/[\w@.\/-]+$/;
+  /^https:\/\/(?:www\.)?(?:instagram\.com|facebook\.com|youtube\.com|tiktok\.com|x\.com)\/[\w@./-]+$/;
 
 // Keep CMS text out of HTML, inline CSS, event handlers and arbitrary destinations.
 export function readEdition(value: unknown): Edition {

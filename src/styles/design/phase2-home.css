@@ -33,12 +33,12 @@
   background:
     linear-gradient(
       to bottom,
-      rgb(0 0 0 / 56%),
+      var(--sh-black-56),
       transparent 24%,
       transparent 42%,
-      rgb(0 0 0 / 56%)
+      var(--sh-black-56)
     ),
-    linear-gradient(var(--shade-direction), rgb(0 0 0 / 52%), transparent 85%);
+    linear-gradient(var(--shade-direction), var(--sh-black-52), transparent 85%);
 }
 [dir='rtl'] .s2-hero__scrim {
   --shade-direction: 270deg;
@@ -54,7 +54,7 @@
   display: grid;
   place-items: center;
   color: white;
-  background: rgb(0 0 0 / 64%);
+  background: var(--sh-black-64);
   border: 1px solid var(--sh-white-50);
 }
 .s2-hero__motion:focus-visible,
@@ -119,7 +119,7 @@
   font-weight: 700;
 }
 .s2-hero__actions a + a {
-  background: rgb(0 0 0 / 56%);
+  background: var(--sh-black-56);
   border: 1px solid var(--sh-white-50);
   color: var(--sh-chalk);
 }
@@ -477,10 +477,10 @@
   .s2-hero__scrim {
     background: linear-gradient(
       to bottom,
-      rgb(0 0 0 / 58%),
+      var(--sh-black-58),
       transparent 27%,
-      rgb(0 0 0 / 22%) 45%,
-      rgb(0 0 0 / 80%)
+      var(--sh-black-22) 45%,
+      var(--sh-black-80)
     );
   }
   .s2-hero__motion {

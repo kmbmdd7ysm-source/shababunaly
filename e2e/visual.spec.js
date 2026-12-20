@@ -43,6 +43,8 @@ for (const route of routes)
             Array.from(document.images, async (image) => {
               if (!image.getClientRects().length || !image.getAttribute('src')) return;
               image.loading = 'eager';
+              // Full-page captures must repaint decoded images outside the viewport.
+              image.decoding = 'sync';
               await image.decode().catch(() => {
                 if (image.isConnected && image.getClientRects().length && !image.naturalWidth)
                   throw new Error('Image unavailable: ' + image.currentSrc);
