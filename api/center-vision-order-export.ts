@@ -4,7 +4,7 @@ import {
   normalizeGuestOrderNumber,
   verifyGuestOrderToken,
 } from './_guest-order-token.js';
-import { readNativeOrder } from './_native-orders.js';
+import { readLegacyOrder } from './_native-orders.js';
 
 type ApiReq = { method?: string; body?: unknown };
 type ApiRes = {
@@ -13,7 +13,10 @@ type ApiRes = {
 };
 
 const clean = (value: unknown, max = 5000): string =>
-  String(value ?? '').trim().replace(/\0/g, '').slice(0, max);
+  String(value ?? '')
+    .trim()
+    .replace(/\0/g, '')
+    .slice(0, max);
 
 const objectValue = (value: unknown): Record<string, unknown> =>
   value && typeof value === 'object' && !Array.isArray(value)
@@ -46,12 +49,15 @@ export default async function handler(req: ApiReq, res: ApiRes) {
       return res.status(401).json({ ok: false, error: 'invalid_sync_ticket' });
     }
 
-    const order = await readNativeOrder(orderNumber);
+    const order = await readLegacyOrder(orderNumber);
     if (!order) return res.status(404).json({ ok: false, error: 'order_not_found' });
 
     const shipping = objectValue(order.shipping_summary);
     const customer = objectValue(order.customer_summary);
-    const email = clean(order.customer_email ?? customer.email ?? shipping.email, 254).toLowerCase();
+    const email = clean(
+      order.customer_email ?? customer.email ?? shipping.email,
+      254,
+    ).toLowerCase();
     if (!email || guestEmailHash(email) !== verified.emailHash) {
       return res.status(401).json({ ok: false, error: 'ticket_order_mismatch' });
     }
@@ -113,17 +119,7 @@ export default async function handler(req: ApiReq, res: ApiRes) {
         items: normalizedItems,
       },
     });
-  } catch (error: unknown) {
-    const message = clean(
-      error && typeof error === 'object' && 'message' in error
-        ? (error as { message?: unknown }).message
-        : error,
-      300,
-    );
-    return res.status(503).json({
-      ok: false,
-      error: 'order_export_unavailable',
-      detail: message,
-    });
+  } catch {
+    return res.status(503).json({ ok: false, error: 'order_export_unavailable' });
   }
 }

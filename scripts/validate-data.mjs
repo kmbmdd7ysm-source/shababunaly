@@ -1,3 +1,6 @@
+import { deepStrictEqual } from 'node:assert';
+import { references } from './storefront-references.mjs';
+import { products as serverProducts } from '../api/_store-products.ts';
 import {
   catalogProducts,
   products,
@@ -5,10 +8,19 @@ import {
   lhaStoreProducts,
   readyToShipProducts,
 } from '../src/data/products.ts';
-import { getProductPublishIssues, hasRealProductMedia, isProductVisible } from '../src/utils/productEligibility.ts';
+import {
+  getProductPublishIssues,
+  hasRealProductMedia,
+  isProductVisible,
+} from '../src/utils/productEligibility.ts';
 import { products as sourceLhaProducts } from '../src/data/lhaProducts.ts';
 import { categories } from '../src/data/categories.ts';
 
+deepStrictEqual(
+  serverProducts,
+  references,
+  'Run node --experimental-strip-types scripts/storefront-references.mjs --write-store-references',
+);
 let errors = 0;
 const warnings = 0;
 const err = (message) => {
@@ -166,11 +178,14 @@ for (const source of sourceLhaProducts) {
     err(`LHA price changed for ${source.slug}: ${source.price} -> ${copied.price}`);
 }
 
-
 const visibleWithoutRealMedia = products.filter((product) => !hasRealProductMedia(product));
 if (visibleWithoutRealMedia.length)
-  err(`published catalogue contains ${visibleWithoutRealMedia.length} product(s) without trusted real media`);
-const hiddenPlaceholderCount = catalogProducts.filter((product) => !isProductVisible(product)).length;
+  err(
+    `published catalogue contains ${visibleWithoutRealMedia.length} product(s) without trusted real media`,
+  );
+const hiddenPlaceholderCount = catalogProducts.filter(
+  (product) => !isProductVisible(product),
+).length;
 const readyCount = readyToShipProducts().length;
 const customCount = products.filter((product) => product.customizable).length;
 const wholesaleCount = products.filter((product) => product.wholesaleAvailable).length;
@@ -182,7 +197,9 @@ if (!readyCount)
     '  i Ready to Ship remains intentionally empty until verified Libya inventory is entered.',
   );
 if (draftCustomCount)
-  console.info(`  i ${draftCustomCount} customizable catalogue definition(s) stay hidden until real product media is approved.`);
+  console.info(
+    `  i ${draftCustomCount} customizable catalogue definition(s) stay hidden until real product media is approved.`,
+  );
 if (!wholesaleCount) err('verified wholesale catalogue is empty');
 
 console.info(`Published products: ${products.length}`);

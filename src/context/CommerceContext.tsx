@@ -11,7 +11,7 @@ import {
 import { commerceConfig, isSupportedDisplayCurrency } from '../config/commerce.ts';
 import { fetchPublicShippingRates, fetchUsdToLydRate } from '../services/commerceSettings.ts';
 import { isSupportedCountryCode, normalizeCountryCode } from '../data/countries.ts';
-import { convertPrice, formatMoney } from '../services/money.ts';
+import { convertPrice, formatMoney, Money } from '../services/money.ts';
 import type { Currency } from '../domain/types.ts';
 import {
   clearPendingCommercePreference,
@@ -40,6 +40,8 @@ export type CommerceContextValue = {
   format: (amount: number | string, lang?: string, from?: string) => string;
   config: typeof commerceConfig;
   usdToLydRate: number;
+  policyVersion: number;
+  acceptPolicy: (policy: unknown) => void;
   rateStatus: string;
   rateReady: boolean;
   shippingRates: Record<string, number>;
@@ -68,6 +70,27 @@ export function CommerceProvider({ children }: { children?: ReactNode }) {
   // A safe public fallback is available immediately so selecting LYD can never
   // merely relabel an unconverted USD amount while the cloud setting loads.
   const [usdToLydRate, setUsdToLydRate] = useState<number>(commerceConfig.fallbackUsdToLydRate);
+  const policyRef = useRef(0);
+  const [policyVersion, setPolicyVersion] = useState(0);
+  const acceptPolicy = useCallback((raw: unknown) => {
+    const data = raw as Record<string, unknown>;
+    if (
+      !Number.isSafeInteger(data?.version) ||
+      Number(data.version) < 1 ||
+      typeof data.rate !== 'number' ||
+      !Number.isFinite(data.rate) ||
+      data.rate <= 0 ||
+      data.deliveryLyd !== 2000 ||
+      data.freeUsd !== 7000
+    )
+      throw new Error('unsupported_store_terms');
+    if (Number(data.version) < policyRef.current) throw new Error('outdated_policy');
+    policyRef.current = Number(data.version);
+    setPolicyVersion(Number(data.version));
+    setUsdToLydRate(data.rate);
+    hasVerifiedRate.current = true;
+    setRateStatus('ready');
+  }, []);
   const [rateStatus, setRateStatus] = useState('loading');
   const hasVerifiedRate = useRef(false);
   const [shippingRates, setShippingRates] = useState({});
@@ -85,16 +108,16 @@ export function CommerceProvider({ children }: { children?: ReactNode }) {
     // change could leave USD product prices stale until a full reload.
     let active = true;
     const refreshRate = async () => {
-      if (!active) return;
+      if (!active || policyRef.current) return;
       setRateStatus((current) => (current === 'ready' ? current : 'loading'));
       try {
         const rate = await fetchUsdToLydRate();
-        if (!active) return;
+        if (!active || policyRef.current) return;
         setUsdToLydRate(rate);
         hasVerifiedRate.current = true;
         setRateStatus('ready');
       } catch {
-        if (!active) return;
+        if (!active || policyRef.current) return;
         // Never overwrite a previously verified site rate with the code
         // fallback during a transient outage. If no authoritative rate has
         // ever been loaded in this session, rateReady remains false so
@@ -105,9 +128,12 @@ export function CommerceProvider({ children }: { children?: ReactNode }) {
       }
     };
     void refreshRate();
-    const timer = window.setInterval(() => {
-      if (document.visibilityState === 'visible') void refreshRate();
-    }, 5 * 60 * 1000);
+    const timer = window.setInterval(
+      () => {
+        if (document.visibilityState === 'visible') void refreshRate();
+      },
+      5 * 60 * 1000,
+    );
     return () => {
       active = false;
       window.clearInterval(timer);
@@ -302,21 +328,36 @@ export function CommerceProvider({ children }: { children?: ReactNode }) {
 
   const convert = useCallback(
     (amount: number | string, sourceCurrency: string = commerceConfig.baseCurrency) => {
+      if (policyVersion && isSupportedDisplayCurrency(sourceCurrency))
+        return Money.fromMajor(amount, sourceCurrency).convert(currency, usdToLydRate).toMajor();
       return Number(convertPrice(amount, sourceCurrency, currency, usdToLydRate) || 0);
     },
-    [currency, usdToLydRate],
+    [currency, usdToLydRate, policyVersion],
   );
   const format = useCallback(
-    (amount: number | string, lang = 'en', sourceCurrency: string = commerceConfig.baseCurrency) => {
+    (
+      amount: number | string,
+      lang = 'en',
+      sourceCurrency: string = commerceConfig.baseCurrency,
+    ) => {
       if (sourceCurrency !== currency && !usdToLydRate)
         return lang === 'ar' ? 'السعر غير متاح' : 'Price unavailable';
+      if (policyVersion) {
+        const exact = convert(amount, sourceCurrency);
+        return new Intl.NumberFormat(lang === 'ar' ? 'ar-LY-u-nu-latn' : 'en-US', {
+          style: 'currency',
+          currency,
+          minimumFractionDigits: Number.isInteger(exact) ? 0 : 2,
+          maximumFractionDigits: 2,
+        }).format(exact);
+      }
       return formatMoney(
         convertPrice(amount, sourceCurrency, currency, usdToLydRate),
         currency,
         lang === 'ar' ? 'ar' : 'en',
       );
     },
-    [currency, usdToLydRate],
+    [currency, usdToLydRate, policyVersion, convert],
   );
 
   const value = useMemo<CommerceContextValue>(
@@ -330,6 +371,8 @@ export function CommerceProvider({ children }: { children?: ReactNode }) {
       format,
       config: commerceConfig,
       usdToLydRate,
+      policyVersion,
+      acceptPolicy,
       rateStatus,
       rateReady: rateStatus === 'ready' || rateStatus === 'stale',
       shippingRates,
@@ -344,6 +387,8 @@ export function CommerceProvider({ children }: { children?: ReactNode }) {
       convert,
       format,
       usdToLydRate,
+      policyVersion,
+      acceptPolicy,
       rateStatus,
       shippingRates,
       shippingRatesStatus,

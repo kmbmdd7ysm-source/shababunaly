@@ -9,10 +9,10 @@ export function validateUsdToLydRate(value: unknown): number {
 export async function fetchUsdToLydRate(): Promise<number> {
   const supabase = await getSupabase();
   if (!supabase) throw new Error('commerce_settings_unavailable');
-  const { data, error } = await supabase.rpc('get_public_commerce_settings');
+  const { data, error } = await supabase.rpc('get_public_commerce_settings', {}, { get: true });
   if (error) throw error;
   const rate =
-    data && typeof data === 'object' && data !== null && 'usd_to_lyd_rate' in data
+    data && typeof data === 'object' && 'usd_to_lyd_rate' in data
       ? (data as { usd_to_lyd_rate?: unknown }).usd_to_lyd_rate
       : undefined;
   return validateUsdToLydRate(rate);
@@ -21,7 +21,7 @@ export async function fetchUsdToLydRate(): Promise<number> {
 export async function fetchPublicShippingRates(): Promise<Record<string, number>> {
   const supabase = await getSupabase();
   if (!supabase) return {};
-  const { data, error } = await supabase.rpc('get_public_shipping_rates');
+  const { data, error } = await supabase.rpc('get_public_shipping_rates', {}, { get: true });
   if (error) throw error;
   const source = data && typeof data === 'object' ? (data as Record<string, unknown>) : {};
   return Object.fromEntries(

@@ -76,6 +76,9 @@
   --sh-night-72: rgb(12 12 12 / 0.72);
   --sh-chalk-92: rgb(250 247 240 / 0.92);
   --sh-chalk-98: rgb(250 247 240 / 0.98);
+  --sh-review-ink: #592300;
+  --sh-review-surface: #fff3e2;
+  --sh-review-rule: #ab4300;
   --sh-white-02: rgb(255 255 255 / 0.02);
   --sh-white-025: rgb(255 255 255 / 0.025);
   --sh-white-04: rgb(255 255 255 / 0.04);
@@ -95,10 +98,14 @@
   --sh-black-16: rgb(0 0 0 / 0.16);
   --sh-black-18: rgb(0 0 0 / 0.18);
   --sh-black-22: rgb(0 0 0 / 0.22);
+  --sh-black-52: rgb(0 0 0 / 0.52);
   --sh-black-55: rgb(0 0 0 / 0.55);
   --sh-black-56: rgb(0 0 0 / 0.56);
+  --sh-black-58: rgb(0 0 0 / 0.58);
+  --sh-black-64: rgb(0 0 0 / 0.64);
   --sh-black-72: rgb(0 0 0 / 0.72);
   --sh-black-76: rgb(0 0 0 / 0.76);
+  --sh-black-80: rgb(0 0 0 / 0.8);
   --sh-black-82: rgb(0 0 0 / 0.82);
   --sh-black-84: rgb(0 0 0 / 0.84);
   --sh-black-88: rgb(0 0 0 / 0.88);

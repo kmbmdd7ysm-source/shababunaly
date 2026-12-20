@@ -11,10 +11,13 @@ const testFiles = readdirSync(resolve(root, 'tests'))
   .sort()
   .map((name) => `tests/${name}`);
 const typescriptImportResolver = new URL('./resolve-typescript-imports.mjs', import.meta.url).href;
+if (!testFiles.length) throw new Error('No Node test files found');
 const run = spawnSync(
   process.execPath,
   [
     '--experimental-strip-types',
+    '--import',
+    './tests/isolate-network.mjs',
     '--experimental-loader',
     typescriptImportResolver,
     '--test',

@@ -2,7 +2,7 @@
 
 > SHABABUNA is a bilingual basketball retail, custom design, teams and wholesale platform based in Tripoli, Libya.
 
-Canonical site: https://shababuna.ly
+Canonical site: https://shababunaly.vercel.app
 Contact: shababuna.info@gmail.com
 Phone / WhatsApp: +218 92 657 8062
 

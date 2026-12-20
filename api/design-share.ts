@@ -59,15 +59,17 @@ export function mapDesignShareError(error: unknown): number {
 function remoteAddress(req: ApiReq): string {
   const forwarded = req.headers?.['x-forwarded-for'];
   const realIp = req.headers?.['x-real-ip'];
-  return clean(
-    (Array.isArray(forwarded) ? forwarded[0] : forwarded) ||
-      (Array.isArray(realIp) ? realIp[0] : realIp) ||
-      req.socket?.remoteAddress ||
-      '',
-    200,
-  )
-    .split(',')[0]
-    ?.trim() || '';
+  return (
+    clean(
+      (Array.isArray(forwarded) ? forwarded[0] : forwarded) ||
+        (Array.isArray(realIp) ? realIp[0] : realIp) ||
+        req.socket?.remoteAddress ||
+        '',
+      200,
+    )
+      .split(',')[0]
+      ?.trim() || ''
+  );
 }
 
 export default async function handler(req: ApiReq, res: ApiRes) {
@@ -79,17 +81,25 @@ export default async function handler(req: ApiReq, res: ApiRes) {
 
   try {
     if (req.method === 'GET') {
+      const native = String(req.query?.token || '').startsWith('shv1_');
       if (
         !(await guardPublicRequest(req, res, {
           maxBytes: 2_000,
           limit: 60,
           windowMs: 10 * 60_000,
           bucket: 'design-share-read',
+          allowEphemeralFallback: native,
           honeypot: false,
         }))
       )
         return;
       const token = readToken(req);
+      if (native) {
+        const { readNativeProof } = await import('./customer-designs.js');
+        const design = await readNativeProof(token);
+        if (!design) return res.status(404).json({ ok: false, error: 'shared_design_not_found' });
+        return res.status(200).json({ ok: true, design });
+      }
       const data = (await callRpc('get_shared_design', { p_token: token })) as {
         id?: string;
       } | null;

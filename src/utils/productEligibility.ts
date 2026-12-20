@@ -179,6 +179,8 @@ export function getProductPublishIssues(product: ProductLike | null | undefined)
   const issues: string[] = [];
   if (!hasValidSku(product)) issues.push('missing_or_invalid_sku');
   if (!hasUsableProductMedia(product)) issues.push('missing_usable_media');
+  else if (product?.status === PRODUCT_STATUSES.ACTIVE && !hasRealProductMedia(product))
+    issues.push('unapproved_primary_media');
   if (
     !hasSellablePrice(product) &&
     product?.quoteOnly !== true &&

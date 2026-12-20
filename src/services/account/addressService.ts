@@ -99,13 +99,15 @@ export function validateAddress(input: AddressInput | Record<string, unknown>): 
     if (!address[key]) errors[label] = 'required';
   }
   const requirements = getAddressRequirements(address.country) as
-    | { regionRequired?: boolean; postalCodeRequired?: boolean }
-    | null
-    | undefined;
+    { regionRequired?: boolean; postalCodeRequired?: boolean } | null | undefined;
   if (!requirements) errors.country = 'invalid';
   if (requirements?.regionRequired && !address.region) errors.region = 'required';
   if (requirements?.postalCodeRequired && !address.postal_code) errors.postalCode = 'required';
-  if (address.country === 'US' && address.postal_code && !/^\d{5}(-\d{4})?$/.test(address.postal_code)) {
+  if (
+    address.country === 'US' &&
+    address.postal_code &&
+    !/^\d{5}(-\d{4})?$/.test(address.postal_code)
+  ) {
     errors.postalCode = 'invalid';
   }
   if (
@@ -118,13 +120,20 @@ export function validateAddress(input: AddressInput | Record<string, unknown>): 
   return { value: address, errors, valid: Object.keys(errors).length === 0 };
 }
 
-async function api(body?: Record<string, unknown>): Promise<Record<string, unknown>> {
+async function api(
+  userId: string,
+  body?: Record<string, unknown>,
+  signal?: AbortSignal,
+): Promise<Record<string, unknown>> {
   const response = await fetch('/api/customer-addresses', {
     method: body ? 'POST' : 'GET',
     credentials: 'same-origin',
-    headers: body
-      ? { 'Content-Type': 'application/json', Accept: 'application/json' }
-      : { Accept: 'application/json' },
+    headers: {
+      Accept: 'application/json',
+      'X-Shababuna-Account': userId,
+      ...(body ? { 'Content-Type': 'application/json' } : {}),
+    },
+    signal: signal ?? null,
     ...(body ? { body: JSON.stringify(body) } : {}),
     cache: 'no-store',
   });
@@ -143,7 +152,7 @@ export async function listAddresses(
 ): Promise<AddressRow[]> {
   if (!userId) return [];
   if (options.signal?.aborted) throw new DOMException('Aborted', 'AbortError');
-  const payload = await api();
+  const payload = await api(userId, undefined, options.signal);
   return (Array.isArray(payload.addresses) ? payload.addresses : []).map((row) =>
     normalizeRow(row as AddressRow),
   );
@@ -159,7 +168,7 @@ export async function saveAddress(
   if (!valid) {
     throw Object.assign(new Error('Invalid address'), { code: 'VALIDATION', fields: errors });
   }
-  const payload = await api({
+  const payload = await api(userId, {
     action: 'save',
     id: id || '',
     address: value,
@@ -169,12 +178,12 @@ export async function saveAddress(
 
 export async function deleteAddress(userId: string, id: string): Promise<void> {
   if (!userId) return;
-  await api({ action: 'delete', id });
+  await api(userId, { action: 'delete', id });
 }
 
 export async function setDefaultAddress(userId: string, id: string): Promise<AddressRow[]> {
   if (!userId) return [];
-  const payload = await api({ action: 'default', id });
+  const payload = await api(userId, { action: 'default', id });
   return (Array.isArray(payload.addresses) ? payload.addresses : []).map((row) =>
     normalizeRow(row as AddressRow),
   );

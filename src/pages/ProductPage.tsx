@@ -19,6 +19,7 @@ import { getCategory, getSubcategory } from '../data/categories';
 import { getSizeGuide } from '../data/sizeGuide';
 import NotFoundPage from './NotFoundPage';
 import MediaLightbox from '../components/media/MediaLightbox';
+import { useCompare } from '../context/CompareContext';
 import { useWishlist } from '../hooks/useWishlist';
 import Icon from '../components/icons/Icon';
 import ColorSwatch from '../components/common/ColorSwatch';
@@ -30,7 +31,12 @@ import '../styles/domain-misc.css';
 import '../styles/product-experience.css';
 import SizeGuideTable from '../components/product/SizeGuideTable';
 
-type ColorEntry = { key: string; hex?: string; name?: { en?: string; ar?: string }; image?: string };
+type ColorEntry = {
+  key: string;
+  hex?: string;
+  name?: { en?: string; ar?: string };
+  image?: string;
+};
 type SizeEntry = string;
 type VariantEntry = Record<string, unknown> & {
   color?: string;
@@ -39,6 +45,7 @@ type VariantEntry = Record<string, unknown> & {
   inventoryTracking?: boolean;
   unitPrice?: number;
   wholesalePrice?: number | null;
+  wholesaleMin?: number | null;
   compareAt?: number | null;
   sku?: string;
 };
@@ -65,7 +72,7 @@ const asFeatureList = (product: CatalogProduct | undefined, lang: string): strin
 
 export default function ProductPage(): ReactElement {
   const { slug } = useParams();
-  const { getProduct, relatedProducts, isLowStock } = useCatalog();
+  const { getProduct, relatedProducts, isLowStock, capabilities } = useCatalog();
   const [searchParams, setSearchParams] = useSearchParams();
   const { t, pick, lang } = useLanguage();
   const productCopy = (t.product || {}) as Record<string, string>;
@@ -75,6 +82,7 @@ export default function ProductPage(): ReactElement {
   const { countryCode } = useCommerce();
   const { addItem } = useCart();
   const wishlist = useWishlist();
+  const compare = useCompare();
   const { record } = useRecentlyViewed();
   const product = slug ? getProduct(String(slug)) : undefined;
 
@@ -90,7 +98,10 @@ export default function ProductPage(): ReactElement {
   useEffect(() => {
     if (!product) return;
     record(product.id);
-    trackEvent('view_item', { item_id: product.id, item_name: pick(product.name as { en?: string; ar?: string }) });
+    trackEvent('view_item', {
+      item_id: product.id,
+      item_name: pick(product.name as { en?: string; ar?: string }),
+    });
     const colors = asColors(product);
     const sizes = asSizes(product);
     const requestedColor = searchParams.get('color');
@@ -147,9 +158,14 @@ export default function ProductPage(): ReactElement {
     return matching.reduce((sum, variant) => sum + Number(variant.stock || 0), 0);
   };
 
-  const reservationAvailable = product.reservationAvailable === true;
+  const reservationAvailable = matchedVariant
+    ? matchedVariant.availabilityState === 'preorder'
+    : product.reservationAvailable === true;
+  const browsing = !capabilities.cart || product.legacyLha === true || product.displayOnly === true;
   const comingSoon = product.comingSoon === true || product.status === 'coming_soon';
   const soldOut =
+    product.displayOnly !== true &&
+    product.quoteOnly !== true &&
     !comingSoon &&
     !reservationAvailable &&
     (product.available === false || product.availability === 'sold-out');
@@ -157,7 +173,9 @@ export default function ProductPage(): ReactElement {
   const low = isLowStock(product);
   const quoteOnly = product.quoteOnly === true;
   const isWholesale = purchaseMode === 'wholesale';
-  const minQuantity = isWholesale ? Number(product.wholesaleMin || product.minimumOrder || 1) : 1;
+  const minQuantity = isWholesale
+    ? Number(matchedVariant?.wholesaleMin || product.wholesaleMin || product.minimumOrder || 1)
+    : 1;
   const retailPrice = Number(matchedVariant?.unitPrice ?? product.price);
   const wholesalePrice = Number(
     matchedVariant?.wholesalePrice ?? product.wholesalePrice ?? retailPrice,
@@ -169,7 +187,10 @@ export default function ProductPage(): ReactElement {
   const onSale = Boolean(activeCompareAt && activeCompareAt > activePrice);
   const maxStock = getVariantPurchaseLimit(matchedVariant);
   const isLibya = countryCode === 'LY';
-  const showReady = isLibya && product.readyToShip;
+  const showReady =
+    isLibya &&
+    !reservationAvailable &&
+    (product.readyToShip || matchedVariant?.readyToShip === true);
 
   const cat = getCategory(String(product.category || ''));
   const sub = getSubcategory(String(product.category || ''), String(product.subcategory || ''));
@@ -184,15 +205,22 @@ export default function ProductPage(): ReactElement {
 
   const changeMode = (mode: string) => {
     setPurchaseMode(mode);
-    const nextMin = mode === 'wholesale' ? Number(product.wholesaleMin || 1) : 1;
+    const nextMin =
+      mode === 'wholesale' ? Number(matchedVariant?.wholesaleMin || product.wholesaleMin || 1) : 1;
     setQty(nextMin);
     setError('');
   };
 
   const addToCart = () => {
-    if (soldOut || comingSoon || quoteOnly || adding) return;
+    if (browsing || soldOut || comingSoon || quoteOnly || adding) return;
     if (needsColor && !color) return setError(productCopy.chooseColor || '');
-    if (needsSize && !size) return setError(productCopy.chooseSize || '');
+    if (needsSize && !size) {
+      setError(productCopy.chooseSize || pick({ en: 'Choose a size', ar: 'اختر المقاس' }));
+      const control = document.querySelector<HTMLButtonElement>('.pdx-sizes button:enabled');
+      control?.focus({ preventScroll: true });
+      control?.scrollIntoView({ block: 'center' });
+      return;
+    }
     if (!matchedVariant || !isVariantPurchasable(product, matchedVariant))
       return setError(common.outOfStock || '');
     if (qty < minQuantity) {
@@ -221,13 +249,17 @@ export default function ProductPage(): ReactElement {
       sku: matchedVariant.sku,
       maxStock: Math.max(getVariantPurchaseLimit(matchedVariant), qty),
       inventoryTracking: matchedVariant.inventoryTracking !== false,
-      inventoryPoolKey: matchedVariant.inventoryPoolKey ? String(matchedVariant.inventoryPoolKey) : undefined,
-      inventoryPoolStock: Number.isFinite(Number(matchedVariant.inventoryPoolStock)) ? Number(matchedVariant.inventoryPoolStock) : undefined,
+      inventoryPoolKey: matchedVariant.inventoryPoolKey
+        ? String(matchedVariant.inventoryPoolKey)
+        : undefined,
+      inventoryPoolStock: Number.isFinite(Number(matchedVariant.inventoryPoolStock))
+        ? Number(matchedVariant.inventoryPoolStock)
+        : undefined,
       minQuantity,
       href: `/products/${product.slug}`,
       quantity: qty,
       purchaseMode,
-      readyToShip: product.readyToShip === true,
+      readyToShip: matchedVariant.readyToShip === true,
       reservationAvailable,
       customizable: product.customizable === true,
       madeInUSA:
@@ -238,7 +270,7 @@ export default function ProductPage(): ReactElement {
       deliveryProfile:
         isWholesale || reservationAvailable
           ? 'custom'
-          : product.readyToShip
+          : matchedVariant.readyToShip
             ? 'ready'
             : 'standard',
     } as CartItem);
@@ -282,9 +314,18 @@ export default function ProductPage(): ReactElement {
   const featureList = asFeatureList(product, lang);
 
   const details = [
-    product.material && { title: productCopy.material, content: <p>{pick(product.material as { en?: string; ar?: string })}</p> },
-    product.fit && { title: productCopy.fit, content: <p>{pick(product.fit as { en?: string; ar?: string })}</p> },
-    product.care && { title: productCopy.care, content: <p>{pick(product.care as { en?: string; ar?: string })}</p> },
+    product.material && {
+      title: productCopy.material,
+      content: <p>{pick(product.material as { en?: string; ar?: string })}</p>,
+    },
+    product.fit && {
+      title: productCopy.fit,
+      content: <p>{pick(product.fit as { en?: string; ar?: string })}</p>,
+    },
+    product.care && {
+      title: productCopy.care,
+      content: <p>{pick(product.care as { en?: string; ar?: string })}</p>,
+    },
     featureList.length > 0 && {
       title: productCopy.features,
       content: (
@@ -297,9 +338,11 @@ export default function ProductPage(): ReactElement {
     },
   ].filter((entry): entry is { title: string; content: ReactElement } => Boolean(entry));
 
-  const purchasable = !comingSoon && !soldOut && !quoteOnly;
+  const purchasable = !browsing && !comingSoon && !soldOut && !quoteOnly;
 
-  const canUseAdvancedViewer = ['SPIN_360', 'MODEL_3D', 'VIDEO_GALLERY', 'HYBRID'].includes(mediaMode);
+  const canUseAdvancedViewer = ['SPIN_360', 'MODEL_3D', 'VIDEO_GALLERY', 'HYBRID'].includes(
+    mediaMode,
+  );
   const selectedColor = colors.find((entry) => entry.key === color);
   const shareTitle = pick(product.name as { en?: string; ar?: string });
 
@@ -307,9 +350,7 @@ export default function ProductPage(): ReactElement {
     <>
       <Seo
         title={String(
-          pick((product.seoTitle as { en?: string; ar?: string }) || {}) ||
-            shareTitle ||
-            '',
+          pick((product.seoTitle as { en?: string; ar?: string }) || {}) || shareTitle || '',
         )}
         description={String(
           pick((product.seoDescription as { en?: string; ar?: string }) || {}) ||
@@ -321,7 +362,10 @@ export default function ProductPage(): ReactElement {
         type="product"
       />
 
-      <main className="pdx-page">
+      <div
+        className="pdx-page"
+        data-compact={reservationAvailable && !isLha && !canUseAdvancedViewer ? 'true' : undefined}
+      >
         <div className="pdx-breadcrumb">
           <Breadcrumbs items={crumbs} />
         </div>
@@ -331,7 +375,10 @@ export default function ProductPage(): ReactElement {
             <div className="pdx-gallery-shell">
               <div className="pdx-gallery-stage">
                 {canUseAdvancedViewer ? (
-                  <div className="pdx-media-cell pdx-media-cell--viewer" data-media-mode={mediaMode}>
+                  <div
+                    className="pdx-media-cell pdx-media-cell--viewer"
+                    data-media-mode={mediaMode}
+                  >
                     <ProductMediaViewer product={product} eager />
                   </div>
                 ) : gallery.length ? (
@@ -353,17 +400,55 @@ export default function ProductPage(): ReactElement {
                 ) : null}
                 {!canUseAdvancedViewer && gallery.length > 1 ? (
                   <>
-                    <button type="button" className="pdx-gallery-arrow pdx-gallery-arrow--prev" onClick={() => setActiveImg((current) => (current - 1 + gallery.length) % gallery.length)} aria-label={pick({ en: 'Previous image', ar: 'الصورة السابقة' })}>‹</button>
-                    <button type="button" className="pdx-gallery-arrow pdx-gallery-arrow--next" onClick={() => setActiveImg((current) => (current + 1) % gallery.length)} aria-label={pick({ en: 'Next image', ar: 'الصورة التالية' })}>›</button>
-                    <span className="pdx-gallery-count">{activeImg + 1} / {gallery.length}</span>
+                    <button
+                      type="button"
+                      className="pdx-gallery-arrow pdx-gallery-arrow--prev"
+                      onClick={() =>
+                        setActiveImg((current) => (current - 1 + gallery.length) % gallery.length)
+                      }
+                      aria-label={pick({ en: 'Previous image', ar: 'الصورة السابقة' })}
+                    >
+                      ‹
+                    </button>
+                    <button
+                      type="button"
+                      className="pdx-gallery-arrow pdx-gallery-arrow--next"
+                      onClick={() => setActiveImg((current) => (current + 1) % gallery.length)}
+                      aria-label={pick({ en: 'Next image', ar: 'الصورة التالية' })}
+                    >
+                      ›
+                    </button>
+                    <span className="pdx-gallery-count">
+                      {activeImg + 1} / {gallery.length}
+                    </span>
                   </>
                 ) : null}
               </div>
               {!canUseAdvancedViewer && gallery.length > 1 ? (
-                <div className="pdx-gallery-thumbs" role="list" aria-label={pick({ en: 'Product images', ar: 'صور المنتج' })}>
+                <div
+                  className="pdx-gallery-thumbs"
+                  role="group"
+                  aria-label={pick({ en: 'Product images', ar: 'صور المنتج' })}
+                >
                   {gallery.map((src, imageIndex) => (
-                    <button key={`${src}-${imageIndex}`} type="button" className={imageIndex === activeImg ? 'is-active' : ''} onClick={() => setActiveImg(imageIndex)} aria-label={pick({ en: `Show image ${imageIndex + 1}`, ar: `اعرض الصورة ${imageIndex + 1}` })}>
-                      <img src={src} alt="" width="120" height="150" loading="lazy" decoding="async" />
+                    <button
+                      key={`${src}-${imageIndex}`}
+                      type="button"
+                      className={imageIndex === activeImg ? 'is-active' : ''}
+                      onClick={() => setActiveImg(imageIndex)}
+                      aria-label={pick({
+                        en: `Show image ${imageIndex + 1}`,
+                        ar: `اعرض الصورة ${imageIndex + 1}`,
+                      })}
+                    >
+                      <img
+                        src={src}
+                        alt=""
+                        width="120"
+                        height="150"
+                        loading="lazy"
+                        decoding="async"
+                      />
                     </button>
                   ))}
                 </div>
@@ -375,14 +460,31 @@ export default function ProductPage(): ReactElement {
             <div className="pdx-identity">
               <div className="pdx-title-line">
                 <div>
-                  <div className="pdx-brand-lockup" aria-label={pick({ en: 'Brand and store', ar: 'العلامة والمتجر' })}>
+                  <div
+                    className="pdx-brand-lockup"
+                    aria-label={pick({ en: 'Brand and store', ar: 'العلامة والمتجر' })}
+                  >
                     {isLha ? (
-                      <img className="pdx-brand-lockup__lha" src="/brand/lha-wordmark-black.svg" alt="Libya Hoops Academy" width="156" height="46" />
+                      <img
+                        className="pdx-brand-lockup__lha"
+                        src="/brand/lha-wordmark-black.svg"
+                        alt="Libya Hoops Academy"
+                        width="156"
+                        height="46"
+                      />
                     ) : (
-                      <strong className="pdx-brand-lockup__brand">{String(product.brand || 'Shababuna')}</strong>
+                      <strong className="pdx-brand-lockup__brand">
+                        {String(product.brand || 'Shababuna')}
+                      </strong>
                     )}
                     <span>{pick({ en: 'via', ar: 'عبر' })}</span>
-                    <img className="pdx-brand-lockup__shababuna" src="/brand/shababuna-wordmark-black.png" alt="Shababuna" width="140" height="34" />
+                    <img
+                      className="pdx-brand-lockup__shababuna"
+                      src="/brand/shababuna-wordmark-black.png"
+                      alt="Shababuna"
+                      width="140"
+                      height="34"
+                    />
                   </div>
                   <h1 id="pdx-product-title">{shareTitle}</h1>
                   {selectedColor ? (
@@ -413,22 +515,46 @@ export default function ProductPage(): ReactElement {
               </div>
 
               <div className="pdx-status-row">
-                {reservationAvailable ? (
-                  <span className="pdx-ready"><i className="ready-dot" />{pick({ en: 'Available by reservation', ar: 'متوفر بالحجز' })}</span>
+                {browsing && !soldOut && !quoteOnly && !comingSoon ? (
+                  <span role="status">
+                    {pick({
+                      en: 'Preview only. Ordering is currently closed.',
+                      ar: 'للعرض فقط. الطلبات متوقفة حالياً.',
+                    })}
+                  </span>
+                ) : !browsing && reservationAvailable ? (
+                  <span className="pdx-ready">
+                    <i className="ready-dot" />
+                    {pick({ en: 'Available by reservation', ar: 'متوفر بالحجز' })}
+                  </span>
                 ) : showReady ? (
-                  <span className="pdx-ready"><i className="ready-dot" />{pick({ en: 'Verified stock in Libya', ar: 'مخزون موثق داخل ليبيا' })}</span>
+                  <span className="pdx-ready">
+                    <i className="ready-dot" />
+                    {pick({ en: 'Verified stock in Libya', ar: 'مخزون موثق داخل ليبيا' })}
+                  </span>
                 ) : null}
-                {!comingSoon && !soldOut && onSale ? <Badge tone="sale">{badge.sale || 'Sale'}</Badge> : null}
-                {!comingSoon && !soldOut && product.newArrival ? <Badge tone="new">{badge.new || 'New'}</Badge> : null}
+                {!comingSoon && !soldOut && onSale ? (
+                  <Badge tone="sale">{badge.sale || 'Sale'}</Badge>
+                ) : null}
+                {!comingSoon && !soldOut && product.newArrival ? (
+                  <Badge tone="new">{badge.new || 'New'}</Badge>
+                ) : null}
               </div>
 
               <p className="pdx-description">
-                {reservationAvailable
-                  ? pick({
-                      en: `${String(product.brand || '')} basketball product available by reservation through Shababuna.`,
-                      ar: `منتج كرة سلة من ${String(product.brand || '')} متوفر بالحجز عبر شبابنا.`,
-                    })
-                  : pick(product.description as { en?: string; ar?: string })}
+                {product.editorialDescription === true
+                  ? pick(product.description as { en?: string; ar?: string })
+                  : browsing && reservationAvailable
+                    ? pick({
+                        en: 'Explore this basketball shoe and save it to your favourites.',
+                        ar: 'تعرّف على حذاء كرة السلة واحفظه في المفضلة.',
+                      })
+                    : reservationAvailable
+                      ? pick({
+                          en: `${String(product.brand || '')} basketball product available by reservation through Shababuna.`,
+                          ar: `منتج كرة سلة من ${String(product.brand || '')} متوفر بالحجز عبر شبابنا.`,
+                        })
+                      : pick(product.description as { en?: string; ar?: string })}
               </p>
             </div>
 
@@ -437,22 +563,43 @@ export default function ProductPage(): ReactElement {
                 <div className="pdx-option-head">
                   <strong>{pick({ en: 'Purchase type', ar: 'نوع الشراء' })}</strong>
                 </div>
-                <div className="pdx-mode-grid" role="group" aria-label={pick({ en: 'Purchase type', ar: 'نوع الشراء' })}>
-                  <button type="button" className={purchaseMode === 'retail' ? 'is-active' : ''} aria-pressed={purchaseMode === 'retail'} onClick={() => changeMode('retail')}>
-                    <span>{pick({ en: 'Single item', ar: 'بالقطعة' })}</span><Price amount={retailPrice} size="sm" />
+                <div
+                  className="pdx-mode-grid"
+                  role="group"
+                  aria-label={pick({ en: 'Purchase type', ar: 'نوع الشراء' })}
+                >
+                  <button
+                    type="button"
+                    className={purchaseMode === 'retail' ? 'is-active' : ''}
+                    aria-pressed={purchaseMode === 'retail'}
+                    onClick={() => changeMode('retail')}
+                  >
+                    <span>{pick({ en: 'Single item', ar: 'بالقطعة' })}</span>
+                    <Price amount={retailPrice} size="sm" />
                   </button>
-                  <button type="button" className={purchaseMode === 'wholesale' ? 'is-active' : ''} aria-pressed={purchaseMode === 'wholesale'} onClick={() => changeMode('wholesale')}>
-                    <span>{pick({ en: 'Wholesale', ar: 'جملة' })}</span><Price amount={wholesalePrice || retailPrice} size="sm" />
+                  <button
+                    type="button"
+                    className={purchaseMode === 'wholesale' ? 'is-active' : ''}
+                    aria-pressed={purchaseMode === 'wholesale'}
+                    onClick={() => changeMode('wholesale')}
+                  >
+                    <span>{pick({ en: 'Wholesale', ar: 'جملة' })}</span>
+                    <Price amount={wholesalePrice || retailPrice} size="sm" />
                   </button>
                 </div>
               </div>
             ) : null}
 
-            {purchasable && colors.length > 0 ? (
+            {purchasable &&
+            (colors.length > 1 || (colors.length === 1 && !reservationAvailable)) ? (
               <div className="pdx-option-block">
                 <div className="pdx-option-head">
                   <strong>{common.color || pick({ en: 'Color', ar: 'اللون' })}</strong>
-                  {selectedColor ? <span>{pick(selectedColor.name || { en: selectedColor.key, ar: selectedColor.key })}</span> : null}
+                  {selectedColor ? (
+                    <span>
+                      {pick(selectedColor.name || { en: selectedColor.key, ar: selectedColor.key })}
+                    </span>
+                  ) : null}
                 </div>
                 <div className="pdx-colors" role="group" aria-label={common.color || 'Color'}>
                   {colors.map((entry) => (
@@ -483,7 +630,11 @@ export default function ProductPage(): ReactElement {
                 <div className="pdx-option-head">
                   <strong>{common.size || pick({ en: 'Size', ar: 'المقاس' })}</strong>
                   {guide ? (
-                    <button type="button" className="pdx-text-link" onClick={() => setGuideOpen(true)}>
+                    <button
+                      type="button"
+                      className="pdx-text-link"
+                      onClick={() => setGuideOpen(true)}
+                    >
                       {productCopy.sizeGuide || pick({ en: 'Size guide', ar: 'دليل المقاسات' })}
                     </button>
                   ) : null}
@@ -497,7 +648,10 @@ export default function ProductPage(): ReactElement {
                         type="button"
                         className={entry === size ? 'is-active' : ''}
                         disabled={!available}
-                        onClick={() => { setSize(entry); setError(''); }}
+                        onClick={() => {
+                          setSize(entry);
+                          setError('');
+                        }}
                         aria-pressed={entry === size}
                       >
                         {entry}
@@ -518,7 +672,9 @@ export default function ProductPage(): ReactElement {
                       min={minQuantity}
                       max={Math.max(maxStock, minQuantity)}
                       value={qty}
-                      onChange={(event) => setQty(Math.max(minQuantity, Number(event.target.value) || minQuantity))}
+                      onChange={(event) =>
+                        setQty(Math.max(minQuantity, Number(event.target.value) || minQuantity))
+                      }
                     />
                   </label>
                 ) : null}
@@ -529,35 +685,75 @@ export default function ProductPage(): ReactElement {
                       ? pick({ en: 'Order by reservation', ar: 'اطلب بالحجز' })
                       : productCopy.addToCart || pick({ en: 'Add to bag', ar: 'أضف إلى الحقيبة' })}
                 </button>
-                {matchedVariant && low && Number(matchedVariant.stock || 0) > 0 ? <p className="stock-note">{productCopy.lowStock}</p> : null}
-                {isWholesale ? (
-                  <p className="minimum-note">{pick({ en: `Wholesale price applies from ${minQuantity} units.`, ar: `يطبق سعر الجملة ابتداءً من ${minQuantity} قطع.` })}</p>
+                {matchedVariant && low && Number(matchedVariant.stock || 0) > 0 ? (
+                  <p className="stock-note">{productCopy.lowStock}</p>
                 ) : null}
-                {error ? <p className="form-error" role="alert">{error}</p> : null}
+                {isWholesale ? (
+                  <p className="minimum-note">
+                    {pick({
+                      en: `Wholesale price applies from ${minQuantity} units.`,
+                      ar: `يطبق سعر الجملة ابتداءً من ${minQuantity} قطع.`,
+                    })}
+                  </p>
+                ) : null}
+                {error ? (
+                  <p className="form-error" role="alert">
+                    {error}
+                  </p>
+                ) : null}
               </div>
             ) : null}
 
             {quoteOnly && !comingSoon ? (
               <div className="pdx-quote">
-                <p>{pick({ en: 'Request the final price to place this order.', ar: 'اطلب السعر النهائي لتسجيل الطلب.' })}</p>
-                <Link to={`/teams-wholesale?product=${encodeURIComponent(String(product.slug || ''))}#quote`} className="pdx-add">
+                <p>
+                  {pick({
+                    en: 'Request the final price to place this order.',
+                    ar: 'اطلب السعر النهائي لتسجيل الطلب.',
+                  })}
+                </p>
+                <Link
+                  to={`/teams-wholesale?product=${encodeURIComponent(String(product.slug || ''))}#team-quote`}
+                  className="pdx-add"
+                >
                   {pick({ en: 'Request price', ar: 'اطلب السعر' })}
                 </Link>
               </div>
             ) : null}
 
-            {(comingSoon || soldOut) ? (
+            {comingSoon || soldOut ? (
               <div className="pdx-unavailable">
-                <strong>{comingSoon ? pick({ en: 'Coming soon', ar: 'قريباً' }) : pick({ en: 'Currently unavailable', ar: 'غير متوفر حالياً' })}</strong>
-                <button type="button" className="pdx-secondary" onClick={() => wishlist.toggle(product.id)}>
-                  <Icon name="heart" size={20} /> {pick({ en: 'Save for later', ar: 'احفظه لاحقاً' })}
+                {product.inventoryRuntimeStatus === 'cloud_required' && (
+                  <p role="status">
+                    {pick({
+                      en: 'We cannot verify stock right now. Your bag is saved. Please try again later.',
+                      ar: 'ما قدرناش نتحقق من المخزون توا. سلّتك محفوظة، جرّب بعد شوية.',
+                    })}
+                  </p>
+                )}
+                <strong>
+                  {comingSoon
+                    ? pick({ en: 'Coming soon', ar: 'قريباً' })
+                    : pick({ en: 'Currently unavailable', ar: 'غير متوفر حالياً' })}
+                </strong>
+                <button
+                  type="button"
+                  className="pdx-secondary"
+                  onClick={() => wishlist.toggle(product.id)}
+                >
+                  <Icon name="heart" size={20} />{' '}
+                  {pick({ en: 'Save for later', ar: 'احفظه لاحقاً' })}
                 </button>
               </div>
             ) : null}
 
             {!comingSoon ? (
               <div className="pdx-delivery">
-                <strong>{reservationAvailable ? pick({ en: 'Reservation', ar: 'الحجز' }) : pick({ en: 'Delivery', ar: 'التوصيل' })}</strong>
+                <strong>
+                  {reservationAvailable
+                    ? pick({ en: 'Reservation', ar: 'الحجز' })
+                    : pick({ en: 'Delivery', ar: 'التوصيل' })}
+                </strong>
                 <p>{shippingCopy}</p>
                 {product.customizable ? (
                   <Link to={`/customize?product=${product.slug}`} className="pdx-text-link">
@@ -567,6 +763,29 @@ export default function ProductPage(): ReactElement {
               </div>
             ) : null}
 
+            {!isLha && (
+              <div className="pdx-secondary-actions pdx-compare">
+                <button
+                  type="button"
+                  className="pdx-text-link"
+                  aria-pressed={compare.has(product.id)}
+                  disabled={!compare.has(product.id) && compare.count >= compare.max}
+                  onClick={() => compare.toggle(product.id)}
+                >
+                  {compare.has(product.id)
+                    ? pick({ en: 'Remove from comparison', ar: 'إزالة من المقارنة' })
+                    : compare.count >= compare.max
+                      ? pick({ en: 'Four products selected', ar: 'اخترت أربعة منتجات' })
+                      : pick({ en: 'Add to comparison', ar: 'أضف للمقارنة' })}
+                </button>
+                {compare.count > 0 && (
+                  <Link className="pdx-text-link" to="/compare">
+                    {pick({ en: 'Compare', ar: 'المقارنة' })} ({compare.count})
+                  </Link>
+                )}
+              </div>
+            )}
+
             <div className="pdx-details">
               {details.map((entry) => (
                 <details key={entry.title}>
@@ -575,20 +794,22 @@ export default function ProductPage(): ReactElement {
                 </details>
               ))}
             </div>
-
           </aside>
         </section>
 
         {related.length > 0 ? (
           <section className="pdx-related">
-            <div className="pdx-section-head"><h2>{pick({ en: 'You may also like', ar: 'قد يعجبك أيضاً' })}</h2></div>
+            <div className="pdx-section-head">
+              <h2>{pick({ en: 'You may also like', ar: 'قد يعجبك أيضاً' })}</h2>
+            </div>
             <div className="pdx-related-rail">
-              {related.map((item) => <ProductCard key={String(item?.id)} product={item || {}} />)}
+              {related.map((item) => (
+                <ProductCard key={String(item?.id)} product={item || {}} />
+              ))}
             </div>
           </section>
         ) : null}
-
-      </main>
+      </div>
 
       {purchasable ? (
         <div className="pdx-mobile-buybar">
@@ -601,7 +822,14 @@ export default function ProductPage(): ReactElement {
         </div>
       ) : null}
 
-      <MediaLightbox open={lightboxOpen} onClose={() => setLightboxOpen(false)} items={gallery} index={activeImg} onIndexChange={setActiveImg} label={shareTitle} />
+      <MediaLightbox
+        open={lightboxOpen}
+        onClose={() => setLightboxOpen(false)}
+        items={gallery}
+        index={activeImg}
+        onIndexChange={setActiveImg}
+        label={shareTitle}
+      />
       {guide ? (
         <Modal open={guideOpen} onClose={() => setGuideOpen(false)} title={pick(guide.title)}>
           <SizeGuideTable guide={guide} lang={lang} />

@@ -806,11 +806,13 @@ describe(
       delete process.env.MALWARE_SCAN_API_KEY;
       vi.stubGlobal(
         'fetch',
-        vi.fn().mockImplementation(async (url) =>
-          String(url).includes('challenges.cloudflare.com')
-            ? reply({ success: true })
-            : reply(true),
-        ),
+        vi
+          .fn()
+          .mockImplementation(async (url) =>
+            new URL(String(url), 'http://localhost').origin === 'https://challenges.cloudflare.com'
+              ? reply({ success: true })
+              : reply(true),
+          ),
       );
       const body = {
         turnstileToken: 'live-token',
@@ -832,9 +834,8 @@ describe(
       };
       const res = resMock();
       await specialRequestHandler(req(body), res);
-      expect(res.statusCode).toBe(202);
-      expect(res.body.request.attachmentStatus).toBe('not_stored');
-      expect(res.body.notification).toBe('delivered');
+      expect(res.statusCode).toBe(503);
+      expect(res.body.error).toBe('secure_file_scanning_unavailable');
     });
     it('builds versioned bilingual notification templates and all fallbacks', () => {
       expect(notificationReference({ entity_id: 'e' }, {})).toBe('e');

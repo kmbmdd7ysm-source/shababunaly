@@ -5,11 +5,7 @@ export const clean = (value: unknown, max = 1000): string =>
     .trim()
     .slice(0, max);
 
-export function verifyHmacSha256(
-  raw: Buffer | string,
-  secret: string,
-  header: unknown,
-): boolean {
+export function verifyHmacSha256(raw: Buffer | string, secret: string, header: unknown): boolean {
   if (!secret || !header) return false;
   const candidate = clean(header, 5000).replace(/^sha256=/i, '');
   const expectedHex = crypto.createHmac('sha256', secret).update(raw).digest('hex');
@@ -29,9 +25,7 @@ export function normalizeProviderEvent(
 ) {
   const source = payload && typeof payload === 'object' ? (payload as Record<string, unknown>) : {};
   const dataObj =
-    source.data && typeof source.data === 'object'
-      ? (source.data as Record<string, unknown>)
-      : {};
+    source.data && typeof source.data === 'object' ? (source.data as Record<string, unknown>) : {};
   const object =
     dataObj.object && typeof dataObj.object === 'object'
       ? (dataObj.object as Record<string, unknown>)
@@ -91,9 +85,24 @@ export function normalizeProviderEvent(
   };
 }
 
+function secureEndpoint(value: string | undefined) {
+  try {
+    const url = new URL(value || '');
+    return (
+      url.protocol === 'https:' &&
+      Boolean(url.hostname) &&
+      !url.username &&
+      !url.password &&
+      !url.hash
+    );
+  } catch {
+    return false;
+  }
+}
+
 function requireHttpsEnv(name: string): string {
   const value = clean(process.env[name], 1500);
-  if (!value || !/^https:\/\//i.test(value))
+  if (!secureEndpoint(value))
     throw Object.assign(new Error(`${name.toLowerCase()}_not_configured`), { status: 503 });
   return value;
 }
@@ -155,7 +164,12 @@ async function providerRequest({
     return data;
   } catch (error: unknown) {
     clearTimeout(timeout);
-    if (error && typeof error === 'object' && 'name' in error && (error as { name?: string }).name === 'AbortError')
+    if (
+      error &&
+      typeof error === 'object' &&
+      'name' in error &&
+      (error as { name?: string }).name === 'AbortError'
+    )
       throw Object.assign(new Error('provider_timeout'), { status: 504 });
     throw error;
   }
@@ -184,11 +198,11 @@ export function createHttpAdapter(config: HttpAdapterConfig) {
   const providerName = () => clean(process.env[config.providerEnv] || config.id, 100);
   return {
     id: config.id,
-    configured: () => Boolean(clean(process.env[config.endpointEnv]) && secret()),
+    configured: () => Boolean(secureEndpoint(process.env[config.endpointEnv]) && secret()),
     capabilities: () => ({
-      checkout: Boolean(clean(process.env[config.endpointEnv]) && secret()),
-      retrieve: Boolean(clean(process.env[config.retrieveEnv]) && secret()),
-      refund: Boolean(clean(process.env[config.refundEnv]) && secret()),
+      checkout: Boolean(secureEndpoint(process.env[config.endpointEnv]) && secret()),
+      retrieve: Boolean(secureEndpoint(process.env[config.retrieveEnv]) && secret()),
+      refund: Boolean(secureEndpoint(process.env[config.refundEnv]) && secret()),
       webhook: Boolean(clean(process.env[config.webhookSecretEnv])),
     }),
     async createSession({

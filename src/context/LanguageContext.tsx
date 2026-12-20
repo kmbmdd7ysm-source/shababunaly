@@ -12,10 +12,7 @@ import { STORAGE_KEYS } from '../config.ts';
 
 export type Lang = 'en' | 'ar';
 export type LocaleValue =
-  | { en?: string | undefined; ar?: string | undefined }
-  | string
-  | null
-  | undefined;
+  { en?: string | undefined; ar?: string | undefined } | string | null | undefined;
 
 export type LanguageContextValue = {
   lang: Lang;
@@ -28,10 +25,23 @@ export type LanguageContextValue = {
 const LanguageContext = createContext<LanguageContextValue | null>(null);
 
 export function LanguageProvider({ children }: { children?: ReactNode }) {
-  const [lang, setLangState] = useState<Lang>(() =>
-    localStorage.getItem(STORAGE_KEYS.language) === 'ar' ? 'ar' : 'en',
-  );
-  const setLang = useCallback((value: string) => setLangState(value === 'ar' ? 'ar' : 'en'), []);
+  const [lang, setLangState] = useState<Lang>(() => {
+    try {
+      return localStorage.getItem(STORAGE_KEYS.language) === 'ar' ? 'ar' : 'en';
+    } catch {
+      return 'en';
+    }
+  });
+  // A late initial render must not overwrite a newer preference before reload.
+  const setLang = useCallback((value: string) => {
+    const next = value === 'ar' ? 'ar' : 'en';
+    setLangState(next);
+    try {
+      localStorage.setItem(STORAGE_KEYS.language, next);
+    } catch {
+      // Continue the current visit without persistence.
+    }
+  }, []);
   const pick = useCallback(
     (value: LocaleValue) =>
       typeof value === 'object' && value
@@ -41,7 +51,6 @@ export function LanguageProvider({ children }: { children?: ReactNode }) {
   );
 
   useEffect(() => {
-    localStorage.setItem(STORAGE_KEYS.language, lang);
     document.documentElement.lang = lang;
     document.documentElement.dir = lang === 'ar' ? 'rtl' : 'ltr';
     document.body.dir = lang === 'ar' ? 'rtl' : 'ltr';

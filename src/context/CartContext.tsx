@@ -9,21 +9,18 @@ import {
   useRef,
   type ReactNode,
 } from 'react';
+import { checkoutOwner, consumeReceipt, type Snapshot } from '../services/checkoutRecovery';
 import { STORAGE_KEYS } from '../config.ts';
 import { trackEvent } from '../utils/analytics.ts';
 import { useAuth } from './AuthContext';
 import { useCatalog } from './CatalogContext';
-import { readScoped, writeScoped, createChannel } from '../services/sync/storage.ts';
+import { readScoped, writeScoped, createChannel, scopeKey } from '../services/sync/storage.ts';
 import { cartRequiresPhysicalShipping, type FulfillmentItem } from '../utils/fulfillment.ts';
-import {
-  getVariantPurchaseLimit,
-  isVariantPurchasable,
-  type ProductLike,
-  type VariantLike,
-} from '../utils/productEligibility.ts';
-import { enforceInventoryPools, getMaxInventoryPoolQuantity } from '../utils/inventoryPools.ts';
+import { reviewCart } from '../utils/cartReview';
+import { getMaxInventoryPoolQuantity } from '../utils/inventoryPools.ts';
 
 export type CartItem = {
+  lineId?: string | undefined;
   key: string;
   id: string;
   type: string;
@@ -46,6 +43,7 @@ export type CartItem = {
   reservationAvailable?: boolean;
   deliveryProfile?: string;
   unavailable?: boolean;
+  offer?: { price: number; quantity: number; preorder: boolean } | null;
   updatedAt?: string;
   [key: string]: unknown;
 };
@@ -56,14 +54,17 @@ type CartAction =
   | { type: 'REMOVE'; key: string }
   | { type: 'CLEAR' }
   | { type: 'REPLACE'; items: CartItem[] }
-  | { type: 'RECONCILE_CATALOG'; byId: Map<string, Record<string, unknown>> };
+  | { type: 'ACCEPT_OFFER'; key: string; offer: NonNullable<CartItem['offer']> };
 
 export type CartContextValue = {
   items: CartItem[];
   addItem: (item: CartItem, options?: { openDrawer?: boolean }) => void;
+  acceptOffer: (item: CartItem) => void;
   updateQuantity: (key: string, quantity: number) => void;
   removeItem: (key: string) => void;
   clearCart: () => void;
+  settleCheckout: (snapshot: Snapshot, number: string) => void;
+  hydrated: boolean;
   replaceItems: (next: CartItem[]) => void;
   subtotal: number;
   count: number;
@@ -96,6 +97,7 @@ function reducer(state: CartItem[], action: CartAction): CartItem[] {
             : {
                 ...i,
                 ...item,
+                lineId: i.lineId,
                 quantity:
                   i.type === 'product'
                     ? Math.max(i.minQuantity ?? 1, Math.min(i.quantity + item.quantity, limit))
@@ -116,6 +118,18 @@ function reducer(state: CartItem[], action: CartAction): CartItem[] {
         },
       ];
     }
+    case 'ACCEPT_OFFER':
+      return state.map((line) =>
+        line.key === action.key
+          ? {
+              ...line,
+              price: action.offer.price,
+              quantity: action.offer.quantity,
+              reservationAvailable: action.offer.preorder,
+              updatedAt: new Date().toISOString(),
+            }
+          : line,
+      );
     case 'UPDATE_QTY':
       return state.map((i) => {
         if (i.key !== action.key) return i;
@@ -132,61 +146,6 @@ function reducer(state: CartItem[], action: CartAction): CartItem[] {
       return [];
     case 'REPLACE':
       return Array.isArray(action.items) ? action.items : state;
-    case 'RECONCILE_CATALOG':
-      return enforceInventoryPools(
-        state.map((item): CartItem => {
-          if (item.type !== 'product') return item;
-          const product = action.byId.get(item.id) as Record<string, unknown> | undefined;
-          if (!product) return { ...item, unavailable: true, maxStock: 0 };
-          const variants = Array.isArray(product.variants)
-            ? (product.variants as Array<Record<string, unknown>>)
-            : [];
-          const variant = variants.find((entry) => entry.sku === item.sku);
-          if (!variant) return { ...item, unavailable: true, maxStock: 0 };
-          const wholesale = item.purchaseMode === 'wholesale';
-          const retailPrice = Number(variant.unitPrice ?? product.price);
-          const wholesalePrice = Number(variant.wholesalePrice ?? product.wholesalePrice ?? 0);
-          const price = wholesale && wholesalePrice > 0 ? wholesalePrice : retailPrice;
-          const tracked = variant.inventoryTracking !== false;
-          const purchasable = isVariantPurchasable(product as ProductLike, variant as VariantLike);
-          const maxStock = getVariantPurchaseLimit(variant as VariantLike);
-          return {
-            ...item,
-            name: product.name as CartItem['name'],
-            image: String(product.image || item.image || ''),
-            slug: String(product.slug || ''),
-            href: `/products/${product.slug}`,
-            price,
-            retailPrice,
-            wholesalePrice: wholesalePrice > 0 ? wholesalePrice : null,
-            minQuantity: wholesale ? Number(product.wholesaleMin || product.minimumOrder || 1) : 1,
-            maxStock,
-            inventoryTracking: tracked,
-            inventoryPoolKey: variant.inventoryPoolKey
-              ? String(variant.inventoryPoolKey)
-              : undefined,
-            inventoryPoolStock: Number.isFinite(Number(variant.inventoryPoolStock))
-              ? Number(variant.inventoryPoolStock)
-              : undefined,
-            readyToShip: Boolean(product.readyToShip && (!tracked || maxStock > 0)),
-            reservationAvailable: product.reservationAvailable === true,
-            deliveryProfile: wholesale
-              ? 'custom'
-              : product.reservationAvailable === true
-                ? 'standard'
-                : product.readyToShip
-                  ? 'ready'
-                  : 'standard',
-            unavailable: !purchasable,
-            quantity: !purchasable
-              ? Number(item.quantity || 1)
-              : Math.max(
-                  wholesale ? Number(product.wholesaleMin || 1) : 1,
-                  Math.min(Number(item.quantity || 1), maxStock || 99),
-                ),
-          };
-        }),
-      );
     default:
       return state;
   }
@@ -200,6 +159,9 @@ export function CartProvider({ children }: { children?: ReactNode }) {
     [hydrationReady, setHydrationReady] = useState(false);
   const priorScope = useRef<string | null | symbol>(Symbol('initial'));
   const channel = useRef<ReturnType<typeof createChannel> | null>(null);
+  // A delayed render of a channel message must never write the same snapshot
+  // back over a later edit or a checkout that already settled in another tab.
+  const storedSnapshots = useRef(new WeakSet<CartItem[]>());
   const ready = useRef(false);
   const hydrationVersion = useRef(0);
   useEffect(() => {
@@ -207,11 +169,27 @@ export function CartProvider({ children }: { children?: ReactNode }) {
     const version = ++hydrationVersion.current;
     ready.current = false;
     setHydrationReady(false);
-    dispatch({ type: 'REPLACE', items: readScoped(STORAGE_KEYS.cart, scope, []) });
+    const saved = readScoped<CartItem[]>(STORAGE_KEYS.cart, scope, []);
+    let initial = Array.isArray(saved) ? saved : [];
+    // The first render is a read, not a cart edit. Assign missing identifiers
+    // only if this is still the stored revision. Never persist a stale render.
+    if (initial.some((line) => !line.lineId)) {
+      const latest = readScoped<CartItem[]>(STORAGE_KEYS.cart, scope, []);
+      if (JSON.stringify(latest) === JSON.stringify(initial)) {
+        initial = initial.map((line) =>
+          line.lineId ? line : { ...line, lineId: crypto.randomUUID() },
+        );
+        writeScoped(STORAGE_KEYS.cart, scope, initial);
+      } else {
+        initial = Array.isArray(latest) ? latest : [];
+      }
+    }
+    storedSnapshots.current.add(initial);
+    dispatch({ type: 'REPLACE', items: initial });
     priorScope.current = scope;
     // Persistence effects from the scope-changing render run before this
     // microtask, so they cannot overwrite the newly selected scope with the
-    // previous scope's cart. The following render persists only hydrated data.
+    // previous scope's cart. Only subsequent user edits are persisted.
     queueMicrotask(() => {
       if (hydrationVersion.current !== version) return;
       ready.current = true;
@@ -221,37 +199,62 @@ export function CartProvider({ children }: { children?: ReactNode }) {
       ready.current = false;
     };
   }, [scope, auth.loading]);
-  useEffect(() => {
-    if (!ready.current || !catalog.products?.length) return;
-    dispatch({
-      type: 'RECONCILE_CATALOG',
-      byId: new Map(
-        (catalog.products as Array<Record<string, unknown>>).map((product) => [
-          String(product.id),
-          product,
-        ]),
-      ),
-    });
-  }, [catalog.products, hydrationReady]);
+  const reviewed = useMemo(
+    () =>
+      hydrationReady && catalog.status === 'ready' ? reviewCart(items, catalog.products) : items,
+    [catalog.status, catalog.products, items, hydrationReady],
+  );
+  const acceptOffer = useCallback((item: CartItem) => {
+    if (item.offer) dispatch({ type: 'ACCEPT_OFFER', key: item.key, offer: item.offer });
+  }, []);
   useEffect(() => {
     channel.current?.close();
+    const readLatest = () => {
+      const latest = readScoped<CartItem[]>(STORAGE_KEYS.cart, scope, []);
+      if (Array.isArray(latest)) {
+        storedSnapshots.current.add(latest);
+        dispatch({ type: 'REPLACE', items: latest });
+      }
+    };
+    // Use the cart write itself as well as the channel. A checkout tab can
+    // leave before sending a notification. Always read the newest revision.
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === scopeKey(STORAGE_KEYS.cart, scope)) readLatest();
+    };
+    window.addEventListener('storage', onStorage);
     channel.current = createChannel('shababuna-cart-channel', (msg) => {
-      if (msg.type === 'cart' && msg.scope === (scope || 'guest'))
-        dispatch({
-          type: 'REPLACE',
-          items: Array.isArray(msg.payload) ? (msg.payload as CartItem[]) : [],
-        });
+      if (msg.type === 'cart' && msg.scope === checkoutOwner(scope)) readLatest();
     });
-    return () => channel.current?.close();
+    return () => {
+      window.removeEventListener('storage', onStorage);
+      channel.current?.close();
+    };
   }, [scope]);
   useEffect(() => {
     if (!hydrationReady || !ready.current) return;
-    writeScoped(STORAGE_KEYS.cart, scope, items);
-    channel.current?.post('cart', items, { scope: scope || 'guest', version: Date.now() });
+    if (storedSnapshots.current.has(items)) return;
+    if (JSON.stringify(readScoped(STORAGE_KEYS.cart, scope, [])) === JSON.stringify(items)) return;
+    if (writeScoped(STORAGE_KEYS.cart, scope, items))
+      channel.current?.post('cart', null, { scope: checkoutOwner(scope) });
   }, [items, scope, hydrationReady]);
+  const settleCheckout = useCallback(
+    (snapshot: Snapshot, number: string) => {
+      if (!ready.current || priorScope.current !== scope || snapshot.owner !== checkoutOwner(scope))
+        return;
+      const latest = readScoped<CartItem[]>(STORAGE_KEYS.cart, scope, []);
+      if (!Array.isArray(latest)) return;
+      const next = consumeReceipt(latest, checkoutOwner(scope), snapshot, number);
+      if (next !== latest && writeScoped(STORAGE_KEYS.cart, scope, next)) {
+        storedSnapshots.current.add(next);
+        dispatch({ type: 'REPLACE', items: next });
+        channel.current?.post('cart', null, { scope: checkoutOwner(scope) });
+      }
+    },
+    [scope],
+  );
   const addItem = useCallback(
       (item: CartItem, { openDrawer = true }: { openDrawer?: boolean } = {}) => {
-        dispatch({ type: 'ADD', item });
+        dispatch({ type: 'ADD', item: { ...item, lineId: crypto.randomUUID() } });
         trackEvent('add_to_cart', { item_id: item.id, item_type: item.type, value: item.price });
         if (openDrawer) setDrawerOpen(true);
       },
@@ -264,7 +267,11 @@ export function CartProvider({ children }: { children?: ReactNode }) {
     removeItem = useCallback((key: string) => dispatch({ type: 'REMOVE', key }), []),
     clearCart = useCallback(() => dispatch({ type: 'CLEAR' }), []),
     replaceItems = useCallback(
-      (next: CartItem[]) => dispatch({ type: 'REPLACE', items: next }),
+      (next: CartItem[]) =>
+        dispatch({
+          type: 'REPLACE',
+          items: next.map((line) => ({ ...line, lineId: line.lineId || crypto.randomUUID() })),
+        }),
       [],
     );
   const subtotal = useMemo(
@@ -281,11 +288,14 @@ export function CartProvider({ children }: { children?: ReactNode }) {
     <CartContext.Provider
       value={useMemo<CartContextValue>(
         () => ({
-          items,
+          items: reviewed,
+          acceptOffer,
           addItem,
           updateQuantity,
           removeItem,
           clearCart,
+          settleCheckout,
+          hydrated: hydrationReady,
           replaceItems,
           subtotal,
           count,
@@ -296,11 +306,14 @@ export function CartProvider({ children }: { children?: ReactNode }) {
           closeDrawer: () => setDrawerOpen(false),
         }),
         [
-          items,
+          reviewed,
+          acceptOffer,
           addItem,
           updateQuantity,
           removeItem,
           clearCart,
+          settleCheckout,
+          hydrationReady,
           replaceItems,
           subtotal,
           count,
@@ -319,10 +332,13 @@ export const useCart = (): CartContextValue => {
   if (!ctx) {
     return {
       items: [],
+      acceptOffer: () => undefined,
       addItem: () => undefined,
       updateQuantity: () => undefined,
       removeItem: () => undefined,
       clearCart: () => undefined,
+      settleCheckout: () => undefined,
+      hydrated: false,
       replaceItems: () => undefined,
       subtotal: 0,
       count: 0,

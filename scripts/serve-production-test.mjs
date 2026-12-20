@@ -1,7 +1,8 @@
+import { gzipSync } from 'node:zlib';
 import { createServer } from 'node:http';
-import { readFile, stat } from 'node:fs/promises';
+import { readTestAsset } from './read-test-asset.mjs';
 import { existsSync } from 'node:fs';
-import { extname, join, normalize, resolve } from 'node:path';
+import { extname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 const host = process.env.TEST_SERVER_HOST || '127.0.0.1';
@@ -21,6 +22,8 @@ const mime = new Map([
   ['.jpeg', 'image/jpeg'],
   ['.webp', 'image/webp'],
   ['.avif', 'image/avif'],
+  ['.mp4', 'video/mp4'],
+  ['.webm', 'video/webm'],
   ['.woff2', 'font/woff2'],
   ['.pdf', 'application/pdf'],
   ['.txt', 'text/plain; charset=utf-8'],
@@ -68,9 +71,16 @@ const readBody = async (req) => {
 const serveApi = async (req, res, url) => {
   const slug = url.pathname.slice('/api/'.length);
   if (!/^[a-z0-9-]+$/i.test(slug)) return false;
-  const file = join(apiRoot, `${slug}.js`);
+  // Discovery normally enriches local media with third-party provenance.
+  // Production-like tests use a deterministic empty provider feed.
+  if (['kobe-marketplace-catalog', 'kobe-stockx-catalog'].includes(slug)) {
+    res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+    res.end(JSON.stringify({ items: [] }));
+    return true;
+  }
+  const file = join(apiRoot, slug + (existsSync(join(apiRoot, slug + '.ts')) ? '.ts' : '.js'));
   if (!existsSync(file)) return false;
-  const module = await import(`${pathToFileURL(file).href}?testserver=${Date.now()}`);
+  const module = await import(pathToFileURL(file).href);
   if (typeof module.default !== 'function')
     throw new Error(`API handler missing default export: ${slug}`);
   req.query = Object.fromEntries(url.searchParams.entries());
@@ -97,35 +107,15 @@ const serveApi = async (req, res, url) => {
   return true;
 };
 
-const safeStaticPath = (pathname) => {
-  const decoded = decodeURIComponent(pathname).replaceAll('\\', '/');
-  const clean = normalize(decoded)
-    .replace(/^(\.\.(\/|\\|$))+/, '')
-    .replace(/^\/+/, '');
-  const target = resolve(root, clean || 'index.html');
-  return target.startsWith(root) ? target : null;
-};
-
 const serveStatic = async (req, res, url) => {
-  let target = safeStaticPath(url.pathname);
-  if (!target) {
-    res.statusCode = 400;
-    res.end('Bad request');
-    return;
-  }
   try {
-    const info = await stat(target);
-    if (info.isDirectory()) target = join(target, 'index.html');
-  } catch {
-    if (extname(url.pathname)) {
+    const asset = await readTestAsset(root, decodeURIComponent(url.pathname));
+    if (!asset) {
       res.statusCode = 404;
       res.end('Not found');
       return;
     }
-    target = join(root, 'index.html');
-  }
-  try {
-    const data = await readFile(target);
+    const { filename: target, body: data } = asset;
     const type = mime.get(extname(target).toLowerCase()) || 'application/octet-stream';
     res.setHeader('Content-Type', type);
     if (/\/assets\//.test(url.pathname))
@@ -133,7 +123,14 @@ const serveStatic = async (req, res, url) => {
     else res.setHeader('Cache-Control', 'no-store');
     res.statusCode = 200;
     if (req.method === 'HEAD') res.end();
-    else res.end(data);
+    else if (
+      /^(text\/|application\/(json|javascript)|image\/svg)/.test(type) &&
+      /\bgzip\b/.test(req.headers['accept-encoding'] || '')
+    ) {
+      res.setHeader('Content-Encoding', 'gzip');
+      res.setHeader('Vary', 'Accept-Encoding');
+      res.end(gzipSync(data));
+    } else res.end(data);
   } catch {
     res.statusCode = 404;
     res.end('Not found');
@@ -151,15 +148,7 @@ const server = createServer(async (req, res) => {
     console.error(error);
     if (!res.headersSent) res.setHeader('Content-Type', 'application/json; charset=utf-8');
     res.statusCode = error?.status || 500;
-    res.end(
-      JSON.stringify({
-        ok: false,
-        error:
-          process.env.NODE_ENV === 'production'
-            ? 'test_server_error'
-            : String(error?.message || error),
-      }),
-    );
+    res.end(JSON.stringify({ ok: false, error: 'test_server_error' }));
   }
 });
 server.listen(port, host, () =>

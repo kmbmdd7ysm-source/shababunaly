@@ -12,6 +12,7 @@ import {
   userAddressesPath,
   userOrderIndexPath,
   userStatePath,
+  userDesignsPath,
   verifyPassword,
 } from './_customer-session.js';
 import { sendInternalFormNotification } from './_internal-form-notification.js';
@@ -38,7 +39,10 @@ type Account = Record<string, unknown> & {
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const clean = (value: unknown, max = 5000): string =>
-  String(value ?? '').replace(/[<>\0]/g, '').trim().slice(0, max);
+  String(value ?? '')
+    .replace(/[<>\0]/g, '')
+    .trim()
+    .slice(0, max);
 const emailKey = (value: unknown): string => clean(value, 254).toLowerCase();
 
 function safeMetadata(input: unknown): Record<string, unknown> {
@@ -46,9 +50,10 @@ function safeMetadata(input: unknown): Record<string, unknown> {
     input && typeof input === 'object' && !Array.isArray(input)
       ? (input as Record<string, unknown>)
       : {};
-  const accountType = clean(source.account_type || source.accountType, 40) === 'organization'
-    ? 'organization'
-    : 'customer';
+  const accountType =
+    clean(source.account_type || source.accountType, 40) === 'organization'
+      ? 'organization'
+      : 'customer';
   const allowedOrganizationTypes = new Set([
     'club',
     'academy',
@@ -62,7 +67,11 @@ function safeMetadata(input: unknown): Record<string, unknown> {
     first_name: clean(source.first_name || source.firstName, 80),
     last_name: clean(source.last_name || source.lastName, 80),
     display_name: clean(
-      source.display_name || source.displayName || source.fullName || source.full_name || source.name,
+      source.display_name ||
+        source.displayName ||
+        source.fullName ||
+        source.full_name ||
+        source.name,
       120,
     ),
     fullName: clean(source.fullName || source.full_name || source.display_name || source.name, 120),
@@ -156,13 +165,12 @@ export default async function handler(req: ApiReq, res: ApiRes) {
       honeypot: false,
       allowEphemeralFallback: true,
     }))
-  ) return;
+  )
+    return;
 
   try {
     const body =
-      req.body && typeof req.body === 'object'
-        ? (req.body as Record<string, unknown>)
-        : {};
+      req.body && typeof req.body === 'object' ? (req.body as Record<string, unknown>) : {};
     const action = clean(body.action, 40).toLowerCase();
 
     if (action === 'signup') {
@@ -250,7 +258,10 @@ export default async function handler(req: ApiReq, res: ApiRes) {
     if (action === 'metadata') {
       account.metadata = {
         ...(account.metadata || {}),
-        ...safeMetadata({ ...(account.metadata || {}), ...(body.metadata as Record<string, unknown> || {}) }),
+        ...safeMetadata({
+          ...(account.metadata || {}),
+          ...((body.metadata as Record<string, unknown>) || {}),
+        }),
       };
       await saveAccount(account);
       return res.status(200).json({ ok: true, data: { user: publicCustomer(account) } });
@@ -265,7 +276,8 @@ export default async function handler(req: ApiReq, res: ApiRes) {
 
     if (action === 'email') {
       const nextEmail = emailKey(body.email);
-      if (!EMAIL.test(nextEmail)) return res.status(400).json({ ok: false, error: 'invalid_email' });
+      if (!EMAIL.test(nextEmail))
+        return res.status(400).json({ ok: false, error: 'invalid_email' });
       if (nextEmail !== emailKey(account.email) && (await loadAccountByEmail(nextEmail))) {
         return res.status(409).json({ ok: false, error: 'email_exists' });
       }
@@ -288,6 +300,7 @@ export default async function handler(req: ApiReq, res: ApiRes) {
         deleteBlobJson(accountPath(account.email)),
         deleteBlobJson(accountIdPath(account.id)),
         deleteBlobJson(userStatePath(account.id)),
+        deleteBlobJson(userDesignsPath(account.id)),
         deleteBlobJson(userAddressesPath(account.id)),
         deleteBlobJson(userOrderIndexPath(account.id)),
       ]);

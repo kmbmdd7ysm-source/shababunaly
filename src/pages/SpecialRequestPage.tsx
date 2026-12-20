@@ -100,7 +100,7 @@ export default function SpecialRequestPage(): ReactElement {
       const productName = form.productName.trim();
       if (productUrl && !/^https?:\/\/[^\s]+$/i.test(productUrl))
         throw new Error('product_reference_required');
-      if (!productUrl && !productImage && !productName) throw new Error('product_reference_required');
+      if (!productUrl && !productImage) throw new Error('product_reference_required');
       const note = form.description.trim();
       const description =
         note ||
@@ -113,7 +113,7 @@ export default function SpecialRequestPage(): ReactElement {
           ...form,
           productUrl,
           preferredBrand: productName || form.preferredBrand,
-          description,
+          description: description.length < 10 ? 'Special request · ' + description : description,
           desiredQuantity: Number(form.desiredQuantity) || 1,
           targetBudget: form.targetBudget === '' ? null : Number(form.targetBudget),
           locale: lang,
@@ -240,7 +240,9 @@ export default function SpecialRequestPage(): ReactElement {
           >
             <div className="field-row">
               <label className="field" data-field="name">
-                <span className="field__label">{pick({ en: 'Customer name', ar: 'اسم العميل' })}</span>
+                <span className="field__label">
+                  {pick({ en: 'Customer name', ar: 'اسم العميل' })}
+                </span>
                 <div className="field__control">
                   <input
                     required
@@ -252,7 +254,9 @@ export default function SpecialRequestPage(): ReactElement {
                 </div>
               </label>
               <label className="field" data-field="email">
-                <span className="field__label">{pick({ en: 'Email', ar: 'البريد الإلكتروني' })}</span>
+                <span className="field__label">
+                  {pick({ en: 'Email', ar: 'البريد الإلكتروني' })}
+                </span>
                 <div className="field__control field__control--latin">
                   <input
                     required
@@ -303,7 +307,9 @@ export default function SpecialRequestPage(): ReactElement {
                 })}
               </legend>
               <label className="field" data-field="product-link">
-                <span className="field__label">{pick({ en: 'Product link', ar: 'رابط المنتج' })}</span>
+                <span className="field__label">
+                  {pick({ en: 'Product link', ar: 'رابط المنتج' })}
+                </span>
                 <div className="field__control field__control--latin">
                   <input
                     type="url"
@@ -315,7 +321,9 @@ export default function SpecialRequestPage(): ReactElement {
                 </div>
               </label>
               <label className="custom-upload">
-                <span className="field__label">{pick({ en: 'Product image', ar: 'صورة المنتج' })}</span>
+                <span className="field__label">
+                  {pick({ en: 'Product image', ar: 'صورة المنتج' })}
+                </span>
                 <input
                   type="file"
                   accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp"
@@ -330,8 +338,39 @@ export default function SpecialRequestPage(): ReactElement {
                 </small>
               </label>
             </fieldset>
+            <div className="field-row">
+              <label className="field" data-field="quantity">
+                <span className="field__label">
+                  {pick({ en: 'Desired quantity', ar: 'الكمية المطلوبة' })}
+                </span>
+                <div className="field__control">
+                  <input
+                    type="number"
+                    min="1"
+                    max="100000"
+                    required
+                    value={form.desiredQuantity}
+                    onChange={(e) => set('desiredQuantity', e.target.value)}
+                  />
+                </div>
+              </label>
+              <label className="field" data-field="size">
+                <span className="field__label">
+                  {pick({ en: 'Size and sizing system', ar: 'المقاس ونظام القياس' })}
+                </span>
+                <div className="field__control">
+                  <input
+                    maxLength={120}
+                    value={form.size}
+                    onChange={(e) => set('size', e.target.value)}
+                  />
+                </div>
+              </label>
+            </div>
             <label className="field" data-field="message">
-              <span className="field__label">{pick({ en: 'Short note (optional)', ar: 'ملاحظة قصيرة (اختياري)' })}</span>
+              <span className="field__label">
+                {pick({ en: 'Short note (optional)', ar: 'ملاحظة قصيرة (اختياري)' })}
+              </span>
               <div className="field__control field__control--textarea">
                 <textarea
                   rows={3}
@@ -368,7 +407,7 @@ export default function SpecialRequestPage(): ReactElement {
             {result && (
               <div className="special-request-success" role="status">
                 <strong>{pick({ en: 'Request received', ar: 'تم استلام الطلب' })}</strong>
-                <span>{String(result.requestNumber || '')}</span>
+                <span>{String(result.requestNumber || result.request_number || '')}</span>
                 <p>
                   {result.persisted === false
                     ? pick({

@@ -7,6 +7,7 @@ import { useCatalog } from '../../context/CatalogContext';
 import { useCommerce } from '../../context/CommerceContext';
 import { getLibyaFreeShippingProgress, SHIPPING_MESSAGES } from '../../config/shipping';
 import SmartImage from '../common/SmartImage';
+import CartReview from '../shop/CartReview';
 import QuantitySelector from '../common/QuantitySelector';
 import Icon from '../icons/Icon';
 import { lockDocumentScroll } from '../../utils/scrollLock';
@@ -19,7 +20,7 @@ export default function CartDrawer(): ReactElement | null {
   const a11y = (t.a11y || {}) as Record<string, string>;
   const common = (t.common || {}) as Record<string, string>;
   const { format, usdToLydRate, countryCode } = useCommerce();
-  const { readyToShipProducts, getProduct } = useCatalog();
+  const { readyToShipProducts, getProduct, capabilities } = useCatalog();
   const hasReadyToShip = readyToShipProducts().length > 0;
   const {
     items,
@@ -168,55 +169,59 @@ export default function CartDrawer(): ReactElement | null {
                       )
                     : String(item.color || '');
                 return (
-                <li key={item.key} className="cart-line">
-                  <Link to={item.href || '#'} className="cart-line-media" onClick={closeDrawer}>
-                    <SmartImage src={String(item.image || '')} alt={pick(item.name as { en?: string; ar?: string })} />
-                  </Link>
-                  <div className="cart-line-info">
-                    <Link to={item.href || '#'} className="cart-line-name" onClick={closeDrawer}>
-                      {pick(item.name as { en?: string; ar?: string })}
+                  <li key={item.key} className="cart-line">
+                    <Link to={item.href || '#'} className="cart-line-media" onClick={closeDrawer}>
+                      <SmartImage
+                        src={String(item.image || '')}
+                        alt={pick(item.name as { en?: string; ar?: string })}
+                      />
                     </Link>
-                    {item.reservationAvailable === true ? (
-                      <span className="cart-line-type is-reservation">
-                        {pick({ en: 'Reservation · 14–18 days', ar: 'حجز · 14–18 يومًا' })}
-                      </span>
-                    ) : item.type === 'product' && item.readyToShip === true ? (
-                      <span className="cart-line-type is-ready">
-                        {pick({ en: 'Ready to ship · 24–72h', ar: 'تسليم فوري · 24–72 ساعة' })}
-                      </span>
-                    ) : typeLabel(item.type) ? (
-                      <span className="cart-line-type">{typeLabel(item.type)}</span>
-                    ) : null}
-                    {item.size && item.size !== 'OS' ? (
-                      <span className="cart-line-variant">
-                        {common.size}: {String(item.size)}
-                      </span>
-                    ) : null}
-                    {item.color ? (
-                      <span className="cart-line-variant">
-                        {common.color}: {colorLabel}
-                      </span>
-                    ) : null}
-                    <div className="cart-line-controls">
-                      {item.type === 'product' ? (
-                        <QuantitySelector
-                          value={item.quantity}
-                          onChange={(q) => updateQuantity(item.key, q)}
-                          max={item.maxStock || 99}
-                          compact
-                        />
-                      ) : (
-                        <span className="cart-line-qty1">×1</span>
-                      )}
-                      <button className="cart-line-remove" onClick={() => removeItem(item.key)}>
-                        {cartCopy.remove}
-                      </button>
+                    <div className="cart-line-info">
+                      <Link to={item.href || '#'} className="cart-line-name" onClick={closeDrawer}>
+                        {pick(item.name as { en?: string; ar?: string })}
+                      </Link>
+                      {item.reservationAvailable === true ? (
+                        <span className="cart-line-type is-reservation">
+                          {pick({ en: 'Reservation · 14–18 days', ar: 'حجز · 14–18 يومًا' })}
+                        </span>
+                      ) : item.type === 'product' && item.readyToShip === true ? (
+                        <span className="cart-line-type is-ready">
+                          {pick({ en: 'Ready to ship · 24–72h', ar: 'تسليم فوري · 24–72 ساعة' })}
+                        </span>
+                      ) : typeLabel(item.type) ? (
+                        <span className="cart-line-type">{typeLabel(item.type)}</span>
+                      ) : null}
+                      {item.size && item.size !== 'OS' ? (
+                        <span className="cart-line-variant">
+                          {common.size}: {String(item.size)}
+                        </span>
+                      ) : null}
+                      {item.color ? (
+                        <span className="cart-line-variant">
+                          {common.color}: {colorLabel}
+                        </span>
+                      ) : null}
+                      <CartReview item={item} />
+                      <div className="cart-line-controls">
+                        {item.type === 'product' ? (
+                          <QuantitySelector
+                            value={item.quantity}
+                            onChange={(q) => updateQuantity(item.key, q)}
+                            max={item.maxStock || 99}
+                            compact
+                          />
+                        ) : (
+                          <span className="cart-line-qty1">×1</span>
+                        )}
+                        <button className="cart-line-remove" onClick={() => removeItem(item.key)}>
+                          {cartCopy.remove}
+                        </button>
+                      </div>
                     </div>
-                  </div>
-                  <span className="cart-line-price" dir="ltr">
-                    {format(Number(item.price || 0) * Number(item.quantity || 0), lang)}
-                  </span>
-                </li>
+                    <span className="cart-line-price" dir="ltr">
+                      {format(Number(item.price || 0) * Number(item.quantity || 0), lang)}
+                    </span>
+                  </li>
                 );
               })}
             </ul>
@@ -242,6 +247,11 @@ export default function CartDrawer(): ReactElement | null {
               <button
                 type="button"
                 className="btn-primary block"
+                disabled={
+                  items.some((item) => item.unavailable) ||
+                  !capabilities.checkout ||
+                  !(capabilities.cod || capabilities.internationalQuote)
+                }
                 onClick={() => {
                   closeDrawer();
                   navigate('/checkout');

@@ -8,8 +8,8 @@ export function createHomeSchema() {
         '@type': ['Organization', 'OnlineStore'],
         name: SITE.name,
         alternateName: SITE.shortName,
-        url: SITE.domain,
-        logo: `${SITE.domain}${SITE.logo}`,
+        url: SITE.storefrontOrigin,
+        logo: `${SITE.storefrontOrigin}${SITE.logo}`,
         description: 'Basketball retail, custom design requests, team supply and wholesale.',
         areaServed: 'Worldwide',
         ...(SITE.email ? { email: SITE.email } : {}),
@@ -20,10 +20,10 @@ export function createHomeSchema() {
       {
         '@type': 'WebSite',
         name: SITE.name,
-        url: SITE.domain,
+        url: SITE.storefrontOrigin,
         potentialAction: {
           '@type': 'SearchAction',
-          target: `${SITE.domain}/search?q={query}`,
+          target: `${SITE.storefrontOrigin}/search?q={query}`,
           'query-input': 'required name=query',
         },
       },
@@ -40,7 +40,9 @@ export function createProductSchema(product) {
     name: en(product.name),
     description: en(product.description),
     sku: product.sku,
-    image: product.image.startsWith('http') ? product.image : `${SITE.domain}${product.image}`,
+    image: product.image.startsWith('http')
+      ? product.image
+      : `${SITE.storefrontOrigin}${product.image}`,
     brand: { '@type': 'Brand', name: product.brand || SITE.name },
     offers: {
       '@type': 'Offer',
@@ -50,7 +52,7 @@ export function createProductSchema(product) {
         product.availability === 'sold-out'
           ? 'https://schema.org/OutOfStock'
           : 'https://schema.org/InStock',
-      url: `${SITE.domain}/products/${product.slug}`,
+      url: `${SITE.storefrontOrigin}/products/${product.slug}`,
     },
   };
 }

@@ -1,3 +1,4 @@
+import { configured, store } from './_store.js';
 import crypto from 'node:crypto';
 import { getPaymentAdapter } from './payments/registry.js';
 import { recordBusinessEvent } from './_business-events.js';
@@ -155,7 +156,52 @@ export default async function handler(req: ApiReq, res: ApiRes) {
   )
     return json(res, 400, { ok: false, error: 'invalid_payment_event' });
   try {
-    const result = await applyEvent(event, crypto.createHash('sha256').update(raw).digest('hex'));
+    const payloadHash = crypto.createHash('sha256').update(raw).digest('hex');
+    if (configured() && event.entityType === 'order' && !event.quoteNumber) {
+      // Signature is verified on the raw request above. Never fall back to a
+      // second ledger when a bound store transaction is disputed or unavailable.
+      if (process.env.SHABABUNA_PAYMENT_CALLBACKS_ENABLED !== 'true')
+        return json(res, 503, { ok: false, error: 'store_callbacks_disabled' });
+      const minor = Math.round(Number(event.amount) * 100);
+      if (
+        !event.transactionId ||
+        !Number.isSafeInteger(minor) ||
+        minor <= 0 ||
+        minor / 100 !== event.amount
+      )
+        return json(res, 400, { ok: false, error: 'invalid_payment_event' });
+      try {
+        const result = await store('provider-event', {
+          number: event.orderNumber,
+          method: provider,
+          id: event.eventId,
+          transaction: event.transactionId,
+          currency: event.currency,
+          minor,
+          status: event.eventStatus,
+          payloadHash,
+        });
+        if (typeof result.duplicate !== 'boolean' || typeof result.paymentStatus !== 'string')
+          throw new Error('invalid_response');
+        return json(res, 200, {
+          ok: true,
+          duplicate: result.duplicate,
+          eventKind: event.kind,
+          entityType: 'order',
+          referenceNumber: event.orderNumber,
+          paymentStatus: result.paymentStatus.toLowerCase(),
+        });
+      } catch (error) {
+        return json(
+          res,
+          error instanceof Error && ['order_conflict', 'invalid_order'].includes(error.message)
+            ? 409
+            : 503,
+          { ok: false, error: 'store_callback_unconfirmed' },
+        );
+      }
+    }
+    const result = await applyEvent(event, payloadHash);
     const reference = String(event.quoteNumber || event.orderNumber || '');
     const status = String(
       result?.payment_status || result?.paymentStatus || event.eventStatus || '',

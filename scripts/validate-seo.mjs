@@ -18,7 +18,8 @@ if (!config.includes("defaultOg: '/brand/shababuna-social.png'"))
   throw new Error('Central SEO configuration does not reference the Shababuna Open Graph PNG.');
 if (!html.includes('/brand/shababuna-social.png'))
   throw new Error('Static metadata does not reference the Shababuna Open Graph PNG.');
-if (!html.includes('https://shababuna.ly/'))
+const canonical = html.match(/<link\b[^>]*\brel="canonical"[^>]*\bhref="([^"]+)"/i)?.[1];
+if (!canonical || new URL(canonical).href !== 'https://shababunaly.vercel.app/')
   throw new Error('Static metadata does not reference the production Shababuna domain.');
 if (!seo.includes('og:image:type') || !seo.includes('image/png'))
   throw new Error('Route metadata does not declare the Open Graph PNG MIME type.');
@@ -30,7 +31,7 @@ if (!seo.includes('og:image:type') || !seo.includes('image/png'))
 {
   const shell = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
   const managed =
-    /<(?:meta\s+(?:name="(?:description|robots|twitter:[^"]+)"|property="og:[^"]+")|link\s+rel="canonical")[^>]*>/g;
+    /<(?:meta\b[^>]*\s(?:name="(?:description|robots|twitter:[^"]+)"|property="og:[^"]+")|link\b[^>]*\srel="canonical")[^>]*>/g;
   const unclaimed = (shell.match(managed) || []).filter((tag) => !tag.includes('data-rh'));
   if (unclaimed.length) {
     console.error(

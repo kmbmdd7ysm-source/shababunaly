@@ -10,24 +10,29 @@ import {
 } from 'react';
 import { STORAGE_KEYS } from '../config.ts';
 import { useAuth } from './AuthContext';
-import { useCart } from './CartContext'
+import { useCart } from './CartContext';
 import type { CartItem } from './CartContext';
 import { useCompare } from './CompareContext';
-import { readScoped, writeScoped, createChannel, clearUserScope } from '../services/sync/storage.ts';
+import {
+  readScoped,
+  writeScoped,
+  createChannel,
+  clearUserScope,
+} from '../services/sync/storage.ts';
 import {
   fetchCloudState,
   upsertCloudState,
   fetchProfile,
   upsertProfile,
 } from '../services/sync/cloudState.ts';
+import { MAX_COMPARE, MAX_RECENT, normalizeIds, mutationId } from '../services/sync/protocol.ts';
 import {
-  MAX_COMPARE,
-  MAX_RECENT,
-  normalizeIds,
-  reconcileState,
-  mutationId,
-} from '../services/sync/protocol.ts';
-import { enqueueMutation, replayQueue } from '../services/sync/offlineQueue.ts';
+  checkpoint,
+  checkpointKey,
+  saveChanges,
+  type Snapshot,
+} from '../services/sync/resolveChanges.ts';
+import { enqueueMutation, queueRead, removeMutation } from '../services/sync/offlineQueue.ts';
 
 type IdItem = { id: string; updatedAt?: string; viewedAt?: string };
 
@@ -51,15 +56,14 @@ export type UserDataContextValue = {
 
 const C = createContext<UserDataContextValue | null>(null);
 const BASES = [
-    STORAGE_KEYS.cart,
-    STORAGE_KEYS.wishlist,
-    STORAGE_KEYS.compare,
-    STORAGE_KEYS.recentlyViewed,
-  ];
+  checkpointKey,
+  STORAGE_KEYS.cart,
+  STORAGE_KEYS.wishlist,
+  STORAGE_KEYS.compare,
+  STORAGE_KEYS.recentlyViewed,
+];
 const ids = (x: Array<string | IdItem> | null | undefined): string[] =>
-  (x || [])
-    .map((v) => (typeof v === 'string' ? v : v.id))
-    .filter((v): v is string => Boolean(v));
+  (x || []).map((v) => (typeof v === 'string' ? v : v.id)).filter((v): v is string => Boolean(v));
 export function UserDataProvider({ children }: { children?: ReactNode }) {
   const auth = useAuth(),
     cart = useCart(),
@@ -72,10 +76,15 @@ export function UserDataProvider({ children }: { children?: ReactNode }) {
   const [notices, setNotices] = useState<Array<Record<string, unknown>>>([]);
   const [hydrationReady, setHydrationReady] = useState(false);
   const hydrated = useRef(false);
+  const [owner, setOwner] = useState<string | null | undefined>();
+  const visible = owner === uid && !auth.loading;
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const abort = useRef<AbortController | undefined>(undefined);
   const channel = useRef<ReturnType<typeof createChannel> | null>(null);
   const version = useRef(0);
+  const acknowledged = useRef<Snapshot | null>(null);
+  const latest = useRef<Snapshot | null>(null);
+  const writing = useRef(0);
   const snapshot = useCallback(() => {
     // The avatar is stored in public.profiles and auth metadata. Keeping the base64
     // image out of user_state prevents large repeat sync payloads on every cart or
@@ -90,9 +99,42 @@ export function UserDataProvider({ children }: { children?: ReactNode }) {
       version: version.current,
     };
   }, [cart.items, wishlist, compare.ids, recent, profile]);
+  latest.current = snapshot();
+  const synchronize = useCallback(
+    async (
+      account: string,
+      local: Snapshot,
+      signal: AbortSignal,
+      remote: Snapshot | null = null,
+    ) => {
+      const pending = queueRead(account).filter(
+        (item) => item.type === 'state' && item.userId === account,
+      );
+      const sequence = ++writing.current;
+      const result = await saveChanges(
+        acknowledged.current,
+        local,
+        remote,
+        signal,
+        () => fetchCloudState(account),
+        (state) => upsertCloudState(account, state),
+      );
+      signal.throwIfAborted();
+      if (writing.current !== sequence) return null;
+      const next = checkpoint(result.state);
+      acknowledged.current = next;
+      version.current = Number(next.version);
+      writeScoped(checkpointKey, account, next);
+      // Full snapshots supersede earlier snapshots for this owner. Never replay
+      // an old bag over a newer removal or a different customer's session.
+      for (const item of pending) removeMutation(account, item.id);
+      return result;
+    },
+    [],
+  );
   const apply = useCallback(
     (s: Record<string, unknown>) => {
-      cart.replaceItems(((s.cart as CartItem[]) || []));
+      cart.replaceItems((s.cart as CartItem[]) || []);
       compare.replace(ids(s.compare as Array<string | IdItem>).slice(0, MAX_COMPARE));
       setWishlist(normalizeIds((s.wishlist as Array<string | IdItem>) || []) as IdItem[]);
       setRecent(
@@ -110,24 +152,39 @@ export function UserDataProvider({ children }: { children?: ReactNode }) {
     channel.current?.close();
     channel.current = createChannel('shababuna-user-data-channel', (m) => {
       if (m.scope !== (uid || 'guest')) return;
-      if (m.type === 'wishlist') setWishlist(normalizeIds(m.payload as Array<string | IdItem>) as IdItem[]);
-      if (m.type === 'recent') setRecent(normalizeIds(m.payload as Array<string | IdItem>).slice(0, MAX_RECENT) as IdItem[]);
-      if (m.type === 'auth-signout' && uid && typeof auth.signOut === 'function') void auth.signOut();
+      if (m.type === 'wishlist')
+        setWishlist(normalizeIds(m.payload as Array<string | IdItem>) as IdItem[]);
+      if (m.type === 'recent')
+        setRecent(
+          normalizeIds(m.payload as Array<string | IdItem>).slice(0, MAX_RECENT) as IdItem[],
+        );
+      if (m.type === 'auth-signout' && uid && typeof auth.signOut === 'function')
+        void auth.signOut();
     });
     return () => channel.current?.close();
     // eslint-disable-next-line react-hooks/exhaustive-deps -- intentional dependency scope
   }, [uid]);
   useEffect(() => {
-    if (auth.loading) return undefined;
     hydrated.current = false;
+    if (auth.loading) return undefined;
+    setOwner(uid);
+    acknowledged.current = uid ? readScoped<Snapshot | null>(checkpointKey, uid, null) : null;
+    version.current = Number(acknowledged.current?.version || 0);
+    setProfile({});
+    setNotices([]);
     setHydrationReady(false);
     abort.current?.abort();
-    abort.current = new AbortController();
+    const request = new AbortController();
+    abort.current = request;
+    const readList = (key: string) => {
+      const stored = readScoped<unknown>(key, uid, []);
+      return Array.isArray(stored) ? stored : [];
+    };
     const local = {
-      wishlist: readScoped(STORAGE_KEYS.wishlist, uid, []),
-      recentlyViewed: readScoped(STORAGE_KEYS.recentlyViewed, uid, []),
-      cart: cart.items,
-      compare: compare.ids,
+      wishlist: readList(STORAGE_KEYS.wishlist),
+      recentlyViewed: readList(STORAGE_KEYS.recentlyViewed),
+      cart: readList(STORAGE_KEYS.cart),
+      compare: readList(STORAGE_KEYS.compare),
       preferences: {},
       version: 0,
     };
@@ -148,91 +205,110 @@ export function UserDataProvider({ children }: { children?: ReactNode }) {
           fetchProfile(uid),
         ]);
         if (cloudResult.status === 'rejected') throw cloudResult.reason;
-        if (abort.current?.signal.aborted) return;
+        if (request.signal.aborted) return;
         const cloud = cloudResult.value || {};
         const profileResultValue =
           profileResult.status === 'fulfilled' ? profileResult.value || {} : {};
-        const { state, notices: nextNotices } = reconcileState(local as Record<string, unknown>, cloud as Record<string, unknown>);
-        apply({ ...state, profile: profileResultValue });
-        setNotices(nextNotices);
-        await upsertCloudState(uid, { ...state, version: state.version } as Record<string, unknown>);
-        version.current = Number(state.version || 0);
+        const result = await synchronize(uid, local, request.signal, cloud as Snapshot);
+        if (request.signal.aborted || !result) return;
+        apply({ ...result.state, profile: profileResultValue });
+        setNotices(result.notices);
         hydrated.current = true;
         setHydrationReady(true);
         setStatus('synced');
       } catch {
-        if (abort.current?.signal.aborted) return;
+        if (request.signal.aborted) return;
         hydrated.current = true;
         setHydrationReady(true);
         setStatus(navigator.onLine ? 'error' : 'offline');
       }
     })();
-    return () => abort.current?.abort();
+    return () => request.abort();
     // eslint-disable-next-line react-hooks/exhaustive-deps -- intentional dependency scope
   }, [uid, auth.loading]);
   useEffect(() => {
     if (!hydrationReady || !hydrated.current) return;
-    writeScoped(STORAGE_KEYS.wishlist, uid, wishlist);
-    writeScoped(STORAGE_KEYS.recentlyViewed, uid, recent);
-    channel.current?.post('wishlist', wishlist, {
-      scope: uid || 'guest',
-      version: version.current,
-    });
-    channel.current?.post('recent', recent, { scope: uid || 'guest', version: version.current });
-  }, [wishlist, recent, uid, hydrationReady]);
+    if (!visible) return;
+    for (const [key, type, value] of [
+      [STORAGE_KEYS.wishlist, 'wishlist', wishlist],
+      [STORAGE_KEYS.recentlyViewed, 'recent', recent],
+    ] as const) {
+      if (JSON.stringify(readScoped(key, uid, [])) === JSON.stringify(value)) continue;
+      if (writeScoped(key, uid, value))
+        channel.current?.post(type, value, { scope: uid || 'guest', version: version.current });
+    }
+  }, [wishlist, recent, uid, hydrationReady, visible]);
   const persist = useCallback(
     async (state: Record<string, unknown> = snapshot() as Record<string, unknown>) => {
-      if (!uid) return;
-      const next = {
-        ...state,
-        version: Math.max(version.current, Number(state.version || 0)) + 1,
-        mutationId: mutationId(),
-      };
+      const identity = abort.current;
+      if (!uid || !visible || !identity || identity.signal.aborted) return;
+      const next = { ...state, mutationId: mutationId() };
       if (!navigator.onLine) {
-        enqueueMutation(uid, { id: String(next.mutationId), type: 'state', payload: next });
+        enqueueMutation(uid, { id: next.mutationId, type: 'state', payload: next });
         setStatus('offline');
         return;
       }
       setStatus('syncing');
-      const saved = (await upsertCloudState(uid, next)) as { version?: number } | null;
-      version.current = Number(saved?.version || next.version);
+      const before = JSON.stringify(checkpoint(state));
+      const result = await synchronize(uid, next, identity.signal);
+      if (identity.signal.aborted || !result) return;
+      if (result.merged && before === JSON.stringify(checkpoint(latest.current || {}))) {
+        apply(result.state);
+        setNotices(result.notices);
+      }
       setStatus('synced');
     },
-    [uid, snapshot],
+    [uid, snapshot, visible, synchronize, apply],
   );
   useEffect(() => {
     if (!uid || !hydrationReady || !hydrated.current) return undefined;
+    if (!visible) return undefined;
+    const identity = abort.current;
     clearTimeout(timer.current);
     timer.current = setTimeout(() => {
       void persist().catch(() => {
+        if (identity?.signal.aborted) return;
         enqueueMutation(uid, { id: mutationId(), type: 'state', payload: snapshot() });
         setStatus(navigator.onLine ? 'error' : 'offline');
       });
     }, 750);
     return () => clearTimeout(timer.current);
-  }, [uid, cart.items, wishlist, compare.ids, recent, profile, persist, snapshot, hydrationReady]);
+  }, [
+    uid,
+    cart.items,
+    wishlist,
+    compare.ids,
+    recent,
+    profile,
+    persist,
+    snapshot,
+    hydrationReady,
+    visible,
+  ]);
+  const retrySync = useCallback(async () => {
+    const identity = abort.current;
+    if (!uid || !identity || identity.signal.aborted || !visible) return;
+    setStatus('syncing');
+    try {
+      const cloud = await fetchCloudState(uid);
+      if (identity.signal.aborted) return;
+      const local = latest.current || snapshot();
+      const result = await synchronize(uid, local, identity.signal, (cloud || {}) as Snapshot);
+      if (identity.signal.aborted || !result) return;
+      if (JSON.stringify(checkpoint(local)) === JSON.stringify(checkpoint(latest.current || {}))) {
+        apply(result.state);
+        setNotices(result.notices);
+      }
+      setStatus('synced');
+    } catch (error) {
+      if (identity.signal.aborted) return;
+      setStatus(navigator.onLine ? 'error' : 'offline');
+      throw error;
+    }
+  }, [uid, snapshot, visible, apply, synchronize]);
   useEffect(() => {
     const online = () => {
-      void (async () => {
-        if (!uid) return;
-        setStatus('syncing');
-        try {
-          await replayQueue(uid, async (m) => {
-            if (m.type === 'state')
-              await upsertCloudState(uid, m.payload as Record<string, unknown>);
-          });
-          const cloud = await fetchCloudState(uid);
-          const { state, notices: nextNotices } = reconcileState(
-            snapshot() as Record<string, unknown>,
-            (cloud || {}) as Record<string, unknown>,
-          );
-          apply(state);
-          setNotices(nextNotices);
-          await persist(state as Record<string, unknown>);
-        } catch {
-          setStatus('error');
-        }
-      })();
+      void retrySync().catch(() => undefined);
     };
     const offline = () => {
       if (uid) setStatus('offline');
@@ -243,27 +319,7 @@ export function UserDataProvider({ children }: { children?: ReactNode }) {
       removeEventListener('online', online);
       removeEventListener('offline', offline);
     };
-  }, [uid, persist, snapshot, apply]);
-  const retrySync = useCallback(async () => {
-    if (!uid) {
-      setStatus('local');
-      return undefined;
-    }
-    setStatus('syncing');
-    try {
-      await replayQueue(uid, async (m) => {
-        if (m.type === 'state') await upsertCloudState(uid, m.payload as Record<string, unknown>);
-      });
-      const cloud = await fetchCloudState(uid);
-      const { state, notices: nextNotices } = reconcileState(snapshot() as Record<string, unknown>, (cloud || {}) as Record<string, unknown>);
-      apply(state);
-      setNotices(nextNotices);
-      await persist(state as Record<string, unknown>);
-    } catch (error) {
-      setStatus(navigator.onLine ? 'error' : 'offline');
-      throw error;
-    }
-  }, [uid, snapshot, apply, persist]);
+  }, [uid, retrySync]);
 
   const toggleWishlist = useCallback(
       (id: string) =>
@@ -298,6 +354,7 @@ export function UserDataProvider({ children }: { children?: ReactNode }) {
       setWishlist([]);
     }, []),
     clearAuthenticatedState = useCallback(() => {
+      abort.current?.abort();
       if (uid) clearUserScope(BASES, uid);
       setProfile({});
       setWishlist([]);
@@ -312,15 +369,15 @@ export function UserDataProvider({ children }: { children?: ReactNode }) {
     <C.Provider
       value={useMemo<UserDataContextValue>(
         () => ({
-          wishlist: ids(wishlist),
-          recentlyViewed: ids(recent),
+          wishlist: visible ? ids(wishlist) : [],
+          recentlyViewed: visible ? ids(recent) : [],
           toggleWishlist,
-          hasWishlist: (id: string) => wishlist.some((x) => x.id === id),
+          hasWishlist: (id: string) => visible && wishlist.some((x) => x.id === id),
           recordViewed,
-          profile,
+          profile: visible ? profile : {},
           saveProfile,
           status,
-          notices,
+          notices: visible ? notices : [],
           clearNotices: () => setNotices([]),
           clearPersonalization,
           clearAuthenticatedState,
@@ -328,6 +385,7 @@ export function UserDataProvider({ children }: { children?: ReactNode }) {
           retrySync,
         }),
         [
+          visible,
           wishlist,
           recent,
           toggleWishlist,

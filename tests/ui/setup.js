@@ -2,7 +2,16 @@ import '@testing-library/jest-dom/vitest';
 import { afterEach, vi } from 'vitest';
 import { cleanup } from '@testing-library/react';
 
-afterEach(() => cleanup());
+const unexpected = [];
+globalThis.fetch = async (input) => {
+  if (String(input).startsWith('/api/public-config?')) return new Response('{}', { status: 503 });
+  unexpected.push('Unexpected network call in UI test');
+  throw new Error(unexpected.at(-1));
+};
+afterEach(() => {
+  cleanup();
+  if (unexpected.length) throw new Error(unexpected.splice(0).join(', '));
+});
 
 Object.defineProperty(window, 'matchMedia', {
   writable: true,

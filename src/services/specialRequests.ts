@@ -1,3 +1,4 @@
+import { requestRetry } from './requestRetry';
 import { getSupabase } from './supabase.ts';
 
 const ACCEPTED = new Map<string, string[]>([
@@ -75,6 +76,7 @@ export async function submitSpecialRequest({
 }): Promise<unknown> {
   const entries = validateSpecialRequestFiles(productImage, additionalFiles);
   const files = await Promise.all(entries.map(({ file, role }) => encodeFile(file, role)));
+  const retry = await requestRetry([payload, files]);
   const response = await fetch('/api/special-request', {
     method: 'POST',
     credentials: 'same-origin',
@@ -86,7 +88,7 @@ export async function submitSpecialRequest({
       ...payload,
       files,
       turnstileToken,
-      idempotencyKey: crypto.randomUUID(),
+      idempotencyKey: retry.id,
     }),
   });
   const data = (await response.json().catch(() => ({}))) as {
@@ -98,7 +100,10 @@ export async function submitSpecialRequest({
 
   // Persistence and any safe email-only fallback are owned by the same-origin
   // API. Never bypass the upload/quarantine boundary from the browser.
-  if (response.ok && data.ok && data.request) return data.request;
+  if (response.ok && data.ok && data.request) {
+    retry.complete();
+    return data.request;
+  }
   throw new Error(data.error || 'special_request_unavailable');
 }
 

@@ -15,7 +15,7 @@ import {
   allProductTypes as staticProductTypes,
   allSizes as staticSizes,
 } from '../data/products.ts';
-import { getSupabase } from '../services/supabase.ts';
+
 import { spaldingOfficialProducts } from '../data/spaldingOfficialProducts.ts';
 import { getRelatedProducts } from '../utils/relatedProducts.ts';
 import {
@@ -24,6 +24,8 @@ import {
   type ProductLike,
 } from '../utils/productEligibility.ts';
 import { applySiteRatePricing } from '../utils/siteRatePricing.ts';
+import { applyEdition, readEdition, emptyEdition, SiteContext } from './SiteContent';
+import { useLocation } from 'react-router-dom';
 import { useCommerce } from './CommerceContext.tsx';
 
 type LocaleText = { en?: string; ar?: string } | string | null | undefined;
@@ -71,7 +73,30 @@ type CatalogRow = Record<string, unknown> & {
   variant_data?: unknown;
 };
 
+const browseOnly = {
+  inbox: false,
+  artwork: false,
+  cart: false,
+  checkout: false,
+  cod: false,
+  internationalQuote: false,
+};
+function releaseControls(value: unknown) {
+  const raw = asRecord(value);
+  const cart = raw.cart === true;
+  const checkout = cart && raw.checkout === true;
+  return {
+    cart,
+    checkout,
+    inbox: raw.inbox === true,
+    artwork: raw.artwork === true && raw.inbox === true,
+    cod: checkout && raw.cod === true,
+    internationalQuote: checkout && raw.internationalQuote === true,
+  };
+}
+
 export type CatalogContextValue = {
+  capabilities: typeof browseOnly;
   products: CatalogProduct[];
   status: string;
   error: unknown;
@@ -103,29 +128,6 @@ const BASE_PRODUCTS: CatalogProduct[] = [
 
 function failClosedTrackedInventory(product: CatalogProduct): CatalogProduct {
   if (product.inventoryTracking !== true) return product;
-
-  const ownerConfirmedLhaReady =
-    product.legacyLha === true &&
-    product.inventorySource === 'owner_confirmed_lha_color_stock' &&
-    product.inventoryVerified === true &&
-    product.readyToShip === true &&
-    product.comingSoon !== true &&
-    product.status !== 'coming_soon' &&
-    product.quoteOnly !== true &&
-    Number(product.price) > 0;
-
-  // The owner reconfirmed the current LHA launch stock on 2026-10-03.
-  // Keep those products immediately orderable if the catalogue service is
-  // temporarily unavailable. Subsequent cloud inventory updates still win.
-  if (ownerConfirmedLhaReady) {
-    return {
-      ...product,
-      reservationAvailable: false,
-      available: true,
-      availability: 'in-stock',
-      inventoryRuntimeStatus: 'owner_confirmed_ready_fallback',
-    };
-  }
 
   return {
     ...product,
@@ -180,7 +182,7 @@ function overlayProduct(product: CatalogProduct, rows: CatalogRow[]): CatalogPro
     product.inventorySource === 'owner_confirmed_lha_color_stock' &&
     product.inventoryVerified === true;
   const supplierReservation = product.reservationAvailable === true && product.legacyLha !== true;
-  const ownerConfirmedAt = Date.parse(String(product.inventoryVerifiedAt || ''));
+
   const activeRows = rows.filter((row) => row && row.variant_id && row.sku);
   if (!activeRows.length) return product;
   const variants = activeRows.map((row) => {
@@ -191,29 +193,7 @@ function overlayProduct(product: CatalogProduct, rows: CatalogRow[]): CatalogPro
     const cloudStock = row.inventory_tracking
       ? Math.max(0, Number(row.inventory_quantity) || 0)
       : 0;
-    const cloudUpdatedAt = Date.parse(String(row.updated_at || ''));
-    const cloudIsNewerThanOwner =
-      Number.isFinite(ownerConfirmedAt) &&
-      Number.isFinite(cloudUpdatedAt) &&
-      cloudUpdatedAt > ownerConfirmedAt;
-    const localVariant = (product.variants || []).find(
-      (entry) => String(entry.sku || '') === String(row.sku || ''),
-    );
-    const ownerFallbackStock =
-      ownerConfirmedLhaStock && !cloudIsNewerThanOwner
-        ? Math.max(
-            0,
-            Number(localVariant?.stock) ||
-              Number(localVariant?.inventoryPoolStock) ||
-              Number(product.stockPerColor) ||
-              0,
-          )
-        : 0;
-    const effectiveStock = ownerConfirmedLhaStock
-      ? cloudIsNewerThanOwner
-        ? cloudStock
-        : Math.max(cloudStock, ownerFallbackStock)
-      : cloudStock;
+    const effectiveStock = cloudStock;
     const reservationVariant = supplierReservation;
     const trackedVariant = ownerConfirmedLhaStock
       ? true
@@ -548,14 +528,115 @@ function mergeMarketplaceProducts(
   return merged;
 }
 
+// Match only products with reviewed local media and an explicit online listing.
+// No SKU or inventory is inferred from a third-party product name.
+export function storeProducts(base: CatalogProduct[], feed: unknown[]): CatalogProduct[] {
+  const records = new Map<string, Record<string, unknown>>();
+  for (const raw of feed) {
+    const row = asRecord(raw);
+    if (
+      typeof row.slug !== 'string' ||
+      typeof row.sku !== 'string' ||
+      typeof row.price !== 'number' ||
+      (row.quoteOnly === true
+        ? row.price !== 0 ||
+          row.preorder ||
+          row.available !== 0 ||
+          row.wholesale ||
+          row.minimum ||
+          row.displayOnly
+        : !(row.price > 0)) ||
+      typeof row.preorder !== 'boolean' ||
+      (!row.preorder && (!Number.isSafeInteger(row.available) || Number(row.available) < 0))
+    )
+      throw new Error('invalid_catalog');
+    const key = row.slug + ':' + row.sku;
+    if (records.has(key)) throw new Error('duplicate_variant');
+    records.set(key, row);
+  }
+  return base.flatMap((product): CatalogProduct[] => {
+    if (product.legacyLha) return [failClosedTrackedInventory(product)];
+    const variants = (product.variants || []).flatMap((variant) => {
+      const offer = records.get(product.slug + ':' + variant.sku);
+      if (!offer || (offer.preorder && !product.reservationAvailable) || variant.active === false)
+        return [];
+      const displayOnly = offer.displayOnly === true;
+      if (
+        displayOnly &&
+        (offer.preorder || offer.available !== 0 || offer.wholesale || offer.minimum)
+      )
+        throw new Error('invalid_catalog');
+      const stock = offer.preorder ? 0 : Number(offer.available);
+      return [
+        {
+          ...variant,
+          sku: variant.sku,
+          stock,
+          unitPrice: Number(offer.price),
+          displayOnly,
+          quoteOnly: offer.quoteOnly === true,
+          wholesalePrice: offer.wholesale,
+          inventoryTracking: !offer.preorder,
+          inventoryVerified: !offer.preorder,
+          readyToShip: !offer.preorder && stock > 0,
+          wholesaleMin: offer.minimum,
+          availabilityState: offer.preorder ? 'preorder' : stock > 0 ? 'in_stock' : 'unavailable',
+        },
+      ];
+    });
+    if (!variants.length) return [];
+    const stock = variants.reduce((sum, v) => sum + v.stock, 0);
+    const preorder = variants.some((v) => v.availabilityState === 'preorder');
+    const quoteOnly = variants.some((v) => v.quoteOnly);
+    if (quoteOnly && !variants.every((v) => v.quoteOnly)) throw new Error('invalid_catalog');
+    const wholesale = variants.every(
+      (v) =>
+        !v.displayOnly &&
+        Number.isSafeInteger(v.wholesaleMin) &&
+        Number(v.wholesaleMin) > 0 &&
+        Number(v.wholesalePrice) > 0 &&
+        Number(v.wholesalePrice) <= v.unitPrice,
+    );
+    return [
+      {
+        ...product,
+        variants,
+        reservationAvailable: preorder,
+        quoteOnly: quoteOnly || product.quoteOnly === true,
+        displayOnly: variants.every((v) => v.displayOnly),
+        stock,
+        inventoryTracking: !preorder,
+        inventoryVerified: !preorder,
+        readyToShip: !preorder && stock > 0,
+        available: preorder || stock > 0,
+        availability: preorder ? 'preorder' : stock > 0 ? 'in-stock' : 'sold-out',
+        price: Math.min(...variants.map((v) => v.unitPrice)),
+        wholesaleAvailable: wholesale,
+        wholesaleMin: wholesale
+          ? Math.max(...variants.map((v) => Number(v.wholesaleMin)))
+          : undefined,
+        wholesalePrice: wholesale
+          ? Math.min(...variants.map((v) => Number(v.wholesalePrice)))
+          : null,
+        pricingRateSource: 'center_vision',
+        inventoryRuntimeStatus: 'verified',
+      },
+    ];
+  });
+}
+
 export function CatalogProvider({ children }: { children?: ReactNode }) {
   const commerce = useCommerce();
+  const { pathname } = useLocation();
+  const enrich = /^\/(shop|discover|search|products)(\/|$)/.test(pathname);
+  const { acceptPolicy } = commerce;
   const [sourceProducts, setSourceProducts] = useState<CatalogProduct[]>(
     () => SAFE_FALLBACK_PRODUCTS,
   );
+  const [edition, setEdition] = useState(emptyEdition);
   const products = useMemo(
     () =>
-      sourceProducts.map((product) => {
+      applyEdition(sourceProducts, edition, pathname).map((product) => {
         const priced = applySiteRatePricing(product, commerce.usdToLydRate);
         if (product.pricingRateSource === 'site_exchange_rate' && !commerce.rateReady) {
           return {
@@ -567,29 +648,35 @@ export function CatalogProvider({ children }: { children?: ReactNode }) {
         }
         return priced;
       }),
-    [sourceProducts, commerce.usdToLydRate, commerce.rateReady],
+    [sourceProducts, edition, pathname, commerce.usdToLydRate, commerce.rateReady],
   );
+  const [capabilities, setCapabilities] = useState(browseOnly);
   const [status, setStatus] = useState('static');
   const [error, setError] = useState<unknown>(null);
   const [updatedAt, setUpdatedAt] = useState<string | null>(null);
+  const published = useRef<CatalogProduct[] | null>(null);
+  const revision = useRef(0);
   const marketplaceProductsRef = useRef<CatalogProduct[]>([]);
 
   const refresh = useCallback(
     async ({ quiet = false }: { quiet?: boolean } = {}) => {
+      const current = ++revision.current;
       if (!quiet) setStatus((current) => (current === 'ready' ? 'refreshing' : 'loading'));
       try {
-        const client = await getSupabase();
-        if (!client) {
-          setStatus('static');
-          return SAFE_FALLBACK_PRODUCTS;
-        }
-        const { data, error: queryError } = await client.rpc('get_public_product_catalog');
-        if (queryError) throw queryError;
-        if (!Array.isArray(data) || !data.length) throw new Error('catalog_empty');
-        const merged = mergeCatalogProducts(BASE_PRODUCTS, data as CatalogRow[], {
-          authoritative: true,
+        const response = await fetch('/api/store-catalog', {
+          cache: 'no-store',
+          signal: AbortSignal.timeout(8000),
         });
-        if (!merged.length) throw new Error('catalog_empty');
+        if (!response.ok) throw new Error('catalog_unavailable');
+        const result = await response.json();
+        if (!result.ok || !Array.isArray(result.variants)) throw new Error('catalog_unavailable');
+        const merged = storeProducts(BASE_PRODUCTS, result.variants);
+        if (current !== revision.current) return published.current ?? SAFE_FALLBACK_PRODUCTS;
+        acceptPolicy(result.policy);
+        const content = readEdition(result.site);
+        setEdition((previous) => (previous.revision >= content.revision ? previous : content));
+        setCapabilities(releaseControls(result.capabilities));
+        published.current = merged;
         const withMarketplace = mergeMarketplaceProducts(merged, marketplaceProductsRef.current);
         setSourceProducts(withMarketplace);
         setStatus('ready');
@@ -599,15 +686,22 @@ export function CatalogProvider({ children }: { children?: ReactNode }) {
           applySiteRatePricing(product, commerce.usdToLydRate),
         );
       } catch (nextError) {
+        if (current !== revision.current) return published.current ?? SAFE_FALLBACK_PRODUCTS;
+        // During an outage retain the last confirmed assortment, including an empty one.
+        const browsing =
+          published.current?.map(failClosedTrackedInventory) ?? SAFE_FALLBACK_PRODUCTS;
+        setCapabilities(browseOnly);
+        setSourceProducts(browsing);
         setError(nextError);
         setStatus('static');
-        return SAFE_FALLBACK_PRODUCTS;
+        return browsing;
       }
     },
-    [commerce.usdToLydRate],
+    [commerce.usdToLydRate, acceptPolicy],
   );
 
   useEffect(() => {
+    if (!enrich || marketplaceProductsRef.current.length) return;
     const controller = new AbortController();
     let cancelled = false;
 
@@ -651,7 +745,7 @@ export function CatalogProvider({ children }: { children?: ReactNode }) {
       if (typeof window.cancelIdleCallback === 'function') window.cancelIdleCallback(idleId);
       else window.clearTimeout(idleId);
     };
-  }, []);
+  }, [enrich]);
 
   useEffect(() => {
     let cancelled = false;
@@ -664,7 +758,8 @@ export function CatalogProvider({ children }: { children?: ReactNode }) {
         if (document.visibilityState === 'visible') void refresh({ quiet: true });
       }, REFRESH_MS);
     };
-    if (typeof window.requestIdleCallback === 'function')
+    if (/^\/(products|checkout|cart)(\/|$)/.test(window.location.pathname)) start();
+    else if (typeof window.requestIdleCallback === 'function')
       idleId = window.requestIdleCallback(start, { timeout: 1800 });
     else timer = window.setTimeout(start, 900);
     return () => {
@@ -678,6 +773,24 @@ export function CatalogProvider({ children }: { children?: ReactNode }) {
     };
   }, [refresh]);
 
+  useEffect(() => {
+    const resume = () => {
+      if (document.visibilityState === 'visible') void refresh({ quiet: true });
+    };
+    window.addEventListener('online', resume);
+    document.addEventListener('visibilitychange', resume);
+    return () => {
+      window.removeEventListener('online', resume);
+      document.removeEventListener('visibilitychange', resume);
+    };
+  }, [refresh]);
+
+  const lastRoute = useRef(pathname);
+  useEffect(() => {
+    if (lastRoute.current === pathname) return;
+    lastRoute.current = pathname;
+    void refresh({ quiet: true });
+  }, [refresh, pathname]);
   const value = useMemo<CatalogContextValue>(() => {
     const visualProducts = products.filter((product) =>
       hasRealProductMedia(product as ProductLike),
@@ -706,6 +819,7 @@ export function CatalogProvider({ children }: { children?: ReactNode }) {
     return {
       products: visualProducts,
       status,
+      capabilities,
       error,
       updatedAt,
       refresh,
@@ -756,9 +870,13 @@ export function CatalogProvider({ children }: { children?: ReactNode }) {
         return types.length ? types : staticProductTypes;
       })(),
     };
-  }, [products, status, error, updatedAt, refresh]);
+  }, [products, status, capabilities, error, updatedAt, refresh]);
 
-  return <CatalogContext.Provider value={value}>{children}</CatalogContext.Provider>;
+  return (
+    <SiteContext.Provider value={edition}>
+      <CatalogContext.Provider value={value}>{children}</CatalogContext.Provider>
+    </SiteContext.Provider>
+  );
 }
 
 export function useCatalog(): CatalogContextValue {

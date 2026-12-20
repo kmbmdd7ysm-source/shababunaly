@@ -1,0 +1,49 @@
+.edition {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(20rem, 100%), 1fr));
+  gap: clamp(1rem, 3vw, 3rem);
+  margin: clamp(2rem, 6vw, 6rem) auto;
+  inline-size: min(92%, 90rem);
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.edition strong,
+.edition span {
+  display: block;
+  white-space: pre-line;
+}
+.edition strong,
+.edition summary {
+  font-weight: 750;
+  font-size: clamp(1.25rem, 2vw, 2rem);
+}
+.edition img,
+.edition video {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16/10;
+  object-fit: cover;
+  margin-block-end: 1rem;
+}
+.edition a span {
+  text-decoration: underline;
+  text-underline-offset: 0.23em;
+}
+.edition--nav {
+  margin: 0;
+  inline-size: 100%;
+  padding: 1rem 4%;
+  background: var(--sh-ink-strong);
+  color: var(--sh-white);
+  font-size: 0.95rem;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+}
+.edition--nav a {
+  color: inherit;
+}
+.edition--nav strong {
+  font-size: inherit;
+}

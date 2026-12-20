@@ -1,5 +1,6 @@
 import type { ReactElement } from 'react';
 import { lazy, Suspense } from 'react';
+import PublishedSections from './components/layout/PublishedSections';
 import BuildMarker from './components/dev/BuildMarker';
 import { Navigate, Routes, Route, useLocation } from 'react-router-dom';
 import GlobalChrome from './components/layout/GlobalChrome';
@@ -17,6 +18,7 @@ import AppErrorBoundary from './components/errors/AppErrorBoundary';
 import './styles/domain-layout.css';
 import './styles/domain-a11y.css';
 import './styles/motion.css';
+const AdvancedCustomize = lazy(() => import('./pages/AdvancedCustomizePage'));
 const Home = lazy(() => import('./pages/HomePage'));
 const About = lazy(() => import('./pages/AboutPage'));
 const Shop = lazy(() => import('./pages/ShopPage'));
@@ -56,80 +58,93 @@ const LabHome = lazy(() => import('./pages/LabHomePage'));
 export default function App(): ReactElement {
   usePageTracking();
   const location = useLocation();
+  const ownsLandmark = /^\/lha-store\/?$/.test(location.pathname);
+  const content = (
+    <AppErrorBoundary resetKey={location.key || location.pathname} scope="route_render">
+      <RouteExperience>
+        <Suspense fallback={<LoadingScreen />}>
+          <Routes>
+            {/* Null fallback: static #lcp-shell covers first paint on Home */}
+            <Route
+              path="/"
+              element={
+                <Suspense fallback={null}>
+                  <Home />
+                </Suspense>
+              }
+            />
+            <Route path="/about" element={<About />} />
+            <Route path="/shop" element={<Shop />} />
+            <Route path="/shop/:category" element={<Shop />} />
+            <Route path="/shop/:category/:subcategory" element={<Shop />} />
+            <Route path="/discover" element={<Discover />} />
+            <Route path="/discover/:slug" element={<Discover />} />
+            <Route path="/releases" element={<Releases />} />
+            <Route path="/new" element={<Navigate to="/discover/new-this-week" replace />} />
+            <Route path="/products/:slug" element={<Product />} />
+            <Route path="/basketball/shoe-finder" element={<ShoeFinder />} />
+            <Route path="/basketball" element={<Navigate to="/shop/basketballs" replace />} />
+            <Route path="/cart" element={<Cart />} />
+            <Route path="/checkout" element={<Checkout />} />
+            <Route path="/checkout/success" element={<CheckoutStatus status="success" />} />
+            <Route path="/checkout/cancelled" element={<CheckoutStatus status="cancelled" />} />
+            <Route path="/customize" element={<Customize />} />
+            <Route path="/customize/advanced" element={<AdvancedCustomize />} />
+            <Route path="/special-request" element={<SpecialRequest />} />
+            <Route path="/gift-cards" element={<GiftCards />} />
+            <Route path="/teams-wholesale" element={<TeamsWholesale />} />
+            <Route path="/team-locker/:slug" element={<TeamLocker />} />
+            <Route path="/design-share/:token" element={<DesignShare />} />
+            <Route path="/lha-store" element={<LhaStore />} />
+            <Route path="/our-work" element={<Navigate to="/stories" replace />} />
+            <Route path="/stories" element={<OurWork />} />
+            <Route path="/contact" element={<Contact />} />
+            <Route path="/faq" element={<Faq />} />
+            <Route path="/help" element={<Help />} />
+            <Route path="/operations/*" element={<Operations />} />
+            <Route path="/size-guide" element={<SizeGuide />} />
+            <Route path="/search" element={<Search />} />
+            <Route path="/order-tracking" element={<OrderTracking />} />
+            <Route path="/order-tracking/:orderNumber" element={<OrderDetail />} />
+            <Route path="/compare" element={<Compare />} />
+            <Route path="/favorites" element={<Favorites />} />
+            <Route path="/account" element={<Account />} />
+            <Route path="/orders" element={<Navigate to="/account?section=orders" replace />} />
+            <Route path="/offline" element={<Offline />} />
+            {import.meta.env.DEV ? <Route path="/lab/home" element={<LabHome />} /> : null}
+            <Route path="/privacy-policy" element={<Legal docKey="privacy-policy" />} />
+            <Route path="/terms" element={<Legal docKey="terms" />} />
+            <Route path="/cookies" element={<Legal docKey="cookies" />} />
+            <Route path="/shipping-returns" element={<Legal docKey="shipping-returns" />} />
+            <Route path="/refund-policy" element={<Legal docKey="refund-policy" />} />
+            <Route path="*" element={<NotFound />} />
+          </Routes>
+        </Suspense>
+      </RouteExperience>
+    </AppErrorBoundary>
+  );
   return (
     <>
       <ViewportGuard />
       <ScrollToTop />
       <GlobalChrome />
-      <main id="main-content">
-        <AppErrorBoundary resetKey={location.key || location.pathname} scope="route_render">
-          <RouteExperience>
-            <Suspense fallback={<LoadingScreen />}>
-              <Routes>
-                {/* Null fallback: static #lcp-shell covers first paint on Home */}
-                <Route
-                  path="/"
-                  element={
-                    <Suspense fallback={null}>
-                      <Home />
-                    </Suspense>
-                  }
-                />
-                <Route path="/about" element={<About />} />
-                <Route path="/shop" element={<Shop />} />
-                <Route path="/shop/:category" element={<Shop />} />
-                <Route path="/shop/:category/:subcategory" element={<Shop />} />
-                <Route path="/discover" element={<Discover />} />
-                <Route path="/discover/:slug" element={<Discover />} />
-                <Route path="/releases" element={<Releases />} />
-                <Route path="/new" element={<Navigate to="/discover/new-this-week" replace />} />
-                <Route path="/products/:slug" element={<Product />} />
-                <Route path="/basketball/shoe-finder" element={<ShoeFinder />} />
-                <Route path="/basketball" element={<Navigate to="/shop/basketballs" replace />} />
-                <Route path="/cart" element={<Cart />} />
-                <Route path="/checkout" element={<Checkout />} />
-                <Route path="/checkout/success" element={<CheckoutStatus status="success" />} />
-                <Route path="/checkout/cancelled" element={<CheckoutStatus status="cancelled" />} />
-                <Route path="/customize" element={<Customize />} />
-                <Route path="/customize/advanced" element={<Navigate to="/customize" replace />} />
-                <Route path="/special-request" element={<SpecialRequest />} />
-                <Route path="/gift-cards" element={<GiftCards />} />
-                <Route path="/teams-wholesale" element={<TeamsWholesale />} />
-                <Route path="/team-locker/:slug" element={<TeamLocker />} />
-                <Route path="/design-share/:token" element={<DesignShare />} />
-                <Route path="/lha-store" element={<LhaStore />} />
-                <Route path="/our-work" element={<Navigate to="/stories" replace />} />
-                <Route path="/stories" element={<OurWork />} />
-                <Route path="/contact" element={<Contact />} />
-                <Route path="/faq" element={<Faq />} />
-                <Route path="/help" element={<Help />} />
-                <Route path="/operations/*" element={<Operations />} />
-                <Route path="/size-guide" element={<SizeGuide />} />
-                <Route path="/search" element={<Search />} />
-                <Route path="/order-tracking" element={<OrderTracking />} />
-                <Route path="/order-tracking/:orderNumber" element={<OrderDetail />} />
-                <Route path="/compare" element={<Compare />} />
-                <Route path="/favorites" element={<Favorites />} />
-                <Route path="/account" element={<Account />} />
-                <Route path="/orders" element={<Navigate to="/account?section=orders" replace />} />
-                <Route path="/offline" element={<Offline />} />
-                {import.meta.env.DEV ? <Route path="/lab/home" element={<LabHome />} /> : null}
-                <Route path="/privacy-policy" element={<Legal docKey="privacy-policy" />} />
-                <Route path="/terms" element={<Legal docKey="terms" />} />
-                <Route path="/cookies" element={<Legal docKey="cookies" />} />
-                <Route path="/shipping-returns" element={<Legal docKey="shipping-returns" />} />
-                <Route path="/refund-policy" element={<Legal docKey="refund-policy" />} />
-                <Route path="*" element={<NotFound />} />
-              </Routes>
-            </Suspense>
-          </RouteExperience>
-        </AppErrorBoundary>
-      </main>
+      {ownsLandmark ? (
+        <div id="main-content">{content}</div>
+      ) : (
+        <main id="main-content">
+          <PublishedSections top />
+          {content}
+          <PublishedSections />
+        </main>
+      )}
       <DeferredFooter />
       <DeferredCartDrawer />
       <CookieBanner />
       <PwaPrompt />
-      <CurrencyWelcome />
+      {/* A delayed currency suggestion must never interrupt an editor, checkout or form. */}
+      {!/^\/(?:customize|checkout|special-request|teams-wholesale|account|cart|contact|order-tracking|gift-cards|operations)(?:\/|$)/.test(
+        location.pathname,
+      ) && <CurrencyWelcome />}
       <BuildMarker />
     </>
   );

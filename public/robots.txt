@@ -4,4 +4,4 @@ Disallow: /checkout
 Disallow: /cart
 Disallow: /lab
 
-Sitemap: https://shababuna.ly/sitemap.xml
+Sitemap: https://shababunaly.vercel.app/sitemap.xml

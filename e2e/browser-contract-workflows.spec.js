@@ -1,3 +1,4 @@
+import { addReservationProduct } from './support/reservation.js';
 import { test, expect } from '@playwright/test';
 import { createHmac } from 'node:crypto';
 
@@ -62,20 +63,6 @@ function totp(secret, timestamp = Date.now()) {
     (digest[offset + 3] & 255);
   return String(value % 1_000_000).padStart(6, '0');
 }
-async function addRetailProduct(page) {
-  await page.goto('/products/all-i-know-is-win-tee');
-  await page.getByRole('button', { name: 'M', exact: true }).click();
-  await page.getByRole('button', { name: /Add to (?:bag|cart)/i }).click();
-  await page.goto('/checkout');
-  await expect(page.getByRole('heading', { name: /Checkout/i })).toBeVisible();
-}
-async function addReservationProduct(page) {
-  await page.goto('/products/nike-kobe-3-protro-halo');
-  await page.getByRole('button', { name: '9', exact: true }).click();
-  await page.getByRole('button', { name: /Order by reservation/i }).click();
-  await page.goto('/checkout');
-  await expect(page.getByRole('heading', { name: /Checkout/i })).toBeVisible();
-}
 async function chooseCountry(page, name) {
   const trigger = page.locator('.country-combobox__trigger');
   await trigger.click();
@@ -97,6 +84,30 @@ async function fillAddress(page, country = 'Libya') {
   await page.getByRole('checkbox', { name: /I agree to the Terms/i }).check();
 }
 async function mockOrder(page, capture, overrides = {}) {
+  await page.route('**/api/checkout-verification', (route) => {
+    const proof = route.request().postDataJSON();
+    const entry = capture.at(-1);
+    const number = `SHB-20260802-${String(capture.length).padStart(7, '0')}`;
+    if (
+      !entry ||
+      proof.requestId !== entry.idempotencyKey ||
+      proof.orderNumber !== number ||
+      proof.accountId !== entry.accountId ||
+      proof.guestContext !== entry.guestContext
+    )
+      return route.fulfill({ status: 404, json: { ok: false } });
+    return route.fulfill({
+      json: {
+        ok: true,
+        orderNumber: number,
+        orderStatus: 'awaiting_payment',
+        paymentStatus: 'pending',
+        method: entry.paymentMethod,
+        plan: entry.paymentPlan,
+        quote: entry.shippingQuoteRequired,
+      },
+    });
+  });
   await page.route('**/api/order-intake', async (route) => {
     const body = route.request().postDataJSON();
     const shipping = body.shipping || {};
@@ -108,7 +119,9 @@ async function mockOrder(page, capture, overrides = {}) {
     };
     capture.push(capturedOrder);
     const plan = capturedOrder.paymentPlan;
-    const total = 20;
+    const subtotal =
+      body.items.reduce((sum, line) => sum + line.priceMinor * line.quantity, 0) / 100;
+    const total = subtotal;
     const due = plan === 'half' ? total / 2 : plan === 'pending_shipping_quote' ? 0 : total;
     await route.fulfill({
       status: 200,
@@ -118,17 +131,29 @@ async function mockOrder(page, capture, overrides = {}) {
         source: 'e2e-mock',
         notification: 'delivered',
         order: {
-          orderNumber: `SHB-20260802-${String(capture.length).padStart(7, '0')}`,
-          subtotal: body.subtotal,
-          shippingTotal: body.shippingTotal,
+          order_number: `SHB-20260802-${String(capture.length).padStart(7, '0')}`,
+          order_items: body.items.map((line) => ({
+            product_id: line.productId,
+            quantity: line.quantity,
+            unit_price: line.priceMinor / 100,
+          })),
+          customer_email: body.email,
+          currency: body.currency,
+          subtotal,
+          shipping_total: 0,
           total,
-          amountDueNow: due,
-          remainingBalance: Math.max(0, total - due),
-          paymentPlan: plan,
-          paymentStatus: body.paymentStatus,
-          orderStatus: body.orderStatus,
-          shippingQuoteRequired: capturedOrder.shippingQuoteRequired,
-          deliveryProfile: capturedOrder.deliveryProfile,
+          amount_due_now: due,
+          remaining_balance: Math.max(0, total - due),
+          payment_method: body.paymentMethod,
+          payment_plan: plan,
+          payment_status: capturedOrder.shippingQuoteRequired
+            ? 'shipping_quote_pending'
+            : 'pending',
+          order_status: capturedOrder.shippingQuoteRequired
+            ? 'awaiting_shipping_quote'
+            : 'awaiting_payment',
+          shipping_quote_required: capturedOrder.shippingQuoteRequired,
+          delivery_profile: capturedOrder.deliveryProfile,
           ...overrides,
         },
       }),
@@ -140,6 +165,7 @@ async function mockOrder(page, capture, overrides = {}) {
 }
 
 test.describe('isolated browser contract workflows with mocked provider boundaries', () => {
+  test.use({ serviceWorkers: 'block' });
   test.beforeAll(() => {
     expect(
       contractE2E,
@@ -243,41 +269,43 @@ test.describe('isolated browser contract workflows with mocked provider boundari
       expect(captured).toHaveLength(1);
       expect(captured[0].paymentMethod).toBe('cash');
       expect(captured[0].paymentPlan).toBe(plan);
+      const reference = 'SHB-20260802-0000001';
+      const sealed = await page.evaluate(() => sessionStorage.getItem('shababuna-return:guest'));
+      expect(sealed).toBeTruthy();
+      expect(sealed).not.toContain(reference);
+      expect(sealed).not.toContain(captured[0].idempotencyKey);
+      expect(sealed).not.toContain('GOAT-K03');
+      await page.goto('/checkout/success?ref=' + reference);
+      await expect(page.locator('.gw-terminal-ref')).toHaveText(reference);
+      await page.reload();
+      await expect(page.locator('.gw-terminal-ref')).toHaveText(reference);
+      expect(captured).toHaveLength(1);
     });
 
-  test('card provider mock opens a payment session only after trusted order creation', async ({
+  test('card provider configuration alone cannot authorize a session or an incomplete receipt', async ({
     page,
   }) => {
-    const captured = [];
-    await mockOrder(page, captured);
-    await page.addInitScript(() => {
-      window.__e2ePaymentConfigured = true;
+    const captured = [],
+      sessions = [];
+    await mockOrder(page, captured, { order_items: [] });
+    await page.route('**/api/create-session', (route) => {
+      sessions.push(route.request().method());
+      return route.abort();
     });
-    await page.route('**/api/create-session', async (route) =>
-      route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({ ok: true, url: 'https://payments.example/e2e-checkout' }),
-      }),
-    );
-    await page.route('https://payments.example/**', (route) =>
-      route.fulfill({
-        status: 200,
-        contentType: 'text/html',
-        body: '<title>Payment Sandbox</title><h1>Payment Sandbox</h1>',
-      }),
-    );
-    await addRetailProduct(page);
+    await addReservationProduct(page);
     await fillAddress(page, 'Libya');
-    const card = page.getByRole('radio', { name: /Card & Digital Payment/i });
-    if (await card.count()) {
-      await card.check();
-      await page.getByRole('button', { name: /Pay/i }).click();
-      await expect(page).toHaveURL(/payments\.example/);
-      expect(captured[0].paymentPlan).toBe('full');
-    } else {
-      await expect(page.getByText(/No online payment method|Cash in Libya/i).first()).toBeVisible();
-    }
+    // Generic publishable keys in CI do not pair the payment and order authorities.
+    await expect(
+      page.locator('input[value=online_card],input[value=libyan_bank_card]'),
+    ).toHaveCount(0);
+    await page.locator('input[name=payment][value=cash]').check();
+    await page.getByRole('button', { name: /Confirm Order/i }).click();
+    await expect(page.getByRole('alert').filter({ hasText: /Your bag is saved/ })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Order received' })).toHaveCount(0);
+    expect(captured).toHaveLength(1);
+    expect(sessions).toEqual([]);
+    await page.reload();
+    await expect(page.locator('input[name=payment][value=cash]')).toBeVisible();
   });
 
   test('international checkout accepts address requirements and creates a shipping-quote order when no live rate exists', async ({
@@ -285,7 +313,7 @@ test.describe('isolated browser contract workflows with mocked provider boundari
   }) => {
     const captured = [];
     await mockOrder(page, captured);
-    await addRetailProduct(page);
+    await addReservationProduct(page);
     await fillAddress(page, 'United States');
     await expect(page.getByRole('radio', { name: /Cash in Libya/i })).toHaveCount(0);
     await page.getByRole('button', { name: /Place Pending Shipping Order|Pay/i }).click();

@@ -1,17 +1,29 @@
+import { centerVisionApi } from './_store.js';
+import { requiresInbox, saveInquiry } from './_store-inquiry.js';
 import { guardPublicPost } from './_request-security.js';
 import { resolveFormspreeEndpoint } from './_formspree-endpoint.js';
-
-const CENTER_VISION_API = (process.env.CENTER_VISION_API_BASE_URL || 'https://br-sweet-mountain-b46pgqvs-centerapi.compute.c-6.us-east-2.aws.neon.tech/api').replace(/\/$/, '');
 
 async function syncCenterVision(payload: Record<string, unknown>) {
   const inquiry = {
     siteKey: 'SHABABUNA',
-    inquiryType: String(payload.request_type || payload.formType || payload.requestType || 'website').slice(0, 80),
-    fullName: String(payload.customer_name || payload.customerName || payload.name || 'Website visitor').slice(0, 160),
-    email: String(payload.customer_email || payload.customerEmail || payload.email || '').trim().toLowerCase() || undefined,
+    inquiryType: String(
+      payload.request_type || payload.formType || payload.requestType || 'website',
+    ).slice(0, 80),
+    fullName: String(
+      payload.customer_name || payload.customerName || payload.name || 'Website visitor',
+    ).slice(0, 160),
+    email:
+      String(payload.customer_email || payload.customerEmail || payload.email || '')
+        .trim()
+        .toLowerCase() || undefined,
     phone: String(payload.phone || payload.whatsapp || '').trim() || undefined,
-    organizationName: String(payload.organization || payload.company || '').trim().slice(0, 180) || undefined,
-    message: String(payload.message || payload.details || payload.description || 'Website inquiry').slice(0, 5000),
+    organizationName:
+      String(payload.organization || payload.company || '')
+        .trim()
+        .slice(0, 180) || undefined,
+    message: String(
+      payload.message || payload.details || payload.description || 'Website inquiry',
+    ).slice(0, 5000),
     locale: String(payload.language || payload.locale || 'en').slice(0, 20),
     metadata: {
       source: 'shababunaly.com',
@@ -23,11 +35,12 @@ async function syncCenterVision(payload: Record<string, unknown>) {
       subject: payload.subject || payload._subject || null,
     },
   };
-  const result = await fetch(`${CENTER_VISION_API}/v1/public/inquiries`, {
+  const result = await fetch(centerVisionApi() + '/v1/public/inquiries', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
     body: JSON.stringify(inquiry),
     signal: AbortSignal.timeout(15000),
+    redirect: 'error',
   });
   if (!result.ok) throw new Error(`center_vision_${result.status}`);
   return result.json().catch(() => ({}));
@@ -51,10 +64,12 @@ export function sanitizeKey(value: unknown): string {
     .slice(0, 80);
 }
 
-export function buildCleanFormPayload(payload: Record<string, unknown> | null | undefined): Record<string, string> {
+export function buildCleanFormPayload(
+  payload: Record<string, unknown> | null | undefined,
+): Record<string, string> {
   const cleanPayload: Record<string, string> = {};
   let count = 0;
-  for (const [rawKey, value] of Object.entries(payload || {} as Record<string, unknown>)) {
+  for (const [rawKey, value] of Object.entries(payload || ({} as Record<string, unknown>))) {
     if (rawKey === 'turnstileToken') continue;
     const key = sanitizeKey(rawKey);
     if (!key) continue;
@@ -65,18 +80,51 @@ export function buildCleanFormPayload(payload: Record<string, unknown> | null | 
   return cleanPayload;
 }
 
-type ApiReq = { method?: string; body?: unknown; headers: Record<string, string | string[] | undefined>; socket?: { remoteAddress?: string } };
-type ApiRes = { setHeader: (n: string, v: string) => void; status: (c: number) => { json: (b: unknown) => unknown } };
+type ApiReq = {
+  method?: string;
+  body?: unknown;
+  headers: Record<string, string | string[] | undefined>;
+  socket?: { remoteAddress?: string };
+};
+type ApiRes = {
+  setHeader: (n: string, v: string) => void;
+  status: (c: number) => { json: (b: unknown) => unknown };
+};
 export default async function handler(request: ApiReq, response: ApiRes) {
   if (request.method !== 'POST') {
     response.setHeader('Allow', 'POST');
     return response.status(405).json({ ok: false, error: 'method_not_allowed' });
   }
-  if (!(await guardPublicPost(request, response, { maxBytes: 64000, limit: 10, bucket: 'formspree', allowEphemeralFallback: true }))) return;
+  if (
+    !(await guardPublicPost(request, response, {
+      maxBytes: 64000,
+      limit: 10,
+      bucket: 'formspree',
+      allowEphemeralFallback: true,
+    }))
+  )
+    return;
+  if (requiresInbox()) {
+    try {
+      const payload = buildCleanFormPayload(request.body as Record<string, unknown>);
+      const inquiry = await saveInquiry({
+        ...payload,
+        reference: payload.reference_id || payload.reference,
+      });
+      return response
+        .status(201)
+        .json({ ok: true, provider: 'center_vision', centerVision: 'accepted', request: inquiry });
+    } catch {
+      return response.status(503).json({ ok: false, error: 'inquiry_unavailable' });
+    }
+  }
   const endpoint = resolveFormspreeEndpoint();
   if (!endpoint || !/^https:\/\//i.test(endpoint))
     return response.status(503).json({ ok: false, error: 'formspree_not_configured' });
-  const payload = (request.body && typeof request.body === 'object' ? request.body : {}) as Record<string, unknown>;
+  const payload = (request.body && typeof request.body === 'object' ? request.body : {}) as Record<
+    string,
+    unknown
+  >;
   const clean = buildCleanFormPayload(payload);
   const body = new URLSearchParams(clean).toString();
   const signal = AbortSignal.timeout(20000);
@@ -100,7 +148,11 @@ export default async function handler(request: ApiReq, response: ApiRes) {
         detail: text.slice(0, 500),
       });
     let centerVision = 'synced';
-    try { await syncCenterVision(payload); } catch { centerVision = 'pending'; }
+    try {
+      await syncCenterVision(payload);
+    } catch {
+      centerVision = 'pending';
+    }
     return response.status(200).json({ ok: true, provider: 'formspree', centerVision });
   } catch (error) {
     return response.status(502).json({

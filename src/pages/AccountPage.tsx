@@ -14,7 +14,7 @@ import AddressesSection from '../components/account/AddressesSection';
 import Avatar from '../components/common/Avatar';
 import { errorText, mapError } from '../utils/errors';
 import { createProfileImageDataUrl, validateProfileImage } from '../utils/profileImage';
-import { getMyOrders } from '../services/orders';
+import { getMyOrders, type HistoryQuery } from '../services/orders';
 import { safeInternalReturnPath } from '../utils/safeReturnPath';
 import AccountRegister from '../components/account/AccountRegister';
 import AccountOverview from '../components/account/AccountOverview';
@@ -245,19 +245,25 @@ export default function AccountPage(): ReactElement {
     else nextParams.set('section', nextSection);
     setParams(nextParams);
   };
-  useEffect(
-    () => () => {
-      if (photoPreview) URL.revokeObjectURL(photoPreview);
-    },
-    [photoPreview],
-  );
-  const loadOrders = async () => {
+  const loadId = useRef(0);
+  const [pagination, setPagination] = useState({
+    total: 0,
+    page: 1,
+    snapshot: 0,
+    legacy: false,
+    hasLegacy: false,
+  });
+  const loadOrders = async (query: HistoryQuery = {}) => {
+    const currentId = ++loadId.current;
     if (!auth.user?.id) return;
     setOrdersState((current) => ({
       ...current,
       state: current.orders.length ? 'retrying' : 'loading',
     }));
-    const ordersResult = await getMyOrders(String(auth.user.id));
+    const ordersResult = await getMyOrders(String(auth.user.id), query);
+    if (currentId !== loadId.current) return;
+    const { total, page, snapshot, legacy, hasLegacy } = ordersResult;
+    setPagination({ total, page, snapshot, legacy, hasLegacy });
     setOrdersState({
       state: String(ordersResult.state || 'error'),
       orders: Array.isArray(ordersResult.orders)
@@ -267,11 +273,15 @@ export default function AccountPage(): ReactElement {
     });
   };
   useEffect(() => {
+    setOrdersState({ state: 'idle', orders: [], error: null });
     void loadOrders();
+    const lifecycle = loadId;
+    return () => {
+      lifecycle.current++;
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- intentional dependency scope
   }, [auth.user?.id]);
   const clearPhotoPreview = () => {
-    if (photoPreview) URL.revokeObjectURL(photoPreview);
     setPhotoPreview('');
   };
   const t = useMemo(
@@ -567,31 +577,47 @@ export default function AccountPage(): ReactElement {
                         ref={photoRef}
                         className="sb-photo-upload__input"
                         type="file"
-                        accept="image/*"
+                        accept="image/jpeg,image/png,image/webp"
                         onChange={(e) => {
                           void (async () => {
-                          const f = e.target.files?.[0];
-                          if (!f) return;
-                          const result = await validateProfileImage(f);
-                          if (!result.valid) {
-                            const message =
-                              result.reason === 'signature'
-                                ? pick({
-                                    en: 'This file is not a valid image.',
-                                    ar: 'هذا الملف ليس صورة صالحة.',
-                                  })
-                                : pick({
-                                    en: 'Choose a JPG, PNG, or WebP image.',
-                                    ar: 'اختر صورة بصيغة JPG أو PNG أو WebP.',
-                                  });
-                            setMsg(message);
-                            e.target.value = '';
-                            focusField(photoRef);
-                            return;
-                          }
-                          if (photoPreview) URL.revokeObjectURL(photoPreview);
-                          setPhotoPreview(URL.createObjectURL(f));
-                          setMsg('');
+                            const input = e.currentTarget;
+                            const f = input.files?.[0];
+                            clearPhotoPreview();
+                            if (!f) return;
+                            const result = await validateProfileImage(f);
+                            if (input.files?.[0] !== f) return;
+                            if (!result.valid) {
+                              const message =
+                                result.reason === 'signature'
+                                  ? pick({
+                                      en: 'This file is not a valid image.',
+                                      ar: 'هذا الملف ليس صورة صالحة.',
+                                    })
+                                  : pick({
+                                      en: 'Choose a JPG, PNG, or WebP image.',
+                                      ar: 'اختر صورة بصيغة JPG أو PNG أو WebP.',
+                                    });
+                              setMsg(message);
+                              input.value = '';
+                              focusField(photoRef);
+                              return;
+                            }
+                            try {
+                              const safePreview = await createProfileImageDataUrl(f);
+                              if (input.files?.[0] !== f) return;
+                              setPhotoPreview(safePreview);
+                              setMsg('');
+                            } catch {
+                              if (input.files?.[0] !== f) return;
+                              input.value = '';
+                              clearPhotoPreview();
+                              setMsg(
+                                pick({
+                                  en: 'This file is not a valid image.',
+                                  ar: 'هذا الملف ليس صورة صالحة.',
+                                }),
+                              );
+                            }
                           })();
                         }}
                       />
@@ -614,7 +640,13 @@ export default function AccountPage(): ReactElement {
                         height={320}
                         decoding="async"
                       />
-                      <button type="button" onClick={clearPhotoPreview}>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (photoRef.current) photoRef.current.value = '';
+                          clearPhotoPreview();
+                        }}
+                      >
                         {pick({ en: 'Remove', ar: 'إزالة' })}
                       </button>
                     </div>
@@ -866,76 +898,75 @@ export default function AccountPage(): ReactElement {
               <span>{pick({ en: 'Change photo', ar: 'تغيير الصورة' })}</span>
               <input
                 type="file"
-                accept="image/*"
+                accept="image/jpeg,image/png,image/webp"
                 disabled={busy}
                 aria-label={pick({ en: 'Choose profile photo', ar: 'اختر صورة شخصية' })}
                 onChange={(event) => {
                   void (async () => {
-                  const input = event.currentTarget;
-                  const file = input.files?.[0];
-                  if (!file) return;
+                    const input = event.currentTarget;
+                    const file = input.files?.[0];
+                    if (!file) return;
 
-                  const previousAvatar = profile.avatarUrl;
-                  const previewUrl = URL.createObjectURL(file);
-                  clearPhotoPreview();
-                  setPhotoPreview(previewUrl);
-                  setBusy(true);
-                  setMsg(pick({ en: 'Saving profile photo…', ar: 'جارٍ حفظ الصورة الشخصية…' }));
+                    const previousAvatar = profile.avatarUrl;
+                    clearPhotoPreview();
+                    setBusy(true);
+                    setMsg(pick({ en: 'Saving profile photo…', ar: 'جارٍ حفظ الصورة الشخصية…' }));
 
-                  try {
-                    const validation = await validateProfileImage(file);
-                    if (!validation.valid) throw new Error('invalid_profile_image');
-                    const avatarUrl = await createProfileImageDataUrl(file);
-                    const nextProfile = {
-                      ...profile,
-                      avatarUrl,
-                      avatar_url: avatarUrl,
-                    };
+                    try {
+                      const validation = await validateProfileImage(file);
+                      if (!validation.valid) throw new Error('invalid_profile_image');
+                      const avatarUrl = await createProfileImageDataUrl(file);
+                      setPhotoPreview(avatarUrl);
+                      const nextProfile = {
+                        ...profile,
+                        avatarUrl,
+                        avatar_url: avatarUrl,
+                      };
 
-                    // Save to both durable profile storage and auth metadata. Either source can
-                    // restore the avatar on another device, and the UI updates immediately.
-                    const saveProfile = data.saveProfile;
-                    if (!saveProfile) throw new Error('profile_save_unavailable');
-                    const [profileResult, metadataResult] = await Promise.allSettled([
-                      saveProfile(nextProfile),
-                      auth.updateMetadata({ avatar_url: avatarUrl }),
-                    ]);
-                    if (
-                      profileResult.status === 'rejected' &&
-                      metadataResult.status === 'rejected'
-                    ) {
-                      throw profileResult.reason || metadataResult.reason;
-                    }
-                    if (metadataResult.status === 'fulfilled') {
-                      const metaValue = metadataResult.value as AuthResult;
-                      if (metaValue?.error && profileResult.status === 'rejected') {
-                        throw metaValue.error;
+                      // Save to both durable profile storage and auth metadata. Either source can
+                      // restore the avatar on another device, and the UI updates immediately.
+                      const saveProfile = data.saveProfile;
+                      if (!saveProfile) throw new Error('profile_save_unavailable');
+                      const [profileResult, metadataResult] = await Promise.allSettled([
+                        saveProfile(nextProfile),
+                        auth.updateMetadata({ avatar_url: avatarUrl }),
+                      ]);
+                      if (
+                        profileResult.status === 'rejected' &&
+                        metadataResult.status === 'rejected'
+                      ) {
+                        throw profileResult.reason || metadataResult.reason;
                       }
-                    }
+                      if (metadataResult.status === 'fulfilled') {
+                        const metaValue = metadataResult.value as AuthResult;
+                        if (metaValue?.error && profileResult.status === 'rejected') {
+                          throw metaValue.error;
+                        }
+                      }
 
-                    setProfile((current) => ({ ...current, avatarUrl }));
-                    clearPhotoPreview();
-                    setMsg(
-                      pick({
-                        en: 'Profile photo updated and saved to your account.',
-                        ar: 'تم تحديث الصورة الشخصية وحفظها على جميع الأجهزة.',
-                      }),
-                    );
-                  } catch (error) {
-                    setProfile((current) => ({ ...current, avatarUrl: previousAvatar }));
-                    clearPhotoPreview();
-                    setMsg(
-                      error instanceof Error && error.message === 'invalid_profile_image'
-                        ? pick({
-                            en: 'Choose a valid photo under 8 MB. JPG, PNG, WebP, HEIC, and HEIF are supported by compatible devices.',
-                            ar: 'اختر صورة صالحة أقل من 8 ميجابايت. يدعم الجهاز الصيغ المتوافقة مثل JPG وPNG وWebP وHEIC وHEIF.',
-                          })
-                        : errorText(error, lang),
-                    );
-                  } finally {
-                    setBusy(false);
-                    input.value = '';
-                  }
+                      setProfile((current) => ({ ...current, avatarUrl }));
+                      clearPhotoPreview();
+                      setMsg(
+                        pick({
+                          en: 'Profile photo updated and saved to your account.',
+                          ar: 'تم تحديث الصورة الشخصية وحفظها على جميع الأجهزة.',
+                        }),
+                      );
+                    } catch (error) {
+                      setProfile((current) => ({ ...current, avatarUrl: previousAvatar }));
+                      clearPhotoPreview();
+                      setMsg(
+                        error instanceof Error && error.message === 'invalid_profile_image'
+                          ? pick({
+                              en: 'Choose a valid photo under 8 MB. JPG, PNG, WebP, HEIC, and HEIF are supported by compatible devices.',
+                              ar: 'اختر صورة صالحة أقل من 8 ميجابايت. يدعم الجهاز الصيغ المتوافقة مثل JPG وPNG وWebP وHEIC وHEIF.',
+                            })
+                          : errorText(error, lang),
+                      );
+                    } finally {
+                      setBusy(false);
+                      input.value = '';
+                    }
                   })();
                 }}
               />
@@ -977,11 +1008,48 @@ export default function AccountPage(): ReactElement {
                   cartCount={Number(cart.count) || 0}
                   wishlistCount={(data.wishlist || []).length}
                   compareCount={Number(compare.count) || 0}
-                  ordersCount={ordersState.orders.length}
+                  ordersCount={pagination.total}
                 />
               )}
               {section === 'orders' && (
                 <LazyAccountSection>
+                  <nav aria-label={pick({ en: 'Order history', ar: 'سجل الطلبات' })}>
+                    {pagination.hasLegacy && (
+                      <button
+                        className="btn-secondary"
+                        onClick={() => void loadOrders({ legacy: !pagination.legacy })}
+                      >
+                        {pagination.legacy
+                          ? pick({ en: 'Current orders', ar: 'الطلبات الحالية' })
+                          : pick({ en: 'Earlier orders', ar: 'الطلبات السابقة' })}
+                      </button>
+                    )}
+                    {pagination.total > 20 && (
+                      <>
+                        <button
+                          className="btn-secondary"
+                          disabled={pagination.page === 1}
+                          onClick={() =>
+                            void loadOrders({ ...pagination, page: pagination.page - 1 })
+                          }
+                        >
+                          {pick({ en: 'Previous', ar: 'السابق' })}
+                        </button>
+                        <bdi>
+                          {pagination.page} / {Math.ceil(pagination.total / 20)}
+                        </bdi>
+                        <button
+                          className="btn-secondary"
+                          disabled={pagination.page * 20 >= pagination.total}
+                          onClick={() =>
+                            void loadOrders({ ...pagination, page: pagination.page + 1 })
+                          }
+                        >
+                          {pick({ en: 'Next', ar: 'التالي' })}
+                        </button>
+                      </>
+                    )}
+                  </nav>
                   <OrdersSection
                     pick={pickLoose}
                     ordersState={ordersState}
@@ -1028,6 +1096,7 @@ export default function AccountPage(): ReactElement {
               {section === 'saved' && (
                 <LazyAccountSection>
                   <SavedSection
+                    key={auth.user?.id}
                     pick={pickLoose}
                     wishlistCount={(data.wishlist || []).length}
                     recentlyViewedCount={(data.recentlyViewed || []).length}
@@ -1037,6 +1106,7 @@ export default function AccountPage(): ReactElement {
               )}
               {section === 'addresses' && (
                 <AddressesSection
+                  key={auth.user?.id}
                   userId={String(auth.user?.id || '')}
                   pick={pickLoose}
                   language={lang}

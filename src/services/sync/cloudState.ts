@@ -1,28 +1,32 @@
 type Row = Record<string, unknown>;
 
 async function requestState(
+  userId: string,
   method: 'GET' | 'POST' = 'GET',
   body?: Row,
 ): Promise<Row | null> {
   const response = await fetch('/api/customer-state', {
     method,
     credentials: 'same-origin',
-    headers:
-      method === 'POST'
-        ? { 'Content-Type': 'application/json', Accept: 'application/json' }
-        : { Accept: 'application/json' },
+    headers: {
+      Accept: 'application/json',
+      'X-Shababuna-Account': userId,
+      ...(method === 'POST' ? { 'Content-Type': 'application/json' } : {}),
+    },
     ...(body ? { body: JSON.stringify(body) } : {}),
     cache: 'no-store',
   });
-  if (response.status === 401) return null;
+  if (response.status === 401) throw new Error('customer_session_changed');
   const data = (await response.json().catch(() => ({}))) as Row;
   if (!response.ok) throw new Error(String(data.error || `customer_state_${response.status}`));
+  if ((data.state as Row | undefined)?.user_id !== userId)
+    throw new Error('customer_session_changed');
   return data;
 }
 
 export async function fetchCloudState(userId: string | null | undefined): Promise<unknown> {
   if (!userId) return null;
-  const data = await requestState('GET');
+  const data = await requestState(userId, 'GET');
   return (data?.state as Row | undefined) || null;
 }
 
@@ -31,13 +35,13 @@ export async function upsertCloudState(
   state: Record<string, unknown>,
 ): Promise<unknown> {
   if (!userId) return null;
-  const data = await requestState('POST', { action: 'state', state });
+  const data = await requestState(userId, 'POST', { action: 'state', state });
   return (data?.state as Row | undefined) || null;
 }
 
 export async function fetchProfile(userId: string | null | undefined): Promise<unknown> {
   if (!userId) return null;
-  const data = await requestState('GET');
+  const data = await requestState(userId, 'GET');
   const state = (data?.state || {}) as Row;
   return (state.profile as Row | undefined) || null;
 }
@@ -47,7 +51,7 @@ export async function upsertProfile(
   profile: Record<string, unknown>,
 ): Promise<unknown> {
   if (!userId) return null;
-  const data = await requestState('POST', { action: 'profile', profile });
+  const data = await requestState(userId, 'POST', { action: 'profile', profile });
   const state = (data?.state || {}) as Row;
   return (state.profile as Row | undefined) || null;
 }
@@ -73,7 +77,7 @@ export async function updateCommercePreferences(
   },
 ): Promise<unknown> {
   if (!userId) return null;
-  const data = await requestState('POST', {
+  const data = await requestState(userId, 'POST', {
     action: 'preferences',
     preferences,
   });

@@ -71,6 +71,10 @@ export default async function handler(req: ApiReq, res: ApiRes) {
   res.setHeader('Cache-Control', 'no-store, max-age=0');
   const session = sessionFromRequest(req);
   if (!session) return res.status(401).json({ ok: false, error: 'authentication_required' });
+  // The cookie may have changed in another tab since the form was opened.
+  const expected = req.headers?.['x-shababuna-account'];
+  if (expected !== undefined && expected !== session.id)
+    return res.status(409).json({ ok: false, error: 'customer_session_changed' });
   const pathname = userAddressesPath(session.id);
 
   if (req.method === 'GET') {
@@ -134,10 +138,10 @@ export default async function handler(req: ApiReq, res: ApiRes) {
             ? (body.address as Record<string, unknown>)
             : {};
         const existing = id ? list.find((row) => row.id === id) : undefined;
+        if (id && !existing) throw new Error('address_not_found');
+        if (!existing && list.length >= 30) throw new Error('address_limit');
         const record = normalizeAddress(source, session.id, existing);
-        let next = existing
-          ? list.map((row) => (row.id === id ? record : row))
-          : [record, ...list].slice(0, 30);
+        let next = existing ? list.map((row) => (row.id === id ? record : row)) : [record, ...list];
         if (record.is_default) {
           next = next.map((row) => ({ ...row, is_default: row.id === record.id }));
         } else {
@@ -160,7 +164,9 @@ export default async function handler(req: ApiReq, res: ApiRes) {
       error && typeof error === 'object' && 'message' in error
         ? String((error as { message?: unknown }).message || '')
         : String(error || '');
-    const client = /invalid_|not_found/.test(message);
+    if (message === 'address_limit' || message === 'address_not_found')
+      return res.status(409).json({ ok: false, error: message });
+    const client = /invalid_/.test(message);
     return res.status(client ? 400 : 503).json({
       ok: false,
       error: client ? message : 'addresses_unavailable',

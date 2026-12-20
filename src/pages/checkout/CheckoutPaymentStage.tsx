@@ -84,37 +84,6 @@ export default function CheckoutPaymentStage({
           </label>
         ) : null}
 
-        {isLibya ? (
-          <label className={`payment-choice ${paymentMethod === 'bank_transfer' ? 'active' : ''}`}>
-            <input
-              type="radio"
-              name="payment"
-              value="bank_transfer"
-              checked={paymentMethod === 'bank_transfer'}
-              onChange={() => setPaymentMethod('bank_transfer')}
-            />
-            <span>
-              <strong>{pick({ en: 'Bank transfer', ar: 'حوالة مصرفية' })}</strong>
-              <small>
-                {immediateDelivery
-                  ? pick({
-                      en: 'Ready-to-ship order — transfer the full amount.',
-                      ar: 'طلب تسليم فوري — حوالة بالقيمة كاملة.',
-                    })
-                  : reservationOrder
-                    ? pick({
-                        en: 'Reservation order — transfer 50% to confirm or 100% in full.',
-                        ar: 'طلب بالحجز — حوالة 50% للتأكيد أو 100% بالكامل.',
-                      })
-                    : pick({
-                        en: 'Manual bank transfer inside Libya.',
-                        ar: 'حوالة مصرفية داخل ليبيا.',
-                      })}
-              </small>
-            </span>
-          </label>
-        ) : null}
-
         {isLibya && libyanCardConfigured ? (
           <label
             className={`payment-choice ${paymentMethod === 'libyan_bank_card' ? 'active' : ''}`}

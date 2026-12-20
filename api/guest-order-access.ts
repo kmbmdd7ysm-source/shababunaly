@@ -6,22 +6,70 @@ import {
   normalizeGuestOrderNumber,
   verifyGuestOrderToken,
 } from './_guest-order-token.js';
+import { publicShipment } from './_store.js';
 import { readNativeOrder } from './_native-orders.js';
 
 const clean = (value: unknown, max = 5000): string =>
-  String(value ?? '').trim().slice(0, max);
+  String(value ?? '')
+    .trim()
+    .slice(0, max);
 
 function publicOrder(row: Record<string, unknown>) {
-  const {
-    customer_email: _customerEmail,
-    customer_phone: _customerPhone,
-    customer_name: _customerName,
-    idempotency_key: _idempotencyKey,
-    ...safe
-  } = row;
+  const fields = [
+    'order_number',
+    'order_status',
+    'fulfillment_status',
+    'payment_status',
+    'payment_method',
+    'payment_plan',
+    'delivery_profile',
+    'shipping_quote_required',
+    'created_at',
+    'updated_at',
+    'delivered_at',
+    'currency',
+    'subtotal',
+    'total',
+    'shipping_total',
+    'amount_due_now',
+    'amount_paid',
+    'amount_refunded',
+    'remaining_balance',
+    'outstanding_balance',
+    'display_currency',
+    'display_subtotal',
+    'display_shipping_total',
+    'display_total',
+    'display_remaining_balance',
+    'display_amount_due_now',
+    'verifiedAt',
+  ];
+  const safe = Object.fromEntries(
+    fields.filter((key) => row[key] !== undefined).map((key) => [key, row[key]]),
+  );
+  const items = Array.isArray(row.order_items)
+    ? row.order_items.map((item) => {
+        const line = (item || {}) as Record<string, unknown>;
+        return Object.fromEntries(
+          [
+            'sku',
+            'product_id',
+            'product_name',
+            'quantity',
+            'unit_price',
+            'line_total',
+            'purchase_mode',
+          ].map((key) => [key, line[key]]),
+        );
+      })
+    : [];
   return {
     ...safe,
-    items: Array.isArray(row.order_items) ? row.order_items : [],
+    items,
+    shipment: publicShipment(row.shipment),
+    shipments: Array.isArray(row.shipments)
+      ? row.shipments.slice(0, 50).map(publicShipment).filter(Boolean)
+      : [],
   };
 }
 
@@ -64,18 +112,18 @@ export default async function handler(req: ApiReq, res: ApiRes) {
       bucket: 'guest-order-access',
       allowEphemeralFallback: true,
     }))
-  ) return;
+  )
+    return;
 
   try {
     const body =
-      req.body && typeof req.body === 'object'
-        ? (req.body as Record<string, unknown>)
-        : {};
+      req.body && typeof req.body === 'object' ? (req.body as Record<string, unknown>) : {};
     const orderNumber = normalizeGuestOrderNumber(body.orderNumber);
     if (!orderNumber) return res.status(200).json({ ok: true, order: null });
 
     const order = await readNativeOrder(orderNumber);
-    if (!order) return res.status(200).json({ ok: true, order: null });
+    if (!order || order.user_id || order.owner_kind === 'account')
+      return res.status(200).json({ ok: true, order: null });
 
     const existing = verifyGuestOrderToken(body.accessToken, orderNumber);
     const storedEmail = orderEmail(order);

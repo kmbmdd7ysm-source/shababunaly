@@ -52,19 +52,33 @@ function sanitizeProfile(value: unknown): Record<string, unknown> {
       ? 'organization'
       : 'customer';
   return {
-    first_name: String(source.firstName ?? source.first_name ?? '').trim().slice(0, 80),
-    last_name: String(source.lastName ?? source.last_name ?? '').trim().slice(0, 80),
-    display_name: String(source.displayName ?? source.display_name ?? '').trim().slice(0, 120),
-    avatar_url: String(source.avatarUrl ?? source.avatar_url ?? '').trim().slice(0, 2_000_000),
-    phone: String(source.phone ?? '').trim().slice(0, 40),
+    first_name: String(source.firstName ?? source.first_name ?? '')
+      .trim()
+      .slice(0, 80),
+    last_name: String(source.lastName ?? source.last_name ?? '')
+      .trim()
+      .slice(0, 80),
+    display_name: String(source.displayName ?? source.display_name ?? '')
+      .trim()
+      .slice(0, 120),
+    avatar_url: String(source.avatarUrl ?? source.avatar_url ?? '')
+      .trim()
+      .slice(0, 2_000_000),
+    phone: String(source.phone ?? '')
+      .trim()
+      .slice(0, 40),
     account_type: accountType,
     organization_name:
       accountType === 'organization'
-        ? String(source.organizationName ?? source.organization_name ?? '').trim().slice(0, 160)
+        ? String(source.organizationName ?? source.organization_name ?? '')
+            .trim()
+            .slice(0, 160)
         : '',
     organization_type:
       accountType === 'organization'
-        ? String(source.organizationType ?? source.organization_type ?? 'club').trim().slice(0, 60)
+        ? String(source.organizationType ?? source.organization_type ?? 'club')
+            .trim()
+            .slice(0, 60)
         : '',
     preferred_language: String(source.preferredLanguage ?? source.preferred_language ?? 'en')
       .trim()
@@ -77,7 +91,9 @@ function sanitizeProfile(value: unknown): Record<string, unknown> {
       .trim()
       .toUpperCase()
       .slice(0, 2),
-    preferred_size: String(source.preferredSize ?? source.preferred_size ?? '').trim().slice(0, 30),
+    preferred_size: String(source.preferredSize ?? source.preferred_size ?? '')
+      .trim()
+      .slice(0, 30),
     preferred_colors: arrayValue(source.preferredColors ?? source.preferred_colors, 40),
     preferred_categories: arrayValue(source.preferredCategories ?? source.preferred_categories, 80),
     marketing_consent: Boolean(source.marketingConsent ?? source.marketing_consent),
@@ -90,6 +106,9 @@ export default async function handler(req: ApiReq, res: ApiRes) {
   res.setHeader('Cache-Control', 'no-store, max-age=0');
   const session = sessionFromRequest(req);
   if (!session) return res.status(401).json({ ok: false, error: 'authentication_required' });
+  const expected = req.headers?.['x-shababuna-account'];
+  if (expected !== undefined && expected !== session.id)
+    return res.status(409).json({ ok: false, error: 'customer_session_changed' });
   const pathname = userStatePath(session.id);
 
   if (req.method === 'GET') {
@@ -115,11 +134,14 @@ export default async function handler(req: ApiReq, res: ApiRes) {
       honeypot: false,
       allowEphemeralFallback: true,
     }))
-  ) return;
+  )
+    return;
 
   try {
     const body = objectValue(req.body);
-    const action = String(body.action || 'state').trim().toLowerCase();
+    const action = String(body.action || 'state')
+      .trim()
+      .toLowerCase();
     const next = await mutateBlobJson<CustomerState>(
       pathname,
       emptyState(session.id),
@@ -142,10 +164,18 @@ export default async function handler(req: ApiReq, res: ApiRes) {
             profile: {
               ...objectValue(base.profile),
               ...(preferences.preferredCurrency
-                ? { preferred_currency: String(preferences.preferredCurrency).toUpperCase().slice(0, 8) }
+                ? {
+                    preferred_currency: String(preferences.preferredCurrency)
+                      .toUpperCase()
+                      .slice(0, 8),
+                  }
                 : {}),
               ...(preferences.preferredCountry
-                ? { preferred_country: String(preferences.preferredCountry).toUpperCase().slice(0, 2) }
+                ? {
+                    preferred_country: String(preferences.preferredCountry)
+                      .toUpperCase()
+                      .slice(0, 2),
+                  }
                 : {}),
               updated_at: new Date().toISOString(),
             },
@@ -153,6 +183,17 @@ export default async function handler(req: ApiReq, res: ApiRes) {
           };
         }
         const state = objectValue(body.state);
+        // The check runs inside the ETag retry so simultaneous writers cannot
+        // both succeed with the same base version. Older clients send version.
+        const revision = Number(base.version || 0);
+        if (
+          !Number.isSafeInteger(revision) ||
+          revision < 0 ||
+          (state.baseVersion !== undefined
+            ? state.baseVersion !== revision
+            : state.version !== revision + 1)
+        )
+          throw new Error('state_conflict');
         const currentPreferences = objectValue(base.preferences);
         const incomingPreferences = objectValue(state.preferences);
         return {
@@ -162,13 +203,15 @@ export default async function handler(req: ApiReq, res: ApiRes) {
           compare: arrayValue(state.compare, 20),
           recently_viewed: arrayValue(state.recentlyViewed ?? state.recently_viewed, 100),
           preferences: { ...currentPreferences, ...incomingPreferences },
-          version: Math.max(Number(base.version || 0), Number(state.version || 0)),
+          version: revision + 1,
           updated_at: new Date().toISOString(),
         };
       },
     );
     return res.status(200).json({ ok: true, state: next });
-  } catch {
+  } catch (error) {
+    if (error instanceof Error && error.message === 'state_conflict')
+      return res.status(409).json({ ok: false, error: 'state_conflict' });
     return res.status(503).json({ ok: false, error: 'customer_state_unavailable' });
   }
 }

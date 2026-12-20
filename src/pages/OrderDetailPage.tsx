@@ -1,6 +1,8 @@
+import { readPrivateSession, savePrivateSession } from '../services/privateSession';
+import OrderShipments from '../components/account/OrderShipments';
 import type { ReactElement } from 'react';
 import { useCallback, useEffect, useState } from 'react';
-import { Link, useLocation, useParams } from 'react-router-dom';
+import { Link, useParams } from 'react-router-dom';
 import { useLanguage } from '../context/LanguageContext';
 import { useAuth } from '../context/AuthContext';
 import { getOrderDetails } from '../services/orders';
@@ -60,32 +62,25 @@ type OrderDetailState = {
 };
 
 export default function OrderDetailPage(): ReactElement {
+  const auth = useAuth();
+  const { orderNumber } = useParams();
+  return (
+    <VerifiedDetail
+      key={String(orderNumber) + ':' + (auth.loading ? 'loading' : auth.user?.id || 'guest')}
+    />
+  );
+}
+
+function VerifiedDetail(): ReactElement {
   const { orderNumber = '' } = useParams();
-  const location = useLocation();
   const auth = useAuth();
   const { pick, lang } = useLanguage();
   const storageKey = `shababuna-order-access:${orderNumber}`;
-  const locationState = (location.state || {}) as {
-    accessToken?: string;
-    verifiedOrder?: Record<string, unknown>;
-  };
-  const [accessToken, setAccessToken] = useState(
-    locationState.accessToken || sessionStorage.getItem(storageKey) || '',
-  );
+  const [accessToken, setAccessToken] = useState('');
   const [email, setEmail] = useState('');
-  const snapshotKey = `shababuna-order-snapshot:${orderNumber}`;
-  const initialVerifiedOrder = (() => {
-    if (locationState.verifiedOrder) return locationState.verifiedOrder;
-    try {
-      const raw = sessionStorage.getItem(snapshotKey);
-      return raw ? (JSON.parse(raw) as Record<string, unknown>) : null;
-    } catch {
-      return null;
-    }
-  })();
   const [state, setState] = useState<OrderDetailState>({
-    state: initialVerifiedOrder ? 'success' : 'loading',
-    order: initialVerifiedOrder,
+    state: 'loading',
+    order: null,
     error: null,
   });
   const [paymentState, setPaymentState] = useState({ busy: false, message: '', error: false });
@@ -105,15 +100,17 @@ export default function OrderDetailPage(): ReactElement {
       } = { orderNumber };
       if (auth.user?.id) detailQuery.userId = String(auth.user.id);
       if (verifiedEmail) detailQuery.email = verifiedEmail;
-      if (token) detailQuery.accessToken = token;
+      const credential =
+        token || (!verifiedEmail && !auth.user?.id ? await readPrivateSession(storageKey) : '');
+      if (credential && !auth.user?.id) detailQuery.accessToken = credential;
       const result = (await getOrderDetails(detailQuery)) as OrderDetailState & {
         accessToken?: string;
       };
-      if (result.accessToken) {
+      if (!auth.user?.id && result.accessToken) {
         setAccessToken(String(result.accessToken));
-        sessionStorage.setItem(storageKey, String(result.accessToken));
-      } else if (result.order && verifiedEmail) {
-        sessionStorage.setItem(snapshotKey, JSON.stringify(result.order));
+        await savePrivateSession(storageKey, String(result.accessToken));
+      } else if (!auth.user?.id && result.order && credential) {
+        setAccessToken(credential);
       }
       setState({
         state: String(result.state || 'error'),
@@ -121,7 +118,7 @@ export default function OrderDetailPage(): ReactElement {
         error: result.error ?? null,
       });
     },
-    [accessToken, auth.user?.id, orderNumber, snapshotKey, storageKey],
+    [accessToken, auth.user?.id, orderNumber, storageKey],
   );
 
   useEffect(() => {
@@ -142,6 +139,16 @@ export default function OrderDetailPage(): ReactElement {
         email: verifiedEmail,
         accessToken,
       });
+      if (active && !result.order) {
+        setState((current) =>
+          result.state === 'error'
+            ? {
+                ...current,
+                order: current.order ? { ...current.order, centerVisionSynced: false } : null,
+              }
+            : { state: String(result.state), order: null, error: null },
+        );
+      }
       if (active && result.order) {
         setState((current) => ({
           ...current,
@@ -176,13 +183,6 @@ export default function OrderDetailPage(): ReactElement {
   const status = order ? presentOrderStatus('order', order.orderStatus, lang as 'en' | 'ar') : null;
   const fulfillment = order
     ? presentOrderStatus('fulfillment', order.fulfillmentStatus, lang as 'en' | 'ar')
-    : null;
-  const latestShipment =
-    order?.shipment && typeof order.shipment === 'object'
-      ? (order.shipment as Record<string, unknown>)
-      : null;
-  const shipmentStatus = latestShipment
-    ? presentOrderStatus('shipment', latestShipment.status, lang as 'en' | 'ar')
     : null;
   const canRetryPayment = Boolean(
     order &&
@@ -301,7 +301,9 @@ export default function OrderDetailPage(): ReactElement {
               <div className="order-detail-head">
                 <div>
                   <p className="section-label">{pick({ en: 'Order number', ar: 'رقم الطلب' })}</p>
-                  <h2>{String(order.orderNumber || '')}</h2>
+                  <h2>
+                    <bdi dir="ltr">{String(order.orderNumber || '')}</bdi>
+                  </h2>
                   <time dateTime={String(order.createdAt || '')}>
                     {new Intl.DateTimeFormat(lang === 'ar' ? 'ar' : 'en', {
                       dateStyle: 'long',
@@ -309,6 +311,24 @@ export default function OrderDetailPage(): ReactElement {
                   </time>
                 </div>
               </div>
+              {order.centerVisionSynced === false && (
+                <p role="status">
+                  {pick({
+                    en: 'Live tracking is unavailable. The last saved status is shown.',
+                    ar: 'التتبّع المباشر مش متاح توا. المعروض آخر حالة محفوظة.',
+                  })}
+                </p>
+              )}
+              {Boolean(order.verifiedAt) && (
+                <p className="order-detail-verified">
+                  {pick({ en: 'Last verified', ar: 'آخر تحقّق' })}{' '}
+                  <time dateTime={String(order.verifiedAt)}>
+                    {new Date(String(order.verifiedAt)).toLocaleString(
+                      lang === 'ar' ? 'ar-LY' : 'en',
+                    )}
+                  </time>
+                </p>
+              )}
               <dl className="order-detail-status">
                 <div>
                   <dt>{pick({ en: 'Order status', ar: 'حالة الطلب' })}</dt>
@@ -322,18 +342,11 @@ export default function OrderDetailPage(): ReactElement {
                   <dt>{pick({ en: 'Fulfillment status', ar: 'حالة التنفيذ' })}</dt>
                   <dd>{String(fulfillment?.label || '')}</dd>
                 </div>
-                {shipmentStatus && (
-                  <div>
-                    <dt>{pick({ en: 'Shipping status', ar: 'حالة الشحن' })}</dt>
-                    <dd>{shipmentStatus.label}</dd>
-                  </div>
-                )}
-                {Boolean(latestShipment?.trackingNumber) && (
-                  <div>
-                    <dt>{pick({ en: 'Tracking number', ar: 'رقم تتبع الشحنة' })}</dt>
-                    <dd>{String(latestShipment?.trackingNumber)}</dd>
-                  </div>
-                )}
+                <OrderShipments
+                  lang={lang === 'ar' ? 'ar' : 'en'}
+                  shipment={order.shipment}
+                  shipments={order.shipments}
+                />
                 <div>
                   <dt>{pick({ en: 'Payment method', ar: 'طريقة الدفع' })}</dt>
                   <dd>
