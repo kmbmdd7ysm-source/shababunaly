@@ -10,6 +10,7 @@ import {
   guestContext,
   prepareCheckout,
   rememberCheckout,
+  verifyCheckout,
 } from '../services/checkoutRecovery';
 import { SITE } from '../config';
 import { resolveShipping, SHIPPING_MESSAGES } from '../config/shipping';
@@ -440,14 +441,6 @@ export default function CheckoutPage(): ReactElement {
     const trustedOrderStatus = String(trusted.orderStatus);
     const trustedPaymentStatus = String(trusted.paymentStatus);
     const guestAccessToken = String(result?.accessToken || '').trim();
-    if (guestAccessToken) {
-      try {
-        sessionStorage.setItem(`shababuna-order-access:${confirmedNumber}`, guestAccessToken);
-      } catch {
-        /* Tracking can still be unlocked later with order number + email. */
-      }
-    }
-
     return {
       number: confirmedNumber,
       accessToken: guestAccessToken || null,
@@ -535,7 +528,29 @@ export default function CheckoutPage(): ReactElement {
         unknown
       >;
       if (activeScope.current !== scope) return;
-      rememberCheckout(snapshot, String(confirmation.number));
+      const number = String(confirmation.number);
+      const verified = await verifyCheckout({ ...snapshot, number }, auth.user?.id || null);
+      if (activeScope.current !== scope) return;
+      if (verified === 'unknown' || verified === 'cancelled' || verified === 'failed') {
+        setFailed(
+          pick({
+            en: 'We could not confirm this checkout. Your bag is unchanged. Check the original account and order status before trying again.',
+            ar: 'ما قدرناش نأكّد الطلب. سلّتك ما تغيّرتش. راجع الحساب الأصلي وحالة الطلب قبل ما تعاود المحاولة.',
+          }),
+        );
+        return;
+      }
+      rememberCheckout(snapshot, number);
+      if (confirmation.accessToken && !auth.user?.id) {
+        try {
+          sessionStorage.setItem(
+            `shababuna-order-access:${number}`,
+            String(confirmation.accessToken),
+          );
+        } catch {
+          /* Tracking can still be unlocked later with order number + email. */
+        }
+      }
       trackEvent('order_created', {
         value: total,
         currency: SITE.currency,
@@ -557,6 +572,7 @@ export default function CheckoutPage(): ReactElement {
             idempotencyKey: idempotencyRef.current,
             customerEmail: form.email,
           });
+          if (activeScope.current !== scope) return;
           if (session?.url) {
             trackEvent('payment_session_opened', {
               payment_method: paymentMethod,
@@ -568,6 +584,7 @@ export default function CheckoutPage(): ReactElement {
             return;
           }
         } catch (paymentError) {
+          if (activeScope.current !== scope) return;
           reportClientError(paymentError, { source: 'checkout_payment_session' });
           trackEvent('payment_failed', {
             payment_method: paymentMethod,
@@ -600,14 +617,10 @@ export default function CheckoutPage(): ReactElement {
         { value: total, currency: SITE.currency, payment_plan: confirmation.paymentPlan },
       );
       setOrderConfirmed({ ...confirmation, paymentMethod });
-      if (
-        confirmation.source === 'cloud' &&
-        (confirmation.paymentStatus === 'paid' ||
-          (paymentMethod === 'cash' && confirmation.orderStatus === 'confirmed') ||
-          confirmation.shippingQuoteRequired)
-      )
-        settleCheckout(snapshot, String(confirmation.number));
+      if (verified === 'paid' || verified === 'received' || verified === 'quote')
+        settleCheckout(snapshot, number);
     } catch (error) {
+      if (activeScope.current !== scope) return;
       reportClientError(error, { source: 'checkout_order_creation' });
       trackEvent('checkout_failed', {
         stage: 'trusted_order_creation',

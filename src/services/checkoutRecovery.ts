@@ -123,3 +123,33 @@ export function outcome(data: Record<string, unknown>, number: string): Outcome 
     ? 'pending'
     : 'unknown';
 }
+
+// A native session cookie may have changed in a different tab since submission.
+// Check it again against the exact accepted request before revealing a receipt.
+export async function verifyCheckout(
+  pending: Pick<Snapshot, 'owner' | 'requestId'> & { number: string },
+  accountId: string | null,
+  signal?: AbortSignal,
+): Promise<Outcome> {
+  if (pending.owner !== checkoutOwner(accountId) || !pending.requestId) return 'unknown';
+  try {
+    const response = await fetch('/api/checkout-verification', {
+      method: 'POST',
+      credentials: 'same-origin',
+      cache: 'no-store',
+      signal: signal ?? null,
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        orderNumber: pending.number,
+        requestId: pending.requestId,
+        accountId,
+        guestContext: accountId ? undefined : guestContext(),
+      }),
+    });
+    if (!response.ok) return 'unknown';
+    const data = await response.json();
+    return signal?.aborted ? 'unknown' : outcome(data, pending.number);
+  } catch {
+    return 'unknown';
+  }
+}

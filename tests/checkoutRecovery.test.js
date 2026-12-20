@@ -144,3 +144,44 @@ test('repeat cart synchronization preserves the line identity and latest quantit
     assert.deepEqual(mergeCart(restored, restored).items, restored);
   }
 });
+
+test('a late intake response requires fresh proof for this request and active account', async (t) => {
+  const { verifyCheckout } = await import('../src/services/checkoutRecovery.ts');
+  const pending = { owner: checkoutOwner('alice'), number, requestId: crypto.randomUUID() };
+  const controller = new AbortController();
+  const receipt = {
+    ok: true,
+    orderNumber: number,
+    orderStatus: 'confirmed',
+    method: 'cash',
+    paymentStatus: 'unpaid',
+  };
+  const calls = [];
+  const responses = [
+    new Response(null, { status: 409 }),
+    Response.json({ ...receipt, orderNumber: 'SHB-20261219-0000000' }),
+    Response.json(receipt),
+    Response.json(receipt),
+  ];
+  t.mock.method(globalThis, 'fetch', async (url, init) => {
+    calls.push([url, init.credentials, init.cache, JSON.parse(init.body)]);
+    return responses.shift();
+  });
+  assert.equal(await verifyCheckout(pending, 'bob'), 'unknown');
+  assert.equal(await verifyCheckout(pending, null), 'unknown');
+  assert.equal(calls.length, 0);
+  assert.equal(await verifyCheckout(pending, 'alice'), 'unknown');
+  assert.equal(await verifyCheckout(pending, 'alice'), 'unknown');
+  assert.equal(await verifyCheckout(pending, 'alice'), 'received');
+  const stale = verifyCheckout(pending, 'alice', controller.signal);
+  controller.abort();
+  assert.equal(await stale, 'unknown');
+  assert.equal(calls.length, 4);
+  for (const call of calls)
+    assert.deepEqual(call, [
+      '/api/checkout-verification',
+      'same-origin',
+      'no-store',
+      { orderNumber: number, requestId: pending.requestId, accountId: 'alice' },
+    ]);
+});

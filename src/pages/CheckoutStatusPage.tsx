@@ -5,8 +5,7 @@ import { useCart } from '../context/CartContext';
 import { useAuth } from '../context/AuthContext';
 import {
   checkoutOwner,
-  guestContext,
-  outcome,
+  verifyCheckout,
   pendingCheckout,
   type Outcome,
 } from '../services/checkoutRecovery';
@@ -47,32 +46,11 @@ export default function CheckoutStatusPage({ status = 'success' }) {
     const pending = pendingCheckout(owner);
     if (!pending || !ref || pending.number !== ref) return;
     const controller = new AbortController();
-    async function verify() {
-      if (!pending) return;
-      try {
-        const response = await fetch('/api/checkout-verification', {
-          method: 'POST',
-          credentials: 'same-origin',
-          cache: 'no-store',
-          signal: controller.signal,
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            orderNumber: pending.number,
-            requestId: pending.requestId,
-            accountId,
-            guestContext: accountId ? undefined : guestContext(),
-          }),
-        });
-        if (!response.ok) return;
-        const state = outcome(await response.json(), pending.number);
-        if (controller.signal.aborted || state === 'unknown') return;
-        setResult({ owner, state, number: pending.number, ref });
-        if (state === 'paid' || state === 'received') settleCheckout(pending, pending.number);
-      } catch {
-        /* Verification can be retried via order tracking. */
-      }
-    }
-    void verify();
+    void verifyCheckout(pending, accountId, controller.signal).then((state) => {
+      if (controller.signal.aborted || state === 'unknown') return;
+      setResult({ owner, state, number: pending.number, ref });
+      if (state === 'paid' || state === 'received') settleCheckout(pending, pending.number);
+    });
     return () => controller.abort();
   }, [accountId, auth.loading, cancelled, hydrated, owner, ref, settleCheckout]);
   const verified =

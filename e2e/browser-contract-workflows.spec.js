@@ -90,6 +90,30 @@ async function fillAddress(page, country = 'Libya') {
   await page.getByRole('checkbox', { name: /I agree to the Terms/i }).check();
 }
 async function mockOrder(page, capture, overrides = {}) {
+  await page.route('**/api/checkout-verification', (route) => {
+    const proof = route.request().postDataJSON();
+    const entry = capture.at(-1);
+    const number = `SHB-20260802-${String(capture.length).padStart(7, '0')}`;
+    if (
+      !entry ||
+      proof.requestId !== entry.idempotencyKey ||
+      proof.orderNumber !== number ||
+      proof.accountId !== entry.accountId ||
+      proof.guestContext !== entry.guestContext
+    )
+      return route.fulfill({ status: 404, json: { ok: false } });
+    return route.fulfill({
+      json: {
+        ok: true,
+        orderNumber: number,
+        orderStatus: 'awaiting_payment',
+        paymentStatus: 'pending',
+        method: entry.paymentMethod,
+        plan: entry.paymentPlan,
+        quote: entry.shippingQuoteRequired,
+      },
+    });
+  });
   await page.route('**/api/order-intake', async (route) => {
     const body = route.request().postDataJSON();
     const shipping = body.shipping || {};

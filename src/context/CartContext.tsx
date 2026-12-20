@@ -14,7 +14,7 @@ import { STORAGE_KEYS } from '../config.ts';
 import { trackEvent } from '../utils/analytics.ts';
 import { useAuth } from './AuthContext';
 import { useCatalog } from './CatalogContext';
-import { readScoped, writeScoped, createChannel } from '../services/sync/storage.ts';
+import { readScoped, writeScoped, createChannel, scopeKey } from '../services/sync/storage.ts';
 import { cartRequiresPhysicalShipping, type FulfillmentItem } from '../utils/fulfillment.ts';
 import {
   getVariantPurchaseLimit,
@@ -205,6 +205,9 @@ export function CartProvider({ children }: { children?: ReactNode }) {
     [hydrationReady, setHydrationReady] = useState(false);
   const priorScope = useRef<string | null | symbol>(Symbol('initial'));
   const channel = useRef<ReturnType<typeof createChannel> | null>(null);
+  // A delayed render of a channel message must never write the same snapshot
+  // back over a later edit or a checkout that already settled in another tab.
+  const storedSnapshots = useRef(new WeakSet<CartItem[]>());
   const ready = useRef(false);
   const hydrationVersion = useRef(0);
   useEffect(() => {
@@ -246,16 +249,30 @@ export function CartProvider({ children }: { children?: ReactNode }) {
   }, [catalog.products, hydrationReady]);
   useEffect(() => {
     channel.current?.close();
-    channel.current = createChannel('shababuna-cart-channel', (msg) => {
-      if (msg.type === 'cart' && msg.scope === checkoutOwner(scope)) {
-        const latest = readScoped<CartItem[]>(STORAGE_KEYS.cart, scope, []);
-        if (Array.isArray(latest)) dispatch({ type: 'REPLACE', items: latest });
+    const readLatest = () => {
+      const latest = readScoped<CartItem[]>(STORAGE_KEYS.cart, scope, []);
+      if (Array.isArray(latest)) {
+        storedSnapshots.current.add(latest);
+        dispatch({ type: 'REPLACE', items: latest });
       }
+    };
+    // Use the cart write itself as well as the channel. A checkout tab can
+    // leave before sending a notification. Always read the newest revision.
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === scopeKey(STORAGE_KEYS.cart, scope)) readLatest();
+    };
+    window.addEventListener('storage', onStorage);
+    channel.current = createChannel('shababuna-cart-channel', (msg) => {
+      if (msg.type === 'cart' && msg.scope === checkoutOwner(scope)) readLatest();
     });
-    return () => channel.current?.close();
+    return () => {
+      window.removeEventListener('storage', onStorage);
+      channel.current?.close();
+    };
   }, [scope]);
   useEffect(() => {
     if (!hydrationReady || !ready.current) return;
+    if (storedSnapshots.current.has(items)) return;
     if (JSON.stringify(readScoped(STORAGE_KEYS.cart, scope, [])) === JSON.stringify(items)) return;
     if (writeScoped(STORAGE_KEYS.cart, scope, items))
       channel.current?.post('cart', null, { scope: checkoutOwner(scope) });
@@ -268,6 +285,7 @@ export function CartProvider({ children }: { children?: ReactNode }) {
       if (!Array.isArray(latest)) return;
       const next = consumeReceipt(latest, checkoutOwner(scope), snapshot, number);
       if (next !== latest && writeScoped(STORAGE_KEYS.cart, scope, next)) {
+        storedSnapshots.current.add(next);
         dispatch({ type: 'REPLACE', items: next });
         channel.current?.post('cart', null, { scope: checkoutOwner(scope) });
       }
