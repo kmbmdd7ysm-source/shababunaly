@@ -30,9 +30,11 @@ export default function MediaLightbox({
     dialog.current?.focus();
     const key = (e: KeyboardEvent) => {
       if (e.key === 'Tab' && dialog.current) {
-        const enabled = Array.from(dialog.current.querySelectorAll<HTMLButtonElement>('button:not(:disabled)')).filter(button=>button.getClientRects().length);
-        const current = enabled.findIndex(button=>button===document.activeElement);
-        if(current<0 || (e.shiftKey ? current===0 : current===enabled.length-1)){
+        const enabled = Array.from(
+          dialog.current.querySelectorAll<HTMLButtonElement>('button:not(:disabled)'),
+        ).filter((button) => button.getClientRects().length);
+        const current = enabled.findIndex((button) => button === document.activeElement);
+        if (current < 0 || (e.shiftKey ? current === 0 : current === enabled.length - 1)) {
           e.preventDefault();
           (e.shiftKey ? enabled.at(-1) : enabled[0])?.focus();
         }
@@ -68,10 +70,18 @@ export default function MediaLightbox({
       ref={dialog}
       tabIndex={-1}
     >
-      <button className="lightbox-close" onClick={onClose} aria-label={pick({ en: 'Close', ar: 'إغلاق' })}>
+      <button
+        className="lightbox-close"
+        onClick={onClose}
+        aria-label={pick({ en: 'Close', ar: 'إغلاق' })}
+      >
         <Icon name="close" />
       </button>
-      <button className="lightbox-nav prev" onClick={prev} aria-label={pick({ en: 'Previous', ar: 'السابق' })}>
+      <button
+        className="lightbox-nav prev"
+        onClick={prev}
+        aria-label={pick({ en: 'Previous', ar: 'السابق' })}
+      >
         <Icon name="previous" />
       </button>
       <div
@@ -108,17 +118,27 @@ export default function MediaLightbox({
           decoding="async"
         />
       </div>
-      <button className="lightbox-nav next" onClick={next} aria-label={pick({ en: 'Next', ar: 'التالي' })}>
+      <button
+        className="lightbox-nav next"
+        onClick={next}
+        aria-label={pick({ en: 'Next', ar: 'التالي' })}
+      >
         <Icon name="next" />
       </button>
       <div className="lightbox-tools">
-        <button onClick={() => setZoom((z) => Math.max(1, z - 0.25))} aria-label={pick({ en: 'Zoom out', ar: 'تصغير' })}>
+        <button
+          onClick={() => setZoom((z) => Math.max(1, z - 0.25))}
+          aria-label={pick({ en: 'Zoom out', ar: 'تصغير' })}
+        >
           <Icon name="minus" />
         </button>
         <span>
           {i + 1} / {items.length}
         </span>
-        <button onClick={() => setZoom((z) => Math.min(3, z + 0.25))} aria-label={pick({ en: 'Zoom in', ar: 'تكبير' })}>
+        <button
+          onClick={() => setZoom((z) => Math.min(3, z + 0.25))}
+          aria-label={pick({ en: 'Zoom in', ar: 'تكبير' })}
+        >
           <Icon name="plus" />
         </button>
       </div>

@@ -50,16 +50,14 @@ export default async function handler(req: ApiReq, res: ApiRes) {
         guestAccessToken = null;
       }
     }
-    return res
-      .status(created.duplicate ? 200 : 201)
-      .json({
-        ok: true,
-        order,
-        duplicate: created.duplicate,
-        guestAccessToken,
-        notification: 'queued',
-        centerVision: 'accepted',
-      });
+    return res.status(created.duplicate ? 200 : 201).json({
+      ok: true,
+      order,
+      duplicate: created.duplicate,
+      guestAccessToken,
+      notification: 'queued',
+      centerVision: 'accepted',
+    });
   } catch (error) {
     const code = error instanceof Error ? error.message : '';
     if (code === 'order_conflict') return res.status(409).json({ ok: false, error: code });

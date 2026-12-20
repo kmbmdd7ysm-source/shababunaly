@@ -2,13 +2,20 @@ import { describe, expect, it } from './test-api.js';
 import { catalogProducts, products, lhaStoreProducts } from '../src/data/products.ts';
 import { categories } from '../src/data/categories.ts';
 import { products as sourceLhaProducts } from '../src/data/lhaProducts.ts';
-import { getProductPublishIssues, hasRealProductMedia, isProductVisible } from '../src/utils/productEligibility.ts';
+import {
+  getProductPublishIssues,
+  hasRealProductMedia,
+  isProductVisible,
+} from '../src/utils/productEligibility.ts';
 
 describe('SHABABUNA catalogue', () => {
   it('reports the real publication blocker for every active hidden placeholder', () => {
-    const hidden = catalogProducts.filter(item=>item.status==='active'&&!isProductVisible(item)&&!hasRealProductMedia(item));
-    expect(hidden.length>0).toBe(true);
-    for(const item of hidden)expect(getProductPublishIssues(item)).toContain('unapproved_primary_media');
+    const hidden = catalogProducts.filter(
+      (item) => item.status === 'active' && !isProductVisible(item) && !hasRealProductMedia(item),
+    );
+    expect(hidden.length > 0).toBe(true);
+    for (const item of hidden)
+      expect(getProductPublishIssues(item)).toContain('unapproved_primary_media');
   });
   it('contains every required shop department', () => {
     expect(categories.map((category) => category.slug)).toEqual(

@@ -187,14 +187,12 @@ describe('remaining special-request branches', { concurrency: false }, () => {
     const image = { name: 'product.png', mime: 'image/png', role: 'product_image', base64: png };
     vi.stubGlobal(
       'fetch',
-      vi
-        .fn()
-        .mockImplementation(async (url) => {
-          const target = String(url);
-          if (target.includes('consume_edge_rate_limit')) return reply(true);
-          if (target.includes('challenges.cloudflare.com')) return reply({ success: true });
-          return reply([]);
-        }),
+      vi.fn().mockImplementation(async (url) => {
+        const target = String(url);
+        if (target.includes('consume_edge_rate_limit')) return reply(true);
+        if (target.includes('challenges.cloudflare.com')) return reply({ success: true });
+        return reply([]);
+      }),
     );
     let res = resMock();
     await specialRequest(
@@ -202,7 +200,7 @@ describe('remaining special-request branches', { concurrency: false }, () => {
       res,
     );
     expect(res.statusCode).toBe(503);
-      expect(res.body.error).toBe('secure_file_scanning_unavailable');
+    expect(res.body.error).toBe('secure_file_scanning_unavailable');
     process.env.MALWARE_SCAN_API_URL = 'https://scanner.example';
     process.env.MALWARE_SCAN_API_KEY = 'x'.repeat(20);
     process.env.NODE_ENV = 'test';

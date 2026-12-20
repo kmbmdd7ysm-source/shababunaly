@@ -51,27 +51,39 @@ const MODULE_ICONS = {
 };
 export default function OperationsPage(): ReactElement | null {
   const auth = useAuth();
-  const { pick,lang } = useLanguage();
+  const { pick, lang } = useLanguage();
   if (auth.loading) return null;
   if (!auth.user) return <Navigate to="/account?returnTo=/operations/dashboard" replace />;
   if (!isStaffUser(auth.user)) return <Navigate to="/account" replace />;
-  const workspace=String(import.meta.env.VITE_SHABABUNA_OPERATIONS_ORIGIN || '').trim();
-  if(/^https:\/\/[a-z0-9.-]+\/?$/i.test(workspace)){
-    return <section className="gw-command-frame">
-      <h1>{pick({en:'Shababuna operations',ar:'عمليات شبابنا'})}</h1>
-      <p>{pick({en:'Open the staff workspace to manage online orders, stock and customer requests.',ar:'افتح مساحة الموظفين لإدارة الطلبات والمخزون وطلبات العملاء.'})}</p>
-      <a className="btn-primary" href={new URL('/'+lang+'/app/shababuna',workspace).href} rel="noreferrer">{pick({en:'Open staff workspace',ar:'فتح مساحة الموظفين'})}</a>
-    </section>;
+  const workspace = String(import.meta.env.VITE_SHABABUNA_OPERATIONS_ORIGIN || '').trim();
+  if (/^https:\/\/[a-z0-9.-]+\/?$/i.test(workspace)) {
+    return (
+      <section className="gw-command-frame">
+        <h1>{pick({ en: 'Shababuna operations', ar: 'عمليات شبابنا' })}</h1>
+        <p>
+          {pick({
+            en: 'Open the staff workspace to manage online orders, stock and customer requests.',
+            ar: 'افتح مساحة الموظفين لإدارة الطلبات والمخزون وطلبات العملاء.',
+          })}
+        </p>
+        <a
+          className="btn-primary"
+          href={new URL('/' + lang + '/app/shababuna', workspace).href}
+          rel="noreferrer"
+        >
+          {pick({ en: 'Open staff workspace', ar: 'فتح مساحة الموظفين' })}
+        </a>
+      </section>
+    );
   }
   const role = getStaffRole(auth.user);
-  const roleLabel =
-    {
-      customer: { en: 'Customer', ar: 'عميل' },
-      sales: { en: 'Sales', ar: 'مبيعات' },
-      operations: { en: 'Operations', ar: 'العمليات' },
-      admin: { en: 'Admin', ar: 'مشرف' },
-      super_admin: { en: 'Super Admin', ar: 'مشرف عام' },
-    }[role] || { en: role || 'Staff', ar: 'موظف' };
+  const roleLabel = {
+    customer: { en: 'Customer', ar: 'عميل' },
+    sales: { en: 'Sales', ar: 'مبيعات' },
+    operations: { en: 'Operations', ar: 'العمليات' },
+    admin: { en: 'Admin', ar: 'مشرف' },
+    super_admin: { en: 'Super Admin', ar: 'مشرف عام' },
+  }[role] || { en: role || 'Staff', ar: 'موظف' };
   const moduleLabels: Record<string, { en: string; ar: string }> = {
     dashboard: { en: 'Dashboard', ar: 'لوحة التحكم' },
     orders: { en: 'Orders', ar: 'الطلبات' },
@@ -108,9 +120,7 @@ export default function OperationsPage(): ReactElement | null {
           {links.map((name) => (
             <NavLink key={name} to={`/operations/${name}`} className="gw-command-module">
               <Icon name={(MODULE_ICONS as Record<string, string>)[name] || 'grid'} />
-              <span>
-                {pick(moduleLabels[name] || { en: name, ar: name })}
-              </span>
+              <span>{pick(moduleLabels[name] || { en: name, ar: name })}</span>
             </NavLink>
           ))}
         </nav>

@@ -119,7 +119,8 @@ const catalogContext = read('src/context/CatalogContext.tsx');
 record(
   'cloud:authoritative-no-static-resurrection',
   catalogContext.includes('storeProducts(BASE_PRODUCTS, result.variants)') &&
-    catalogContext.includes('if (!variants.length) return []') && catalogContext.includes('return authoritative ? [] : baseProducts'),
+    catalogContext.includes('if (!variants.length) return []') &&
+    catalogContext.includes('return authoritative ? [] : baseProducts'),
 );
 record(
   'cloud:lha-stock-from-db',

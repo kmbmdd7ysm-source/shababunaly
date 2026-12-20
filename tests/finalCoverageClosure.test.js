@@ -806,11 +806,13 @@ describe(
       delete process.env.MALWARE_SCAN_API_KEY;
       vi.stubGlobal(
         'fetch',
-        vi.fn().mockImplementation(async (url) =>
-          String(url).includes('challenges.cloudflare.com')
-            ? reply({ success: true })
-            : reply(true),
-        ),
+        vi
+          .fn()
+          .mockImplementation(async (url) =>
+            String(url).includes('challenges.cloudflare.com')
+              ? reply({ success: true })
+              : reply(true),
+          ),
       );
       const body = {
         turnstileToken: 'live-token',

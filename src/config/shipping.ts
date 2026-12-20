@@ -147,7 +147,9 @@ export function resolveShipping(
     countryCode: code,
     amount: rate.amount,
     currency: rate.currency,
-    canonicalAmount: Money.fromMajor(rate.amount,rate.currency).convert('USD',safeRate(usdToLydRate)).toMajor(),
+    canonicalAmount: Money.fromMajor(rate.amount, rate.currency)
+      .convert('USD', safeRate(usdToLydRate))
+      .toMajor(),
     originalRate: rate,
     freeShippingEligible: false,
   });

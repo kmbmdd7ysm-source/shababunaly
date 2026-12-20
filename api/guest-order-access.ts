@@ -115,7 +115,8 @@ export default async function handler(req: ApiReq, res: ApiRes) {
     if (!orderNumber) return res.status(200).json({ ok: true, order: null });
 
     const order = await readNativeOrder(orderNumber);
-    if (!order || order.user_id || order.owner_kind === 'account') return res.status(200).json({ ok: true, order: null });
+    if (!order || order.user_id || order.owner_kind === 'account')
+      return res.status(200).json({ ok: true, order: null });
 
     const existing = verifyGuestOrderToken(body.accessToken, orderNumber);
     const storedEmail = orderEmail(order);

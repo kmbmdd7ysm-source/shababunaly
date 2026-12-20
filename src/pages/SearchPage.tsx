@@ -11,7 +11,10 @@ import '../styles/design/phase2-search.css';
 import '../styles/design/phase2-commerce.css';
 
 const parseCsvParam = (params: URLSearchParams, key: string): string[] =>
-  (params.get(key) || '').split(',').map((value) => value.trim()).filter(Boolean);
+  (params.get(key) || '')
+    .split(',')
+    .map((value) => value.trim())
+    .filter(Boolean);
 
 export default function SearchPage(): ReactElement {
   const { pick } = useLanguage();
@@ -43,13 +46,17 @@ export default function SearchPage(): ReactElement {
   };
 
   const toggleType = (value: string) => {
-    const next = types.includes(value) ? types.filter((entry) => entry !== value) : [...types, value];
+    const next = types.includes(value)
+      ? types.filter((entry) => entry !== value)
+      : [...types, value];
     setTypes(next);
     writeParams(query, next, brands);
   };
 
   const toggleBrand = (value: string) => {
-    const next = brands.includes(value) ? brands.filter((entry) => entry !== value) : [...brands, value];
+    const next = brands.includes(value)
+      ? brands.filter((entry) => entry !== value)
+      : [...brands, value];
     setBrands(next);
     writeParams(query, types, next);
   };
@@ -65,7 +72,10 @@ export default function SearchPage(): ReactElement {
     <>
       <Seo
         title={pick({ en: 'Search', ar: 'البحث' })}
-        description={pick({ en: 'Search Shababuna products and pages.', ar: 'ابحث في منتجات وصفحات شبابنا.' })}
+        description={pick({
+          en: 'Search Shababuna products and pages.',
+          ar: 'ابحث في منتجات وصفحات شبابنا.',
+        })}
         path="/search"
         noindex
       />
@@ -91,7 +101,9 @@ export default function SearchPage(): ReactElement {
             />
             <button type="submit">{pick({ en: 'Search', ar: 'بحث' })}</button>
           </form>
-          <p aria-live="polite">{results.total} {pick({ en: 'results', ar: 'نتيجة' })}</p>
+          <p aria-live="polite">
+            {results.total} {pick({ en: 'results', ar: 'نتيجة' })}
+          </p>
         </div>
       </header>
 
@@ -107,17 +119,26 @@ export default function SearchPage(): ReactElement {
               className={types.includes(type) ? 'is-active' : ''}
               onClick={() => toggleType(type)}
             >
-              {type === 'products' ? pick({ en: 'Products', ar: 'المنتجات' }) : pick({ en: 'Pages', ar: 'الصفحات' })}
+              {type === 'products'
+                ? pick({ en: 'Products', ar: 'المنتجات' })
+                : pick({ en: 'Pages', ar: 'الصفحات' })}
             </button>
           ))}
         </div>
         {facets.brands.length > 1 ? (
           <details className="s2-search-brand-filter">
-            <summary>{pick({ en: 'Brands', ar: 'البراندات' })}{brands.length ? ` (${brands.length})` : ''}</summary>
+            <summary>
+              {pick({ en: 'Brands', ar: 'البراندات' })}
+              {brands.length ? ` (${brands.length})` : ''}
+            </summary>
             <div>
               {(facets.brands as string[]).filter(Boolean).map((brand) => (
                 <label key={brand}>
-                  <input type="checkbox" checked={brands.includes(brand)} onChange={() => toggleBrand(brand)} />
+                  <input
+                    type="checkbox"
+                    checked={brands.includes(brand)}
+                    onChange={() => toggleBrand(brand)}
+                  />
                   <span>{brand}</span>
                 </label>
               ))}
@@ -131,16 +152,29 @@ export default function SearchPage(): ReactElement {
           <section className="s2-search-page-empty">
             <h1>{pick({ en: 'Search Shababuna.', ar: 'ابحث في شبابنا.' })}</h1>
             <div>
-              <Link to="/discover/new-this-week">{pick({ en: 'New this week', ar: 'جديد هذا الأسبوع' })}</Link>
-              <Link to="/discover/trending-now">{pick({ en: 'Trending now', ar: 'الرائج الآن' })}</Link>
-              <Link to="/discover/performance-picks">{pick({ en: 'Performance picks', ar: 'اختيارات الأداء' })}</Link>
+              <Link to="/discover/new-this-week">
+                {pick({ en: 'New this week', ar: 'جديد هذا الأسبوع' })}
+              </Link>
+              <Link to="/discover/trending-now">
+                {pick({ en: 'Trending now', ar: 'الرائج الآن' })}
+              </Link>
+              <Link to="/discover/performance-picks">
+                {pick({ en: 'Performance picks', ar: 'اختيارات الأداء' })}
+              </Link>
             </div>
           </section>
         ) : results.total === 0 ? (
           <section className="s2-search-page-empty">
             <h1>{pick({ en: 'No results.', ar: 'لا توجد نتائج.' })}</h1>
-            <p>{pick({ en: 'Try another term or send us the product.', ar: 'جرب كلمة ثانية أو ابعتلنا المنتج.' })}</p>
-            <Link to="/special-request">{pick({ en: 'Send a product request', ar: 'أرسل طلب منتج' })}</Link>
+            <p>
+              {pick({
+                en: 'Try another term or send us the product.',
+                ar: 'جرب كلمة ثانية أو ابعتلنا المنتج.',
+              })}
+            </p>
+            <Link to="/special-request">
+              {pick({ en: 'Send a product request', ar: 'أرسل طلب منتج' })}
+            </Link>
           </section>
         ) : (
           <>
@@ -151,13 +185,18 @@ export default function SearchPage(): ReactElement {
                   <span>{results.products.length}</span>
                 </div>
                 <div className="s2-product-grid">
-                  {results.products.map((product, index) => <ProductCard key={product.id} product={product} eager={index < 8} />)}
+                  {results.products.map((product, index) => (
+                    <ProductCard key={product.id} product={product} eager={index < 8} />
+                  ))}
                 </div>
               </section>
             ) : null}
 
             {results.pages.length ? (
-              <section className="s2-search-result-section s2-search-pages" aria-labelledby="s2-search-pages">
+              <section
+                className="s2-search-result-section s2-search-pages"
+                aria-labelledby="s2-search-pages"
+              >
                 <div className="s2-section__head">
                   <h2 id="s2-search-pages">{pick({ en: 'Pages', ar: 'الصفحات' })}</h2>
                   <span>{results.pages.length}</span>

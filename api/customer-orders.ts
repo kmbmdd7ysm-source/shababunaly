@@ -56,17 +56,15 @@ export default async function handler(req: Request, res: Response) {
     )
       throw new Error('invalid_history');
     const orders = result.orders.map((row) => ({ ...verifiedOrder(row), user_id: session.id }));
-    return res
-      .status(200)
-      .json({
-        ok: true,
-        orders,
-        total: result.total,
-        unavailable: result.unavailable,
-        page,
-        snapshot: result.snapshot,
-        hasLegacy: Boolean(process.env.BLOB_READ_WRITE_TOKEN),
-      });
+    return res.status(200).json({
+      ok: true,
+      orders,
+      total: result.total,
+      unavailable: result.unavailable,
+      page,
+      snapshot: result.snapshot,
+      hasLegacy: Boolean(process.env.BLOB_READ_WRITE_TOKEN),
+    });
   } catch {
     return res.status(503).json({ ok: false, error: 'orders_unavailable' });
   }

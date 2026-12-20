@@ -22,17 +22,15 @@ export default async function handler(req: Request, res: Response) {
     const result = await store('order', { number, principal, requestId: body.requestId });
     if (!result.order) return res.status(404).json({ ok: false });
     const row = verifiedOrder(result.order, number);
-    return res
-      .status(200)
-      .json({
-        ok: true,
-        orderNumber: number,
-        orderStatus: row.order_status,
-        paymentStatus: row.payment_status,
-        method: row.payment_method,
-        plan: row.payment_plan,
-        quote: row.shipping_quote_required === true,
-      });
+    return res.status(200).json({
+      ok: true,
+      orderNumber: number,
+      orderStatus: row.order_status,
+      paymentStatus: row.payment_status,
+      method: row.payment_method,
+      plan: row.payment_plan,
+      quote: row.shipping_quote_required === true,
+    });
   } catch {
     return res.status(503).json({ ok: false });
   }

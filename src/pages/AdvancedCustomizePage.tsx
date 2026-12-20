@@ -49,7 +49,6 @@ import ModelStep from '../components/custom/studio/ModelStep';
 import DesignStep from '../components/custom/studio/DesignStep';
 import RosterStep from '../components/custom/studio/RosterStep';
 
-
 function asRecord(value: unknown): Record<string, unknown> {
   return (value && typeof value === 'object' ? value : {}) as Record<string, unknown>;
 }
@@ -149,13 +148,17 @@ export default function CustomizePage(): ReactElement {
     ?.user_metadata || {}) as Record<string, unknown>;
   const [params] = useSearchParams();
   const requestedDesignId = params.get('design');
-  const initialType = CUSTOM_PRODUCT_TYPES.find(item=>item.key===params.get("type"))?.key ||
-    productTypeFromCatalog(params.get('product'), getProduct as (slug: string) => Record<string, unknown> | undefined) ||
+  const initialType =
+    CUSTOM_PRODUCT_TYPES.find((item) => item.key === params.get('type'))?.key ||
+    productTypeFromCatalog(
+      params.get('product'),
+      getProduct as (slug: string) => Record<string, unknown> | undefined,
+    ) ||
     DEFAULT_CUSTOM_DESIGN.productType;
   const initialProduct = getCustomProductType(initialType);
   const [step, setStep] = useState('product');
-  const [modelRequested,setModelRequested]=useState(false);
-  const previewApproved=import.meta.env.VITE_SHABABUNA_3D_PREVIEW==='true';
+  const [modelRequested, setModelRequested] = useState(false);
+  const previewApproved = import.meta.env.VITE_SHABABUNA_3D_PREVIEW === 'true';
   const [design, setDesign] = useState<Record<string, unknown>>({
     ...(DEFAULT_CUSTOM_DESIGN as Record<string, unknown>),
     productType: initialType,
@@ -187,7 +190,10 @@ export default function CustomizePage(): ReactElement {
     () => getCustomProductType(String(design.productType || '')),
     [design.productType],
   );
-  const normalizedRoster = useMemo(() => normalizeRoster(roster as import("../data/customization").RosterInput[]), [roster]);
+  const normalizedRoster = useMemo(
+    () => normalizeRoster(roster as import('../data/customization').RosterInput[]),
+    [roster],
+  );
   const rosterErrors = normalizedRoster.reduce(
     (sum: number, row: { errors?: unknown[] }) => sum + (row.errors?.length || 0),
     0,
@@ -279,7 +285,11 @@ export default function CustomizePage(): ReactElement {
     setAutosaveState('waiting');
     const timer = setTimeout(() => {
       setAutosaveState('saving');
-      void autosaveDesignStudio(savedId, design as Record<string, unknown>, design.studio as Record<string, unknown>)
+      void autosaveDesignStudio(
+        savedId,
+        design as Record<string, unknown>,
+        design.studio as Record<string, unknown>,
+      )
         .then(() => setAutosaveState('saved'))
         .catch(() => setAutosaveState('error'));
     }, 1400);
@@ -571,12 +581,18 @@ ${design.notes || ''}`.trim() || `${selected.label.en} customization`,
       const attachments = [...files, ...(rosterFile ? [rosterFile] : [])].slice(0, 5);
       if (result.persisted === false) {
         setPendingSubmission(null);
-        setStatus(pick({
-          en: `Request ${String(result.quote.quote_number || '')} was delivered by email, but the quote itself is not yet saved in the account system. Our team will follow up; do not create a duplicate.`,
-          ar: `تم توصيل الطلب ${String(result.quote.quote_number || '')} بالبريد، لكن عرض السعر نفسه لم يُحفظ بعد في نظام الحسابات. سيتابع معك فريقنا؛ لا تنشئ طلبًا مكررًا.`,
-        }));
+        setStatus(
+          pick({
+            en: `Request ${String(result.quote.quote_number || '')} was delivered by email, but the quote itself is not yet saved in the account system. Our team will follow up; do not create a duplicate.`,
+            ar: `تم توصيل الطلب ${String(result.quote.quote_number || '')} بالبريد، لكن عرض السعر نفسه لم يُحفظ بعد في نظام الحسابات. سيتابع معك فريقنا؛ لا تنشئ طلبًا مكررًا.`,
+          }),
+        );
       } else {
-        const delivered = await deliverQuoteEmail({ quote: result.quote, quotePayload, attachments });
+        const delivered = await deliverQuoteEmail({
+          quote: result.quote,
+          quotePayload,
+          attachments,
+        });
         setStatus(
           delivered
             ? pick({
@@ -611,7 +627,10 @@ ${design.notes || ''}`.trim() || `${selected.label.en} customization`,
     <>
       <Seo
         title={pick({ en: 'Customize', ar: 'التصميم المخصص' })}
-        description={pick({ en: 'Professional online basketball uniform and team-product design studio by Shababuna.', ar: 'استوديو شبابنا الاحترافي لتصميم أطقم كرة السلة ومنتجات الفرق عبر الإنترنت.' })}
+        description={pick({
+          en: 'Professional online basketball uniform and team-product design studio by Shababuna.',
+          ar: 'استوديو شبابنا الاحترافي لتصميم أطقم كرة السلة ومنتجات الفرق عبر الإنترنت.',
+        })}
         path="/customize/advanced"
       />
       {/* ================================================================
@@ -631,10 +650,19 @@ ${design.notes || ''}`.trim() || `${selected.label.en} customization`,
           <div className="gw-lab-stage-inner">
             {/* Model step: WebGL concept stage commands the viewport.
                 Design+ later: 2D production editor remains available. */}
-            {previewApproved && (step==='model'||step==='design') && <button className="link-btn" type="button" aria-pressed={modelRequested} onClick={()=>setModelRequested(current=>!current)}>
-              {modelRequested ? pick({en:'Use flat preview',ar:'عرض التصميم المسطّح'}):pick({en:'View 3D concept',ar:'عرض النموذج ثلاثي الأبعاد'})}
-            </button>}
-            {previewApproved && modelRequested && (step==='model'||step==='design') ? (
+            {previewApproved && (step === 'model' || step === 'design') && (
+              <button
+                className="link-btn"
+                type="button"
+                aria-pressed={modelRequested}
+                onClick={() => setModelRequested((current) => !current)}
+              >
+                {modelRequested
+                  ? pick({ en: 'Use flat preview', ar: 'عرض التصميم المسطّح' })
+                  : pick({ en: 'View 3D concept', ar: 'عرض النموذج ثلاثي الأبعاد' })}
+              </button>
+            )}
+            {previewApproved && modelRequested && (step === 'model' || step === 'design') ? (
               <Suspense
                 fallback={
                   <p className="gw-garment-help" role="status">
@@ -1027,30 +1055,32 @@ ${design.notes || ''}`.trim() || `${selected.label.en} customization`,
                     type="button"
                     className="btn-secondary"
                     disabled={!savedId || !auth.user?.id}
-                    onClick={() => { void (async () => {
-                      try {
-                        const url = await createSecureDesignShare(
-                          String(savedId || ''),
-                          'comment',
-                          168,
-                        );
-                        setShareUrl(url);
-                        await navigator.clipboard?.writeText(url);
-                        setStatus(
-                          pick({
-                            en: 'Secure design link copied. It expires in seven days.',
-                            ar: 'تم نسخ رابط التصميم الآمن. تنتهي صلاحيته خلال سبعة أيام.',
-                          }),
-                        );
-                      } catch {
-                        setStatus(
-                          pick({
-                            en: 'Save the design and sign in before creating a secure link.',
-                            ar: 'احفظ التصميم وسجّل الدخول قبل إنشاء رابط آمن.',
-                          }),
-                        );
-                      }
-                    })(); }}
+                    onClick={() => {
+                      void (async () => {
+                        try {
+                          const url = await createSecureDesignShare(
+                            String(savedId || ''),
+                            'comment',
+                            168,
+                          );
+                          setShareUrl(url);
+                          await navigator.clipboard?.writeText(url);
+                          setStatus(
+                            pick({
+                              en: 'Secure design link copied. It expires in seven days.',
+                              ar: 'تم نسخ رابط التصميم الآمن. تنتهي صلاحيته خلال سبعة أيام.',
+                            }),
+                          );
+                        } catch {
+                          setStatus(
+                            pick({
+                              en: 'Save the design and sign in before creating a secure link.',
+                              ar: 'احفظ التصميم وسجّل الدخول قبل إنشاء رابط آمن.',
+                            }),
+                          );
+                        }
+                      })();
+                    }}
                   >
                     {pick({ en: 'Secure Share Link', ar: 'رابط مشاركة آمن' })}
                   </button>
@@ -1084,23 +1114,25 @@ ${design.notes || ''}`.trim() || `${selected.label.en} customization`,
                 onBack={() => setStep('design')}
                 onContinue={() => setStep('review')}
               >
-                  <div className="gw-roster-actions roster-actions">
-                    <label className="btn-secondary file-button">
-                      {pick({ en: 'Import CSV/XLSX', ar: 'استيراد CSV/XLSX' })}
-                      <input
-                        type="file"
-                        accept={ROSTER_FILE_ACCEPT}
-                        onChange={(event) => { void importRoster(event.target.files?.[0]); }}
-                      />
-                    </label>
-                    <button
-                      className="btn-secondary"
-                      type="button"
-                      onClick={() => downloadText('shababuna-roster-template.csv', rosterToCsv([]))}
-                    >
-                      {pick({ en: 'Template', ar: 'النموذج' })}
-                    </button>
-                  </div>
+                <div className="gw-roster-actions roster-actions">
+                  <label className="btn-secondary file-button">
+                    {pick({ en: 'Import CSV/XLSX', ar: 'استيراد CSV/XLSX' })}
+                    <input
+                      type="file"
+                      accept={ROSTER_FILE_ACCEPT}
+                      onChange={(event) => {
+                        void importRoster(event.target.files?.[0]);
+                      }}
+                    />
+                  </label>
+                  <button
+                    className="btn-secondary"
+                    type="button"
+                    onClick={() => downloadText('shababuna-roster-template.csv', rosterToCsv([]))}
+                  >
+                    {pick({ en: 'Template', ar: 'النموذج' })}
+                  </button>
+                </div>
                 <div className="roster-table-wrap">
                   <table className="roster-table">
                     <thead>
@@ -1111,7 +1143,9 @@ ${design.notes || ''}`.trim() || `${selected.label.en} customization`,
                         <th>{pick({ en: 'Jersey', ar: 'السيريا' })}</th>
                         <th>{pick({ en: 'Shorts', ar: 'الشورت' })}</th>
                         <th>
-                          <span className="sr-only">{pick({ en: 'Actions', ar: 'الإجراءات' })}</span>
+                          <span className="sr-only">
+                            {pick({ en: 'Actions', ar: 'الإجراءات' })}
+                          </span>
                         </th>
                       </tr>
                     </thead>
@@ -1228,7 +1262,7 @@ ${design.notes || ''}`.trim() || `${selected.label.en} customization`,
               </RosterStep>
             )}
 
-{step === 'review' && (
+            {step === 'review' && (
               <section aria-labelledby="custom-review-title">
                 <p className="section-label">{pick({ en: '04 — REVIEW', ar: '04 — المراجعة' })}</p>
                 <h2 id="custom-review-title" className="section-title">
@@ -1280,7 +1314,12 @@ ${design.notes || ''}`.trim() || `${selected.label.en} customization`,
                     </ul>
                   )}
                 </div>
-                <form className="quote-form studio-review-form" onSubmit={(event) => { void submit(event); }}>
+                <form
+                  className="quote-form studio-review-form"
+                  onSubmit={(event) => {
+                    void submit(event);
+                  }}
+                >
                   <div className="field-row">
                     <label className="field">
                       <span>{pick({ en: 'Name', ar: 'الاسم' })}</span>
@@ -1394,7 +1433,11 @@ ${design.notes || ''}`.trim() || `${selected.label.en} customization`,
                       })}
                     </p>
                   </div>
-                  <TurnstileWidget onToken={setTurnstileToken} language={lang} optionalWhenUnconfigured />
+                  <TurnstileWidget
+                    onToken={setTurnstileToken}
+                    language={lang}
+                    optionalWhenUnconfigured
+                  />
                   <button
                     className="btn-primary block"
                     disabled={busy || !productionPreflight.readyForQuote}
@@ -1405,10 +1448,18 @@ ${design.notes || ''}`.trim() || `${selected.label.en} customization`,
                   </button>
                 </form>
                 <div className="studio-actions">
-                  <button className="gw-btn gw-btn--secondary" type="button" onClick={() => setStep('roster')}>
+                  <button
+                    className="gw-btn gw-btn--secondary"
+                    type="button"
+                    onClick={() => setStep('roster')}
+                  >
                     {pick({ en: 'Back', ar: 'رجوع' })}
                   </button>
-                  <button className="gw-btn gw-btn--primary" type="button" onClick={() => setStep('proof')}>
+                  <button
+                    className="gw-btn gw-btn--primary"
+                    type="button"
+                    onClick={() => setStep('proof')}
+                  >
                     {pick({ en: 'Continue to Proof', ar: 'متابعة إلى البروفة' })}
                   </button>
                 </div>
@@ -1443,15 +1494,16 @@ ${design.notes || ''}`.trim() || `${selected.label.en} customization`,
                         reference: savedId || 'DRAFT',
                       });
                       if (docs.proof)
-                        downloadBlob(
-                          docs.proof,
-                          `shababuna-concept-${savedId || 'draft'}.pdf`,
-                        );
+                        downloadBlob(docs.proof, `shababuna-concept-${savedId || 'draft'}.pdf`);
                     }}
                   >
                     {pick({ en: 'Download concept pack', ar: 'تحميل حزمة المفهوم' })}
                   </button>
-                  <button className="gw-btn gw-btn--primary" type="button" onClick={() => setStep('quote')}>
+                  <button
+                    className="gw-btn gw-btn--primary"
+                    type="button"
+                    onClick={() => setStep('quote')}
+                  >
                     {pick({ en: 'Continue to Quote', ar: 'متابعة إلى عرض السعر' })}
                   </button>
                 </div>
@@ -1471,10 +1523,18 @@ ${design.notes || ''}`.trim() || `${selected.label.en} customization`,
                   })}
                 </p>
                 <div className="studio-actions">
-                  <button className="gw-btn gw-btn--secondary" type="button" onClick={() => setStep('proof')}>
+                  <button
+                    className="gw-btn gw-btn--secondary"
+                    type="button"
+                    onClick={() => setStep('proof')}
+                  >
                     {pick({ en: 'Back', ar: 'رجوع' })}
                   </button>
-                  <button className="gw-btn gw-btn--primary" type="button" onClick={() => setStep('review')}>
+                  <button
+                    className="gw-btn gw-btn--primary"
+                    type="button"
+                    onClick={() => setStep('review')}
+                  >
                     {pick({ en: 'Open Review & submit', ar: 'افتح المراجعة وأرسل' })}
                   </button>
                 </div>
@@ -1491,30 +1551,32 @@ ${design.notes || ''}`.trim() || `${selected.label.en} customization`,
                 type="button"
                 className="btn-secondary"
                 disabled={busy}
-                onClick={() => { void (async () => {
-                  if (!pendingSubmission) return;
-                  setBusy(true);
-                  const current = pendingSubmission;
-                  const delivered = await deliverQuoteEmail({
-                    quote: (current.quote || {}) as Record<string, unknown>,
-                    quotePayload: (current.quotePayload || {}) as Record<string, unknown>,
-                    attachments: Array.isArray(current.attachments)
-                      ? (current.attachments as File[])
-                      : [],
-                  });
-                  setStatus(
-                    delivered
-                      ? pick({
-                          en: `Email delivery confirmed for ${String((current.quote as Record<string, unknown> | undefined)?.quote_number || '')}.`,
-                          ar: `تم تأكيد إرسال البريد للطلب ${String((current.quote as Record<string, unknown> | undefined)?.quote_number || '')}.`,
-                        })
-                      : pick({
-                          en: `Request ${String((current.quote as Record<string, unknown> | undefined)?.quote_number || '')} remains saved. Email will be retried automatically.`,
-                          ar: `الطلب ${String((current.quote as Record<string, unknown> | undefined)?.quote_number || '')} ما زال محفوظًا. ستتم إعادة محاولة البريد تلقائيًا.`,
-                        }),
-                  );
-                  setBusy(false);
-                })(); }}
+                onClick={() => {
+                  void (async () => {
+                    if (!pendingSubmission) return;
+                    setBusy(true);
+                    const current = pendingSubmission;
+                    const delivered = await deliverQuoteEmail({
+                      quote: (current.quote || {}) as Record<string, unknown>,
+                      quotePayload: (current.quotePayload || {}) as Record<string, unknown>,
+                      attachments: Array.isArray(current.attachments)
+                        ? (current.attachments as File[])
+                        : [],
+                    });
+                    setStatus(
+                      delivered
+                        ? pick({
+                            en: `Email delivery confirmed for ${String((current.quote as Record<string, unknown> | undefined)?.quote_number || '')}.`,
+                            ar: `تم تأكيد إرسال البريد للطلب ${String((current.quote as Record<string, unknown> | undefined)?.quote_number || '')}.`,
+                          })
+                        : pick({
+                            en: `Request ${String((current.quote as Record<string, unknown> | undefined)?.quote_number || '')} remains saved. Email will be retried automatically.`,
+                            ar: `الطلب ${String((current.quote as Record<string, unknown> | undefined)?.quote_number || '')} ما زال محفوظًا. ستتم إعادة محاولة البريد تلقائيًا.`,
+                          }),
+                    );
+                    setBusy(false);
+                  })();
+                }}
               >
                 {pick({ en: 'Retry email notification', ar: 'إعادة محاولة إشعار البريد' })}
               </button>

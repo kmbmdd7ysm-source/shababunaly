@@ -610,7 +610,7 @@ export function CatalogProvider({ children }: { children?: ReactNode }) {
 
   const refresh = useCallback(
     async ({ quiet = false }: { quiet?: boolean } = {}) => {
-      const current=++revision.current;
+      const current = ++revision.current;
       if (!quiet) setStatus((current) => (current === 'ready' ? 'refreshing' : 'loading'));
       try {
         const response = await fetch('/api/store-catalog', {
@@ -621,9 +621,9 @@ export function CatalogProvider({ children }: { children?: ReactNode }) {
         const result = await response.json();
         if (!result.ok || !Array.isArray(result.variants)) throw new Error('catalog_unavailable');
         const merged = storeProducts(BASE_PRODUCTS, result.variants);
-        if(current!==revision.current)return published.current??SAFE_FALLBACK_PRODUCTS;
+        if (current !== revision.current) return published.current ?? SAFE_FALLBACK_PRODUCTS;
         acceptPolicy(result.policy);
-        published.current=merged;
+        published.current = merged;
         const withMarketplace = mergeMarketplaceProducts(merged, marketplaceProductsRef.current);
         setSourceProducts(withMarketplace);
         setStatus('ready');
@@ -633,9 +633,10 @@ export function CatalogProvider({ children }: { children?: ReactNode }) {
           applySiteRatePricing(product, commerce.usdToLydRate),
         );
       } catch (nextError) {
-        if(current!==revision.current)return published.current??SAFE_FALLBACK_PRODUCTS;
+        if (current !== revision.current) return published.current ?? SAFE_FALLBACK_PRODUCTS;
         // During an outage retain the last confirmed assortment, including an empty one.
-        const browsing=published.current?.map(failClosedTrackedInventory)??SAFE_FALLBACK_PRODUCTS;
+        const browsing =
+          published.current?.map(failClosedTrackedInventory) ?? SAFE_FALLBACK_PRODUCTS;
         setSourceProducts(browsing);
         setError(nextError);
         setStatus('static');
