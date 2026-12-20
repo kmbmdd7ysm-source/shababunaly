@@ -1,4 +1,4 @@
-import { products } from '../src/data/products.ts';
+import { products } from './_store-products.js';
 import { readBlobJson } from './_blob-store.js';
 import { orderPath, userOrderIndexPath } from './_customer-session.js';
 import {
@@ -22,21 +22,11 @@ export async function createNativeOrder(req: Request, body: Row) {
   const items = body.items.map((raw) => {
     const line = object(raw);
     const product = products.find((p) => p.id === line.productId);
-    if (
-      !product ||
-      product.legacyLha ||
-      product.quoteOnly ||
-      product.comingSoon ||
-      product.available === false
-    )
-      throw new Error('invalid_product');
-    const variant = (product.variants as Row[]).find(
-      (v) => product.id + ':' + v.sku === line.variantId,
-    );
+    if (!product) throw new Error('invalid_product');
+    const sku = product.skus.find((value) => product.id + ':' + value === line.variantId);
     const mode = line.purchaseMode;
     if (
-      !variant ||
-      variant.active === false ||
+      !sku ||
       (mode !== 'retail' && mode !== 'wholesale') ||
       (mode === 'retail' && product.retailAvailable === false) ||
       // The backend verifies the published variant's live wholesale price and
@@ -46,7 +36,7 @@ export async function createNativeOrder(req: Request, body: Row) {
     )
       throw new Error('invalid_items');
     return {
-      sku: variant.sku,
+      sku,
       slug: product.slug,
       productId: product.id,
       quantity: line.quantity,
