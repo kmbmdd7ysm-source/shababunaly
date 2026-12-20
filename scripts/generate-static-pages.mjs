@@ -59,7 +59,7 @@ function render(route) {
   if (route.path === '/') {
     html = html.replace(
       '<body>',
-      `<body><picture id="home-opening" aria-hidden="true">
+      `<body><picture id="home-opening" hidden aria-hidden="true">
         <source media="(max-width: 700px)" srcset="/media/hero-posters/home-portrait.webp">
         <img src="/media/hero-posters/home.webp" fetchpriority="high" width="1600" height="900" alt="">
       </picture>`,

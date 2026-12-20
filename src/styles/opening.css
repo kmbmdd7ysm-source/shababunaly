@@ -1,0 +1,55 @@
+/* The home route includes the first still before the application bundle loads. */
+html,
+body {
+  margin: 0;
+  background: #050505;
+}
+#root {
+  position: relative;
+  z-index: 1;
+}
+#home-opening {
+  display: none;
+  position: absolute;
+  inset: 0 0 auto;
+  height: max(640px, 92svh);
+  z-index: 2;
+  pointer-events: none;
+  overflow: hidden;
+}
+html[data-home-opening] #home-opening {
+  display: block;
+}
+#home-opening img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+#home-opening::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(to bottom, #09090985, transparent 30%, #090909b8);
+}
+@media (max-width: 700px) {
+  #home-opening {
+    height: 84svh;
+  }
+}
+.skip-link {
+  position: absolute;
+  inset-inline-start: -9999px;
+}
+.skip-link:focus {
+  position: fixed;
+  inset-inline-start: 12px;
+  inset-block-start: 12px;
+  z-index: 2000;
+  padding: 0.7em 1.4em;
+  background: #0a0a0a;
+  color: #fff;
+}
+html[dir='rtl'] #skip-link:focus {
+  inset-inline-start: 12px;
+  transform: none;
+}
