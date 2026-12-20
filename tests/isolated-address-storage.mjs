@@ -21,6 +21,15 @@ globalThis.fetch = async (input, init) => {
         ? new Response(row.body, { headers: { etag: row.etag } })
         : new Response(null, { status: 404 });
     }
+    if (init?.method === 'POST' && url.href === 'https://vercel.com/api/blob/delete') {
+      for (const address of JSON.parse(init.body).urls) {
+        const file = new URL(address);
+        if (file.origin !== 'https://fixture.private.blob.vercel-storage.com')
+          throw new Error('Unexpected fixture deletion');
+        files.delete(file.pathname.slice(1));
+      }
+      return Response.json({ ok: true });
+    }
     if (
       init?.method === 'PUT' &&
       url.origin === 'https://vercel.com' &&
@@ -28,14 +37,17 @@ globalThis.fetch = async (input, init) => {
     ) {
       const key = url.searchParams.get('pathname');
       if (
-        !/^users\/[a-f0-9-]+\/(addresses|state)\.json$/.test(key || '') ||
+        (!/^users\/[a-f0-9-]+\/(addresses|state|designs)\.json$/.test(key || '') &&
+          !/^proofs\/[a-f0-9]{64}\.json$/.test(key || '') &&
+          !/^accounts\/(by-id\/[a-f0-9-]{36}|by-email\/[a-f0-9]{64})\.json$/.test(key || '')) ||
         headers.get('x-vercel-blob-access') !== 'private'
       )
         throw new Error('Unexpected fixture write');
       const prior = files.get(key);
       if (
         prior &&
-        (headers.get('x-allow-overwrite') !== '1' || headers.get('x-if-match') !== prior.etag)
+        (headers.get('x-allow-overwrite') !== '1' ||
+          (headers.has('x-if-match') && headers.get('x-if-match') !== prior.etag))
       )
         return new Response(null, { status: 412 });
       const etag = String(++version);

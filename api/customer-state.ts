@@ -183,6 +183,17 @@ export default async function handler(req: ApiReq, res: ApiRes) {
           };
         }
         const state = objectValue(body.state);
+        // The check runs inside the ETag retry so simultaneous writers cannot
+        // both succeed with the same base version. Older clients send version.
+        const revision = Number(base.version || 0);
+        if (
+          !Number.isSafeInteger(revision) ||
+          revision < 0 ||
+          (state.baseVersion !== undefined
+            ? state.baseVersion !== revision
+            : state.version !== revision + 1)
+        )
+          throw new Error('state_conflict');
         const currentPreferences = objectValue(base.preferences);
         const incomingPreferences = objectValue(state.preferences);
         return {
@@ -192,13 +203,15 @@ export default async function handler(req: ApiReq, res: ApiRes) {
           compare: arrayValue(state.compare, 20),
           recently_viewed: arrayValue(state.recentlyViewed ?? state.recently_viewed, 100),
           preferences: { ...currentPreferences, ...incomingPreferences },
-          version: Math.max(Number(base.version || 0), Number(state.version || 0)),
+          version: revision + 1,
           updated_at: new Date().toISOString(),
         };
       },
     );
     return res.status(200).json({ ok: true, state: next });
-  } catch {
+  } catch (error) {
+    if (error instanceof Error && error.message === 'state_conflict')
+      return res.status(409).json({ ok: false, error: 'state_conflict' });
     return res.status(503).json({ ok: false, error: 'customer_state_unavailable' });
   }
 }

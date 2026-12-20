@@ -1,5 +1,6 @@
+import { saveAccountDesign, manageProof } from '../services/accountDesigns';
 import type { ReactElement } from 'react';
-import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import Seo from '../components/common/Seo';
 import '../styles/domain-customize.css';
@@ -141,6 +142,13 @@ function emptyPlayer(index: number): Record<string, unknown> {
 }
 
 export default function CustomizePage(): ReactElement {
+  const auth = useAuth();
+  return <StudioWorkspace key={auth.user?.id || 'guest'} />;
+}
+
+function StudioWorkspace(): ReactElement {
+  const savedVersion = useRef(0);
+  const previousArtwork = useRef('');
   const { getProduct } = useCatalog();
   const { pick, lang } = useLanguage();
   const auth = useAuth();
@@ -236,7 +244,7 @@ export default function CustomizePage(): ReactElement {
   }, [auth.user?.id]);
 
   useEffect(() => {
-    if (!requestedDesignId) return undefined;
+    if (!requestedDesignId || !auth.user?.id) return undefined;
     let active = true;
     listSavedDesigns(String(auth.user?.id || 'guest'))
       .then((rows) => {
@@ -248,6 +256,7 @@ export default function CustomizePage(): ReactElement {
           );
           return;
         }
+        savedVersion.current = Number(saved.version || 1);
         setSavedId(String(saved.id));
         setWorkflowStatus(String(saved.status || 'draft'));
         const loaded: Record<string, unknown> = {
@@ -256,10 +265,14 @@ export default function CustomizePage(): ReactElement {
           id: saved.id,
           version: saved.version || 1,
         };
-        setDesign({
+        const next = {
           ...loaded,
           studio: normalizeStudio(loaded.studio, loaded as Record<string, unknown>),
-        });
+        };
+        const names = Array.isArray(loaded.roster) ? loaded.roster : [];
+        setRoster(names);
+        setDesign(next);
+        previousArtwork.current = JSON.stringify({ ...next, roster: names });
         setStep('design');
         setStatus(pick({ en: 'Saved design loaded.', ar: 'تم فتح التصميم المحفوظ.' }));
       })
@@ -282,6 +295,28 @@ export default function CustomizePage(): ReactElement {
     }));
   useEffect(() => {
     if (!auth.user?.id || !savedId || lockedDesign || !design.studio) return undefined;
+    if (savedId.startsWith('native-')) {
+      const user = auth.user.id;
+      const fingerprint = JSON.stringify({ ...design, roster });
+      if (busy || fingerprint === previousArtwork.current) return;
+      setAutosaveState('waiting');
+      const timer = setTimeout(() => {
+        setAutosaveState('saving');
+        void saveAccountDesign(user, {
+          ...design,
+          id: savedId,
+          roster,
+          version: savedVersion.current,
+        })
+          .then((saved) => {
+            savedVersion.current = Number(saved.version);
+            previousArtwork.current = fingerprint;
+            setAutosaveState('saved');
+          })
+          .catch(() => setAutosaveState('error'));
+      }, 1400);
+      return () => clearTimeout(timer);
+    }
     setAutosaveState('waiting');
     const timer = setTimeout(() => {
       setAutosaveState('saving');
@@ -294,8 +329,7 @@ export default function CustomizePage(): ReactElement {
         .catch(() => setAutosaveState('error'));
     }, 1400);
     return () => clearTimeout(timer);
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- intentional dependency scope
-  }, [auth.user?.id, savedId, lockedDesign, design.studio]);
+  }, [auth.user?.id, savedId, lockedDesign, design, roster, busy]);
 
   const selectProduct = (key: string) => {
     const item = getCustomProductType(key);
@@ -406,13 +440,25 @@ export default function CustomizePage(): ReactElement {
       const saved = await saveCustomDesign({
         userId: String(auth.user.id),
         organizationId,
-        design: { ...design, id: lockedDesign ? undefined : savedId } as Record<string, unknown>,
+        design: {
+          ...design,
+          roster,
+          version: savedVersion.current || design.version,
+          id: lockedDesign ? undefined : savedId,
+        } as Record<string, unknown>,
         name: `${design.teamName || 'Team'} — ${pick(selected.label)}${lockedDesign ? ' Working Copy' : ''}`,
         status: 'draft',
       });
+      savedVersion.current = Number(saved.version);
+      previousArtwork.current = JSON.stringify({ ...design, roster });
+      setAutosaveState('saved');
       setSavedId(String(saved.id));
       setWorkflowStatus(String(saved.status || 'draft'));
-      if (selected.supportsRoster && normalizedRoster.length) {
+      if (
+        !String(saved.id).startsWith('native-') &&
+        selected.supportsRoster &&
+        normalizedRoster.length
+      ) {
         await saveRoster({
           userId: String(auth.user.id),
           organizationId,
@@ -523,11 +569,17 @@ export default function CustomizePage(): ReactElement {
         const saved = await saveCustomDesign({
           userId: String(auth.user.id),
           organizationId,
-          design: { ...design, id: lockedDesign ? undefined : savedId } as Record<string, unknown>,
+          design: {
+            ...design,
+            roster,
+            version: savedVersion.current || design.version,
+            id: lockedDesign ? undefined : savedId,
+          } as Record<string, unknown>,
           name: `${design.teamName || contact.organization} — ${pick(selected.label)}${lockedDesign ? ' Revision' : ''}`,
           status: 'quote_requested',
         });
         persistedDesignId = String(saved.id);
+        savedVersion.current = Number(saved.version || 1);
         setSavedId(String(saved.id));
         setWorkflowStatus(String(saved.status || 'quote_requested'));
         if (selected.supportsRoster && normalizedRoster.length) {
@@ -1054,15 +1106,24 @@ ${design.notes || ''}`.trim() || `${selected.label.en} customization`,
                   <button
                     type="button"
                     className="btn-secondary"
-                    disabled={!savedId || !auth.user?.id}
+                    disabled={
+                      !savedId ||
+                      !auth.user?.id ||
+                      busy ||
+                      (savedId.startsWith('native-') &&
+                        ['waiting', 'saving', 'error'].includes(autosaveState))
+                    }
                     onClick={() => {
                       void (async () => {
                         try {
-                          const url = await createSecureDesignShare(
-                            String(savedId || ''),
-                            'comment',
-                            168,
-                          );
+                          const url = savedId?.startsWith('native-')
+                            ? await manageProof(
+                                String(auth.user?.id),
+                                savedId,
+                                savedVersion.current,
+                                'share',
+                              )
+                            : await createSecureDesignShare(String(savedId || ''), 'comment', 168);
                           setShareUrl(url);
                           await navigator.clipboard?.writeText(url);
                           setStatus(
@@ -1084,6 +1145,36 @@ ${design.notes || ''}`.trim() || `${selected.label.en} customization`,
                   >
                     {pick({ en: 'Secure Share Link', ar: 'رابط مشاركة آمن' })}
                   </button>
+                  {savedId?.startsWith('native-') && auth.user?.id && (
+                    <button
+                      type="button"
+                      className="btn-secondary"
+                      onClick={() => {
+                        void manageProof(
+                          String(auth.user?.id),
+                          savedId,
+                          savedVersion.current,
+                          'revoke',
+                        )
+                          .then(() => {
+                            setShareUrl('');
+                            setStatus(
+                              pick({ en: 'Shared link revoked.', ar: 'أُلغي رابط المشاركة.' }),
+                            );
+                          })
+                          .catch(() =>
+                            setStatus(
+                              pick({
+                                en: 'Reload this design and try again.',
+                                ar: 'أعد فتح التصميم ثم حاول مرة أخرى.',
+                              }),
+                            ),
+                          );
+                      }}
+                    >
+                      {pick({ en: 'Revoke link', ar: 'إلغاء رابط المشاركة' })}
+                    </button>
+                  )}
                   <span className={`autosave-state autosave-state--${String(autosaveState)}`}>
                     {autosaveState === 'saving'
                       ? pick({ en: 'Autosaving…', ar: 'حفظ تلقائي…' })

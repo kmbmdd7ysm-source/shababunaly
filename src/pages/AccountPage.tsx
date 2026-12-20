@@ -1082,6 +1082,7 @@ export default function AccountPage(): ReactElement {
               {section === 'saved' && (
                 <LazyAccountSection>
                   <SavedSection
+                    key={auth.user?.id}
                     pick={pickLoose}
                     wishlistCount={(data.wishlist || []).length}
                     recentlyViewedCount={(data.recentlyViewed || []).length}

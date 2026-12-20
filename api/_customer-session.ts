@@ -14,7 +14,9 @@ const COOKIE = 'shababuna_customer_session';
 const MAX_AGE_SECONDS = 60 * 60 * 24 * 30;
 
 const clean = (value: unknown, max = 5000): string =>
-  String(value ?? '').trim().slice(0, max);
+  String(value ?? '')
+    .trim()
+    .slice(0, max);
 
 function secret(): string {
   const value = clean(process.env.SHABABUNA_AUTH_SECRET, 5000);
@@ -37,10 +39,7 @@ function safeEqual(left: string, right: string): boolean {
 }
 
 export function accountEmailHash(email: unknown): string {
-  return crypto
-    .createHash('sha256')
-    .update(clean(email, 254).toLowerCase())
-    .digest('hex');
+  return crypto.createHash('sha256').update(clean(email, 254).toLowerCase()).digest('hex');
 }
 
 export function accountPath(email: unknown): string {
@@ -57,6 +56,10 @@ export function userStatePath(id: unknown): string {
   const safe = clean(id, 160).replace(/[^A-Za-z0-9._-]/g, '');
   if (!safe) throw new Error('invalid_account_id');
   return `users/${safe}/state.json`;
+}
+
+export function userDesignsPath(id: unknown): string {
+  return userStatePath(id).replace('/state.json', '/designs.json');
 }
 
 export function userAddressesPath(id: unknown): string {
@@ -121,7 +124,9 @@ export function verifySessionToken(token: unknown): CustomerSession | null {
   if (!safeEqual(signature, expected)) return null;
   let data: Partial<CustomerSession>;
   try {
-    data = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')) as Partial<CustomerSession>;
+    data = JSON.parse(
+      Buffer.from(payload, 'base64url').toString('utf8'),
+    ) as Partial<CustomerSession>;
   } catch {
     return null;
   }
@@ -159,10 +164,7 @@ export function setSessionCookie(res: ApiRes, account: { id: string; email: stri
 }
 
 export function clearSessionCookie(res: ApiRes): void {
-  res.setHeader(
-    'Set-Cookie',
-    `${COOKIE}=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Lax`,
-  );
+  res.setHeader('Set-Cookie', `${COOKIE}=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Lax`);
 }
 
 export function publicCustomer(account: Record<string, unknown>) {
