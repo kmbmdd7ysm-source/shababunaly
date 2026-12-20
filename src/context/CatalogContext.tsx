@@ -15,7 +15,7 @@ import {
   allProductTypes as staticProductTypes,
   allSizes as staticSizes,
 } from '../data/products.ts';
-import { getSupabase } from '../services/supabase.ts';
+
 import { spaldingOfficialProducts } from '../data/spaldingOfficialProducts.ts';
 import { getRelatedProducts } from '../utils/relatedProducts.ts';
 import {
@@ -104,29 +104,6 @@ const BASE_PRODUCTS: CatalogProduct[] = [
 function failClosedTrackedInventory(product: CatalogProduct): CatalogProduct {
   if (product.inventoryTracking !== true) return product;
 
-  const ownerConfirmedLhaReady =
-    product.legacyLha === true &&
-    product.inventorySource === 'owner_confirmed_lha_color_stock' &&
-    product.inventoryVerified === true &&
-    product.readyToShip === true &&
-    product.comingSoon !== true &&
-    product.status !== 'coming_soon' &&
-    product.quoteOnly !== true &&
-    Number(product.price) > 0;
-
-  // The owner reconfirmed the current LHA launch stock on 2026-10-03.
-  // Keep those products immediately orderable if the catalogue service is
-  // temporarily unavailable. Subsequent cloud inventory updates still win.
-  if (ownerConfirmedLhaReady) {
-    return {
-      ...product,
-      reservationAvailable: false,
-      available: true,
-      availability: 'in-stock',
-      inventoryRuntimeStatus: 'owner_confirmed_ready_fallback',
-    };
-  }
-
   return {
     ...product,
     stock: 0,
@@ -180,7 +157,7 @@ function overlayProduct(product: CatalogProduct, rows: CatalogRow[]): CatalogPro
     product.inventorySource === 'owner_confirmed_lha_color_stock' &&
     product.inventoryVerified === true;
   const supplierReservation = product.reservationAvailable === true && product.legacyLha !== true;
-  const ownerConfirmedAt = Date.parse(String(product.inventoryVerifiedAt || ''));
+
   const activeRows = rows.filter((row) => row && row.variant_id && row.sku);
   if (!activeRows.length) return product;
   const variants = activeRows.map((row) => {
@@ -191,29 +168,7 @@ function overlayProduct(product: CatalogProduct, rows: CatalogRow[]): CatalogPro
     const cloudStock = row.inventory_tracking
       ? Math.max(0, Number(row.inventory_quantity) || 0)
       : 0;
-    const cloudUpdatedAt = Date.parse(String(row.updated_at || ''));
-    const cloudIsNewerThanOwner =
-      Number.isFinite(ownerConfirmedAt) &&
-      Number.isFinite(cloudUpdatedAt) &&
-      cloudUpdatedAt > ownerConfirmedAt;
-    const localVariant = (product.variants || []).find(
-      (entry) => String(entry.sku || '') === String(row.sku || ''),
-    );
-    const ownerFallbackStock =
-      ownerConfirmedLhaStock && !cloudIsNewerThanOwner
-        ? Math.max(
-            0,
-            Number(localVariant?.stock) ||
-              Number(localVariant?.inventoryPoolStock) ||
-              Number(product.stockPerColor) ||
-              0,
-          )
-        : 0;
-    const effectiveStock = ownerConfirmedLhaStock
-      ? cloudIsNewerThanOwner
-        ? cloudStock
-        : Math.max(cloudStock, ownerFallbackStock)
-      : cloudStock;
+    const effectiveStock = cloudStock;
     const reservationVariant = supplierReservation;
     const trackedVariant = ownerConfirmedLhaStock
       ? true
@@ -548,6 +503,82 @@ function mergeMarketplaceProducts(
   return merged;
 }
 
+// Match only products with reviewed local media and an explicit online listing.
+// No SKU or inventory is inferred from a third-party product name.
+export function storeProducts(base: CatalogProduct[], feed: unknown[]): CatalogProduct[] {
+  const records = new Map<string, Record<string, unknown>>();
+  for (const raw of feed) {
+    const row = asRecord(raw);
+    if (
+      typeof row.slug !== 'string' ||
+      typeof row.sku !== 'string' ||
+      typeof row.price !== 'number' ||
+      !(row.price > 0) ||
+      typeof row.preorder !== 'boolean' ||
+      (!row.preorder && (!Number.isSafeInteger(row.available) || Number(row.available) < 0))
+    )
+      throw new Error('invalid_catalog');
+    const key = row.slug + ':' + row.sku;
+    if (records.has(key)) throw new Error('duplicate_variant');
+    records.set(key, row);
+  }
+  return base.flatMap((product): CatalogProduct[] => {
+    if (product.legacyLha) return [failClosedTrackedInventory(product)];
+    const variants = (product.variants || []).flatMap((variant) => {
+      const offer = records.get(product.slug + ':' + variant.sku);
+      if (
+        !offer ||
+        offer.preorder !== Boolean(product.reservationAvailable) ||
+        variant.active === false
+      )
+        return [];
+      const stock = Number(offer.available);
+      return [
+        {
+          ...variant,
+          sku: variant.sku,
+          stock,
+          unitPrice: Number(offer.price),
+          wholesalePrice: offer.wholesale,
+          inventoryTracking: !offer.preorder,
+          inventoryVerified: !offer.preorder,
+          readyToShip: !offer.preorder && stock > 0,
+          wholesaleMin: offer.minimum,
+          availabilityState: offer.preorder ? 'preorder' : stock > 0 ? 'in_stock' : 'unavailable',
+        },
+      ];
+    });
+    if (!variants.length) return [];
+    const stock = variants.reduce((sum, v) => sum + v.stock, 0);
+    const preorder = Boolean(product.reservationAvailable);
+    const wholesale =
+      product.wholesaleAvailable === true &&
+      variants.every((v) => Number(v.wholesaleMin) > 0 && Number(v.wholesalePrice) > 0);
+    return [
+      {
+        ...product,
+        variants,
+        stock,
+        inventoryTracking: !preorder,
+        inventoryVerified: !preorder,
+        readyToShip: !preorder && stock > 0,
+        available: preorder || stock > 0,
+        availability: preorder ? 'preorder' : stock > 0 ? 'in-stock' : 'sold-out',
+        price: Math.min(...variants.map((v) => v.unitPrice)),
+        wholesaleAvailable: wholesale,
+        wholesaleMin: wholesale
+          ? Math.max(...variants.map((v) => Number(v.wholesaleMin)))
+          : undefined,
+        wholesalePrice: wholesale
+          ? Math.min(...variants.map((v) => Number(v.wholesalePrice)))
+          : null,
+        pricingRateSource: 'center_vision',
+        inventoryRuntimeStatus: 'verified',
+      },
+    ];
+  });
+}
+
 export function CatalogProvider({ children }: { children?: ReactNode }) {
   const commerce = useCommerce();
   const [sourceProducts, setSourceProducts] = useState<CatalogProduct[]>(
@@ -578,18 +609,14 @@ export function CatalogProvider({ children }: { children?: ReactNode }) {
     async ({ quiet = false }: { quiet?: boolean } = {}) => {
       if (!quiet) setStatus((current) => (current === 'ready' ? 'refreshing' : 'loading'));
       try {
-        const client = await getSupabase();
-        if (!client) {
-          setStatus('static');
-          return SAFE_FALLBACK_PRODUCTS;
-        }
-        const { data, error: queryError } = await client.rpc('get_public_product_catalog');
-        if (queryError) throw queryError;
-        if (!Array.isArray(data) || !data.length) throw new Error('catalog_empty');
-        const merged = mergeCatalogProducts(BASE_PRODUCTS, data as CatalogRow[], {
-          authoritative: true,
+        const response = await fetch('/api/store-catalog', {
+          cache: 'no-store',
+          signal: AbortSignal.timeout(8000),
         });
-        if (!merged.length) throw new Error('catalog_empty');
+        if (!response.ok) throw new Error('catalog_unavailable');
+        const result = await response.json();
+        if (!result.ok || !Array.isArray(result.variants)) throw new Error('catalog_unavailable');
+        const merged = storeProducts(BASE_PRODUCTS, result.variants);
         const withMarketplace = mergeMarketplaceProducts(merged, marketplaceProductsRef.current);
         setSourceProducts(withMarketplace);
         setStatus('ready');
@@ -599,6 +626,7 @@ export function CatalogProvider({ children }: { children?: ReactNode }) {
           applySiteRatePricing(product, commerce.usdToLydRate),
         );
       } catch (nextError) {
+        setSourceProducts(SAFE_FALLBACK_PRODUCTS);
         setError(nextError);
         setStatus('static');
         return SAFE_FALLBACK_PRODUCTS;

@@ -68,9 +68,9 @@ const readBody = async (req) => {
 const serveApi = async (req, res, url) => {
   const slug = url.pathname.slice('/api/'.length);
   if (!/^[a-z0-9-]+$/i.test(slug)) return false;
-  const file = join(apiRoot, `${slug}.js`);
+  const file = join(apiRoot, slug + (existsSync(join(apiRoot, slug + '.ts')) ? '.ts' : '.js'));
   if (!existsSync(file)) return false;
-  const module = await import(`${pathToFileURL(file).href}?testserver=${Date.now()}`);
+  const module = await import(pathToFileURL(file).href);
   if (typeof module.default !== 'function')
     throw new Error(`API handler missing default export: ${slug}`);
   req.query = Object.fromEntries(url.searchParams.entries());

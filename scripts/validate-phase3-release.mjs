@@ -417,9 +417,8 @@ record(
 ); // 24
 record(
   'independent:cloud-catalog-authoritative',
-  /mergeCatalogProducts\(BASE_PRODUCTS,\s*data as CatalogRow\[\],\s*\{\s*authoritative:\s*true,?\s*\}\)/.test(
-    catalogContext,
-  ),
+  catalogContext.includes('storeProducts(BASE_PRODUCTS, result.variants)') &&
+    catalogContext.includes('if (!variants.length) return []'),
 ); // 25
 record(
   'independent:no-static-resurrection',
@@ -491,10 +490,10 @@ record(
 ); // 40
 record(
   'independent:custom3d-public-hidden',
-  !read('src/pages/CustomizePage.tsx').includes('/customize/advanced') &&
-    /path=["']\/customize\/advanced["'][\s\S]{0,180}Navigate to=["']\/customize["']/.test(
-      read('src/App.tsx'),
-    ),
+  !read('src/pages/CustomizePage.tsx').includes('Garment3DStage') &&
+    read('src/pages/AdvancedCustomizePage.tsx').includes('previewApproved && modelRequested') &&
+    read('src/pages/AdvancedCustomizePage.tsx').includes('VITE_SHABABUNA_3D_PREVIEW') &&
+    read('src/App.tsx').includes('path="/customize/advanced" element={<AdvancedCustomize />}'),
 ); // 41
 record(
   'independent:db-color-pool-advisory-lock',

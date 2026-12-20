@@ -4,7 +4,7 @@ const STORAGE_KEY = 'shababuna-orders-v4';
 const LEGACY_KEYS = ['shababuna-orders-v3', 'shababuna-orders-v2'];
 const MAX_ORDERS = 50;
 const SCHEMA_VERSION = 4;
-const allowLocalOrderStorage = true; // Cash/pending orders can fall back locally after cloud creation fails.
+const allowLocalOrderStorage = false;
 const clean = (value: unknown = ''): string => String(value ?? '').trim();
 const emailKey = (value: unknown = ''): string => clean(value).toLowerCase();
 const safeNumber = (value: unknown): number => (Number.isFinite(Number(value)) ? Number(value) : 0);
@@ -317,6 +317,9 @@ export function normalizeOrder(order: Row = {}): Row {
     fulfillmentStatus: clean(
       order.fulfillmentStatus || order.fulfillment_status || 'unfulfilled',
     ).toLowerCase(),
+    shipment: order.shipment || null,
+    verifiedAt: order.verifiedAt || null,
+    centerVisionSynced: Boolean(order.verifiedAt),
     customer: order.customer || {},
     shipping: order.shipping || order.shipping_summary || null,
     shippingRate: order.shippingRate || order.shipping_rate || null,
@@ -411,43 +414,6 @@ async function invokeOrderApi(body: Row) {
   }
 }
 
-function orderIdentity(order: Row) {
-  return clean(
-    order?.idempotencyKey || order?.idempotency_key || order?.orderNumber || order?.order_number,
-  );
-}
-
-function mergeOrderLists(...groups: Array<unknown[] | Row[]>) {
-  const merged = new Map<string, Row>();
-  groups
-    .flat()
-    .filter(Boolean)
-    .forEach((raw) => {
-      const order = normalizeOrder(raw as Row);
-      const key = String(orderIdentity(order) || order.id || '');
-      const current = merged.get(key);
-      const orderTime = Number(new Date(String(order.updatedAt || order.createdAt || 0)));
-      const currentTime = current
-        ? Number(new Date(String(current.updatedAt || current.createdAt || 0)))
-        : Number.NEGATIVE_INFINITY;
-      const orderIsSynced = order.syncState === 'synced' || order.source === 'cloud';
-      const currentIsSynced = current?.syncState === 'synced' || current?.source === 'cloud';
-      if (
-        !current ||
-        orderTime > currentTime ||
-        (orderTime === currentTime && orderIsSynced && !currentIsSynced)
-      ) {
-        merged.set(key, order);
-      }
-    });
-  return [...merged.values()]
-    .sort(
-      (a, b) =>
-        Number(new Date(String(b.createdAt || 0))) - Number(new Date(String(a.createdAt || 0))),
-    )
-    .slice(0, MAX_ORDERS);
-}
-
 export async function createOrder(input: unknown, options: Row = {}): Promise<Row> {
   const inputRow = (input && typeof input === 'object' ? input : {}) as Row;
   const candidate = normalizeOrder({
@@ -462,6 +428,8 @@ export async function createOrder(input: unknown, options: Row = {}): Promise<Ro
   if (options.cloud !== false) {
     const payload = {
       idempotencyKey: candidate.idempotencyKey,
+      accountId: inputRow.userId || null,
+      guestContext: inputRow.guestContext,
       currency: candidate.currency,
       paymentMethod: candidate.paymentMethod,
       email: candidate.email,
@@ -488,6 +456,7 @@ export async function createOrder(input: unknown, options: Row = {}): Promise<Ro
         productId: item.id,
         variantId: item.sku ? `${item.id}:${item.sku}` : `${item.type}:${item.id}`,
         quantity: item.quantity,
+        priceMinor: Math.round(Number(item.unitPrice) * 100),
         registrationId: item.registrationId || null,
         purchaseMode: item.purchaseMode || 'retail',
       })),
@@ -496,18 +465,16 @@ export async function createOrder(input: unknown, options: Row = {}): Promise<Ro
     const cloud = await invokeOrderApi(payload);
     if (!cloud.error && cloud.data?.order) {
       const serverOrder = cloud.data.order as Row;
-      const order = normalizeOrder({
-        ...candidate,
+      if (
+        !/^SHB-\d{8}-\d{7}$/.test(String(serverOrder.order_number)) ||
+        !Array.isArray(serverOrder.order_items) ||
+        !serverOrder.order_items.length
+      )
+        throw new Error('cloud_order_creation_failed');
+      const order = mapCloudOrder({
         ...serverOrder,
-        orderNumber: serverOrder.order_number || serverOrder.orderNumber || candidate.orderNumber,
-        idempotencyKey:
-          serverOrder.idempotency_key || serverOrder.idempotencyKey || candidate.idempotencyKey,
-        items: serverOrder.order_items || serverOrder.items_snapshot || candidate.items,
-        customer: serverOrder.customer_summary || candidate.customer,
-        shipping: serverOrder.shipping_summary || candidate.shipping,
-        shippingRate: candidate.shippingRate,
-        source: 'cloud',
-        syncState: 'synced',
+        user_id: inputRow.userId || null,
+        idempotency_key: candidate.idempotencyKey,
       });
       if (allowLocalOrderStorage) saveLocal(order);
       return {
@@ -584,36 +551,45 @@ function mapCloudOrder(row: Row) {
   });
 }
 
-export async function getMyOrders(
-  userId: string,
-): Promise<{ state: string; orders: Row[]; error?: unknown; source?: string }> {
-  if (!userId) return { state: 'success', orders: [], source: 'none', error: null };
-  const local = readLocalOrders();
-  const localOrders = local.orders.filter((order) => (order as Row).userId === userId) as Row[];
-
+export type HistoryQuery = { page?: number; snapshot?: number; legacy?: boolean; number?: string };
+export async function getMyOrders(userId: string, query: HistoryQuery = {}) {
+  const params = new URLSearchParams({ page: String(query.page || 1) });
+  if (query.snapshot !== undefined) params.set('snapshot', String(query.snapshot));
+  if (query.legacy) params.set('legacy', '1');
+  if (query.number) params.set('number', query.number);
   try {
-    const response = await fetch('/api/customer-orders', {
-      method: 'GET',
+    if (!userId) throw new Error('authentication_required');
+    const response = await fetch('/api/customer-orders?' + params, {
       credentials: 'same-origin',
-      headers: { Accept: 'application/json' },
       cache: 'no-store',
     });
-    const data = (await response.json().catch(() => ({}))) as Row;
-    if (!response.ok) throw new Error(String(data.error || `orders_api_${response.status}`));
-    const cloudOrders = Array.isArray(data.orders) ? (data.orders as Row[]).map(mapCloudOrder) : [];
-    const merged = mergeOrderLists(cloudOrders, localOrders);
+    const data = (await response.json()) as Row;
+    if (!response.ok || !Array.isArray(data.orders)) throw new Error('orders_unavailable');
+    const orders = (data.orders as Row[])
+      .filter((row) => row.user_id === userId)
+      .map(mapCloudOrder);
     return {
-      state: local.error ? (merged.length ? 'partial' : 'error') : 'success',
-      orders: merged,
-      source: cloudOrders.length ? (localOrders.length ? 'mixed' : 'cloud') : 'local',
-      error: local.error || null,
+      state: data.unavailable ? 'partial' : 'success',
+      orders,
+      source: 'cloud',
+      error: null,
+      total: Number(data.total ?? orders.length),
+      snapshot: Number(data.snapshot ?? 0),
+      page: Number(data.page || 1),
+      legacy: Boolean(data.legacy),
+      hasLegacy: Boolean(data.hasLegacy),
     };
   } catch (error) {
     return {
-      state: localOrders.length ? 'partial' : 'error',
-      orders: localOrders,
-      source: 'local',
-      error: local.error || error,
+      state: 'error',
+      orders: [] as Row[],
+      source: 'cloud',
+      error,
+      total: 0,
+      page: 1,
+      snapshot: 0,
+      legacy: false,
+      hasLegacy: false,
     };
   }
 }
@@ -622,7 +598,9 @@ async function withCenterVisionStatus(
   order: Row | null,
   verifiedEmail: string,
 ): Promise<Row | null> {
-  if (!order || !verifiedEmail) return order;
+  if (!order) return null;
+  if (!verifiedEmail) return order;
+  const stale = { ...order, centerVisionSynced: false };
   try {
     const response = await fetch('/api/center-vision-order-lookup', {
       method: 'POST',
@@ -635,14 +613,14 @@ async function withCenterVisionStatus(
       }),
       signal: AbortSignal.timeout(12000),
     });
-    if (!response.ok) return order;
+    if (!response.ok) return stale;
     const data = (await response.json()) as Row;
-    if (!data.ok) return order;
+    if (!data.ok) return stale;
     const orderStatus = clean(data.status).toLowerCase();
     const paymentStatus = clean(data.paymentStatus).toLowerCase();
     const fulfillmentStatus = clean(data.fulfillmentStatus).toLowerCase();
     // Never replace a trusted cloud status with a missing upstream field.
-    if (!orderStatus && !paymentStatus && !fulfillmentStatus) return order;
+    if (!orderStatus && !paymentStatus && !fulfillmentStatus) return stale;
     return {
       ...order,
       ...(orderStatus ? { orderStatus } : {}),
@@ -650,9 +628,11 @@ async function withCenterVisionStatus(
       ...(fulfillmentStatus ? { fulfillmentStatus } : {}),
       ...(data.shipment && typeof data.shipment === 'object' ? { shipment: data.shipment } : {}),
       centerVisionSynced: true,
+      verifiedAt: data.verifiedAt,
+      shipments: data.shipments,
     };
   } catch {
-    return order;
+    return stale;
   }
 }
 
@@ -717,27 +697,6 @@ export async function lookupGuestOrder(
     remoteError = error;
   }
 
-  if (allowLocalOrderStorage && normalizedEmail) {
-    const local = readLocalOrders();
-    const order =
-      local.orders.find((item) => {
-        const row = item as Row;
-        return (
-          clean(row.orderNumber).toUpperCase() === number && emailKey(row.email) === normalizedEmail
-        );
-      }) || null;
-    if (order) {
-      return {
-        state: 'success',
-        order,
-        source: 'local',
-        error: null,
-        accessToken: '',
-      };
-    }
-    if (local.error && !remoteError) remoteError = local.error;
-  }
-
   if (remoteError) {
     return { state: 'error', order: null, source: 'none', error: remoteError, accessToken: '' };
   }
@@ -760,7 +719,7 @@ export async function getOrderDetails({
   const number = clean(orderNumber).toUpperCase();
   if (!number) return { state: 'not-found', order: null, error: null, accessToken: '' };
   if (userId) {
-    const result = await getMyOrders(userId);
+    const result = await getMyOrders(userId, { number });
     const order =
       result.orders.find((item) => clean(item.orderNumber).toUpperCase() === number) || null;
     const currentOrder = await withCenterVisionStatus(order, clean(order?.email || email));

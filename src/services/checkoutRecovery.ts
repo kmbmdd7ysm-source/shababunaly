@@ -1,0 +1,125 @@
+import type { CartItem } from '../context/CartContext';
+import { readScoped, writeScoped } from './sync/storage.ts';
+
+export const checkoutOwner = (userId?: string | null) => (userId ? 'user:' + userId : 'guest');
+const config = (line: CartItem) =>
+  JSON.stringify([
+    line.key,
+    line.id,
+    line.sku,
+    line.purchaseMode,
+    line.size,
+    line.color,
+    line.configuration,
+    line.designId,
+    line.designVersion,
+  ]);
+export function snapshotCart(items: CartItem[], owner: string, requestId: string) {
+  return {
+    owner,
+    requestId,
+    lines: items.map((line) => ({
+      identity: line.lineId,
+      configuration: config(line),
+      quantity: line.quantity,
+      revision: line.updatedAt,
+    })),
+  };
+}
+export type Snapshot = ReturnType<typeof snapshotCart>;
+export function subtractConfirmed(
+  items: CartItem[],
+  snapshot: Snapshot,
+  owner: string,
+): CartItem[] {
+  if (snapshot.owner !== owner) return items;
+  return items.flatMap((line) => {
+    const submitted = snapshot.lines.find(
+      (x) => x.identity && x.identity === line.lineId && x.configuration === config(line),
+    );
+    if (!submitted || !Number.isSafeInteger(submitted.quantity) || submitted.quantity < 1)
+      return [line];
+    const quantity = line.quantity - submitted.quantity;
+    return quantity <= 0 ? [] : [{ ...line, quantity, lineId: crypto.randomUUID() }];
+  });
+}
+export function guestContext() {
+  const key = 'shababuna-checkout-context';
+  const id = sessionStorage.getItem(key) || crypto.randomUUID();
+  sessionStorage.setItem(key, id);
+  return id;
+}
+export async function prepareCheckout(items: CartItem[], owner: string, details: unknown) {
+  const key = 'shababuna-checkout:' + owner;
+  const bytes = new TextEncoder().encode(JSON.stringify([snapshotCart(items, owner, ''), details]));
+  const digest = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))).join('.');
+  const prior = sessionStorage.getItem(key)?.split(':');
+  const requestId = prior?.[0] === digest && prior[1] ? prior[1] : crypto.randomUUID();
+  sessionStorage.setItem(key, digest + ':' + requestId);
+  return snapshotCart(items, owner, requestId);
+}
+
+const storageKey = (owner: string) => 'shababuna-return:' + owner;
+export function rememberCheckout(snapshot: Snapshot, number: string) {
+  sessionStorage.setItem(storageKey(snapshot.owner), JSON.stringify({ ...snapshot, number }));
+}
+export function pendingCheckout(owner: string): (Snapshot & { number: string }) | null {
+  try {
+    const parsed = JSON.parse(sessionStorage.getItem(storageKey(owner)) || 'null');
+    return parsed?.owner === owner &&
+      /^SHB-\d{8}-\d{7}$/.test(parsed.number) &&
+      Array.isArray(parsed.lines)
+      ? parsed
+      : null;
+  } catch {
+    return null;
+  }
+}
+export function consumeReceipt(
+  items: CartItem[],
+  owner: string,
+  snapshot: Snapshot,
+  number: string,
+) {
+  if (snapshot.owner !== owner || !snapshot.requestId || !/^SHB-\d{8}-\d{7}$/.test(number))
+    return items;
+  const base = 'shababuna-receipt:' + snapshot.requestId;
+  if (readScoped(base, owner, false)) return items;
+  // Prefer preserving a cart over replaying a removal if durable storage is unavailable.
+  if (!writeScoped(base, owner, true)) return items;
+  sessionStorage.removeItem('shababuna-checkout:' + owner);
+  return subtractConfirmed(items, snapshot, owner);
+}
+export type Outcome =
+  | 'unknown'
+  | 'cancelled'
+  | 'paid'
+  | 'received'
+  | 'quote'
+  | 'pending'
+  | 'deposit'
+  | 'processing'
+  | 'failed';
+export function outcome(data: Record<string, unknown>, number: string): Outcome {
+  if (data.ok !== true || data.orderNumber !== number || !/^SHB-\d{8}-\d{7}$/.test(number))
+    return 'unknown';
+  if (data.orderStatus === 'cancelled' || data.paymentStatus === 'cancelled') return 'cancelled';
+  if (data.paymentStatus === 'failed') return 'failed';
+  if (data.quote === true) return 'quote';
+  if (data.paymentStatus === 'processing') return 'processing';
+  if (
+    !['confirmed', 'processing', 'completed', 'awaiting_payment'].includes(String(data.orderStatus))
+  )
+    return 'unknown';
+  if (data.paymentStatus === 'paid') return 'paid';
+  if (
+    data.method === 'cash' &&
+    data.orderStatus === 'confirmed' &&
+    ['pending', 'unpaid', 'partially_paid'].includes(String(data.paymentStatus))
+  )
+    return 'received';
+  if (data.plan === 'half') return 'deposit';
+  return ['pending', 'unpaid', 'partially_paid'].includes(String(data.paymentStatus))
+    ? 'pending'
+    : 'unknown';
+}

@@ -7,7 +7,8 @@ import { hasRealProductMedia, isProductPurchasable } from '../src/utils/productE
 import { getSiteRateStorePrice } from '../src/utils/siteRatePricing.ts';
 
 const read = (path) => readFileSync(path, 'utf8');
-const variantCount = (catalog) => catalog.reduce((sum, product) => sum + (product.variants?.length || 0), 0);
+const variantCount = (catalog) =>
+  catalog.reduce((sum, product) => sum + (product.variants?.length || 0), 0);
 
 describe('independent final hardening invariants', () => {
   it('removes stale per-variant LHA stock declarations from the owner source', () => {
@@ -38,11 +39,15 @@ describe('independent final hardening invariants', () => {
   });
 
   it('keeps all fifty Kobe masters at 1200 LYD with a maximum men size of US 12', () => {
-    const kobe = catalogProducts.filter((product) => product.pricingRateSource === 'site_exchange_rate');
+    const kobe = catalogProducts.filter(
+      (product) => product.pricingRateSource === 'site_exchange_rate',
+    );
     expect(kobe).toHaveLength(50);
     for (const product of kobe) {
       expect(product.priceLydSource).toBe(1200);
-      const numericSizes = product.variants.map((variant) => Number(variant.size)).filter(Number.isFinite);
+      const numericSizes = product.variants
+        .map((variant) => Number(variant.size))
+        .filter(Number.isFinite);
       expect(Math.max(...numericSizes) <= 12).toBe(true);
     }
   });
@@ -76,11 +81,15 @@ describe('independent final hardening invariants', () => {
     expect(read('src/components/layout/SearchOverlay.tsx')).toContain('Price on request');
     expect(read('src/pages/ComparePage.tsx')).toContain('Price on request');
     expect(read('src/components/shop/QuickAddSheet.tsx')).toContain('product.quoteOnly === true');
-    expect(read('src/pages/ShopPage.tsx')).toContain('product.quoteOnly === true && (min != null || max != null)');
+    expect(read('src/pages/ShopPage.tsx')).toContain(
+      'product.quoteOnly === true && (min != null || max != null)',
+    );
     const trustedSql = read('supabase/generated/product_catalog.sql');
     expect(trustedSql).toContain('"quoteOnly":true');
     expect(trustedSql).toContain('"retailAvailable":false');
-    expect(read('supabase/migrations/20260818050000_quote_only_checkout_guard.sql')).toContain('v_catalog.unit_price <= 0');
+    expect(read('supabase/migrations/20260818050000_quote_only_checkout_guard.sql')).toContain(
+      'v_catalog.unit_price <= 0',
+    );
   });
 
   it('generates only trusted variants for the 75 published products', () => {
@@ -90,12 +99,14 @@ describe('independent final hardening invariants', () => {
     const sqlRows = generatedSql.split('\n').filter((line) => line.startsWith("('")).length;
     expect(sqlRows).toBe(586);
     expect(generatedSql).toContain('with pool_floor as');
-    expect(generatedSql).toContain("variant_data->>'inventorySource'='owner_confirmed_lha_color_stock'");
+    expect(generatedSql).toContain(
+      "variant_data->>'inventorySource'='owner_confirmed_lha_color_stock'",
+    );
   });
 
   it('never lets the browser post customer forms straight to Formspree', () => {
     const source = read('src/services/formspree.ts');
-    expect(source.includes("fetch(FORMSPREE_ENDPOINT")).toBe(false);
+    expect(source.includes('fetch(FORMSPREE_ENDPOINT')).toBe(false);
     expect(source.includes("fetch('/api/formspree'")).toBe(true);
     expect(read('src/context/ReadinessContext.tsx').includes('https://formspree.io/')).toBe(false);
   });
@@ -124,23 +135,27 @@ describe('independent final hardening invariants', () => {
     const customPage = read('src/pages/CustomizePage.tsx');
     const app = read('src/App.tsx');
     expect(source.startsWith("import '../product/engines/loadModelViewer.ts'")).toBe(false);
-    expect(source.includes("import(" + "'../product/engines/loadModelViewer.ts')")).toBe(true);
+    expect(source.includes('import(' + "'../product/engines/loadModelViewer.ts')")).toBe(true);
     expect(source.includes('modelRequested')).toBe(true);
-    expect(customPage.includes('/customize/advanced')).toBe(false);
-    expect(app.includes('<Route path="/customize/advanced" element={<Navigate to="/customize" replace />} />')).toBe(true);
+    expect(customPage.includes('Garment3DStage')).toBe(false);
+    expect(
+      app.includes('<Route path="/customize/advanced" element={<AdvancedCustomize />} />'),
+    ).toBe(true);
   });
 
   it('treats a successful cloud catalogue response as authoritative instead of resurrecting static archived products', () => {
     const source = read('src/context/CatalogContext.tsx');
-    expect(source.includes('authoritative: true')).toBe(true);
+    expect(source.includes('storeProducts(BASE_PRODUCTS, result.variants)')).toBe(true);
+    expect(source.includes('if (!variants.length) return []')).toBe(true);
     expect(source.includes('return authoritative ? [] : baseProducts')).toBe(true);
   });
 
   it('keeps LHA current stock sourced from cloud pool quantities rather than resetting sold stock to five', () => {
     const source = read('src/context/CatalogContext.tsx');
     expect(source.includes('const cloudStock = row.inventory_tracking')).toBe(true);
-    expect(source.includes('const cloudIsNewerThanOwner =')).toBe(true);
-    expect(source.includes('const effectiveStock = ownerConfirmedLhaStock')).toBe(true);
+    expect(source.includes('ownerFallbackStock')).toBe(false);
+    expect(source.includes('owner_confirmed_ready_fallback')).toBe(false);
+    expect(source.includes('const effectiveStock = cloudStock')).toBe(true);
     expect(source.includes('? effectiveStock')).toBe(true);
     expect(source.includes('Number(row.inventory_quantity)')).toBe(true);
     expect(source.includes('stockByColor')).toBe(true);

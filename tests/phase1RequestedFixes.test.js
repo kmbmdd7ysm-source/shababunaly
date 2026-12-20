@@ -17,7 +17,7 @@ describe('requested Phase 1 storefront fixes', () => {
     const header = read('src/components/layout/MainHeader.tsx');
     expect(header).toContain('s2-locale-control');
     expect(header).toContain('<CurrencySelector compact />');
-    expect(header).toContain("<Icon name=\"globe\"");
+    expect(header).toContain('<Icon name="globe"');
   });
 
   it('routes the empty bag primary action to the full shop', () => {
@@ -30,7 +30,9 @@ describe('requested Phase 1 storefront fixes', () => {
     const userData = read('src/context/UserDataContext.tsx');
     expect(userData).toContain('hydrationReady');
     expect(userData).toContain('if (!hydrationReady || !hydrated.current) return;');
-    expect(userData).toContain('if (!uid || !hydrationReady || !hydrated.current) return undefined;');
+    expect(userData).toContain(
+      'if (!uid || !hydrationReady || !hydrated.current) return undefined;',
+    );
   });
 
   it('uses a compact horizontal Keep Discovering rail on mobile only', () => {
@@ -51,9 +53,13 @@ describe('requested Phase 1 storefront fixes', () => {
   it('keeps custom 3D code in the package but hides its public entry points', () => {
     const custom = read('src/pages/CustomizePage.tsx');
     const app = read('src/App.tsx');
+    const advanced = read('src/pages/AdvancedCustomizePage.tsx');
+    expect(advanced).toContain('previewApproved && modelRequested');
+    expect(advanced).toContain('VITE_SHABABUNA_3D_PREVIEW');
+    expect(advanced).toContain('<StudioStage');
     const dormant3d = read('src/components/custom/CustomJerseyShowcase.tsx');
-    expect(custom.includes('/customize/advanced')).toBe(false);
-    expect(app).toContain('<Route path="/customize/advanced" element={<Navigate to="/customize" replace />} />');
+    expect(custom.includes('Garment3DStage')).toBe(false);
+    expect(app).toContain('<Route path="/customize/advanced" element={<AdvancedCustomize />} />');
     expect(dormant3d).toContain('modelRequested');
   });
 
@@ -71,17 +77,30 @@ describe('requested Phase 1 storefront fixes', () => {
     const kobe = products.filter((product) => String(product.collection || '') === 'kobe');
     expect(kobe).toHaveLength(50);
     expect(kobe.every((product) => product.reservationAvailable === true)).toBe(true);
-    expect(kobe.every((product) => product.available !== false && product.comingSoon !== true)).toBe(true);
+    expect(
+      kobe.every((product) => product.available !== false && product.comingSoon !== true),
+    ).toBe(true);
   });
 
   it('keeps priced LHA clothing ready and unpriced LHA clothing Coming Soon', () => {
-    const clothing = products.filter((product) => product.legacyLha === true && product.category === 'clothing');
+    const clothing = products.filter(
+      (product) => product.legacyLha === true && product.category === 'clothing',
+    );
     const priced = clothing.filter((product) => Number(product.price || 0) > 0);
     const unpriced = clothing.filter((product) => Number(product.price || 0) <= 0);
     expect(priced.length).toBeGreaterThan(0);
     expect(unpriced.length).toBeGreaterThan(0);
-    expect(priced.every((product) => product.readyToShip === true && product.comingSoon !== true)).toBe(true);
-    expect(unpriced.every((product) => product.comingSoon === true && product.readyToShip !== true && product.available === false)).toBe(true);
+    expect(
+      priced.every((product) => product.readyToShip === true && product.comingSoon !== true),
+    ).toBe(true);
+    expect(
+      unpriced.every(
+        (product) =>
+          product.comingSoon === true &&
+          product.readyToShip !== true &&
+          product.available === false,
+      ),
+    ).toBe(true);
   });
 
   it('keeps every supplied editorial image represented in the live source mapping', () => {
@@ -95,7 +114,9 @@ describe('requested Phase 1 storefront fixes', () => {
       'src/pages/CustomizePage.tsx',
       'src/pages/TeamsWholesalePage.tsx',
       'src/pages/OurWorkPage.tsx',
-    ].map(read).join('\n');
+    ]
+      .map(read)
+      .join('\n');
     expect(keys).toHaveLength(51);
     expect(keys.every((key) => liveSource.includes(`E.${key}`))).toBe(true);
   });

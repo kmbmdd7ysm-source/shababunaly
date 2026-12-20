@@ -548,6 +548,7 @@ export default function ProductPage(): ReactElement {
 
             {(comingSoon || soldOut) ? (
               <div className="pdx-unavailable">
+                {product.inventoryRuntimeStatus==='cloud_required'&&<p role="status">{pick({en:'We cannot verify stock right now. Your bag is saved. Please try again later.',ar:'ما قدرناش نتحقق من المخزون توا. سلّتك محفوظة، جرّب بعد شوية.'})}</p>}
                 <strong>{comingSoon ? pick({ en: 'Coming soon', ar: 'قريباً' }) : pick({ en: 'Currently unavailable', ar: 'غير متوفر حالياً' })}</strong>
                 <button type="button" className="pdx-secondary" onClick={() => wishlist.toggle(product.id)}>
                   <Icon name="heart" size={20} /> {pick({ en: 'Save for later', ar: 'احفظه لاحقاً' })}

@@ -17,6 +17,7 @@ import AppErrorBoundary from './components/errors/AppErrorBoundary';
 import './styles/domain-layout.css';
 import './styles/domain-a11y.css';
 import './styles/motion.css';
+const AdvancedCustomize=lazy(()=>import('./pages/AdvancedCustomizePage'));
 const Home = lazy(() => import('./pages/HomePage'));
 const About = lazy(() => import('./pages/AboutPage'));
 const Shop = lazy(() => import('./pages/ShopPage'));
@@ -91,7 +92,7 @@ export default function App(): ReactElement {
                 <Route path="/checkout/success" element={<CheckoutStatus status="success" />} />
                 <Route path="/checkout/cancelled" element={<CheckoutStatus status="cancelled" />} />
                 <Route path="/customize" element={<Customize />} />
-                <Route path="/customize/advanced" element={<Navigate to="/customize" replace />} />
+                <Route path="/customize/advanced" element={<AdvancedCustomize />} />
                 <Route path="/special-request" element={<SpecialRequest />} />
                 <Route path="/gift-cards" element={<GiftCards />} />
                 <Route path="/teams-wholesale" element={<TeamsWholesale />} />

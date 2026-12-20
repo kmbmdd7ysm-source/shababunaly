@@ -4,8 +4,13 @@ import { Link } from 'react-router-dom';
 import { useLanguage } from '../context/LanguageContext';
 import { useCart } from '../context/CartContext';
 import { useAuth } from '../context/AuthContext';
-import { createIdempotencyKey, createOrder } from '../services/orders';
-import { sendFormspree } from '../services/formspree';
+import { createOrder } from '../services/orders';
+import {
+  checkoutOwner,
+  guestContext,
+  prepareCheckout,
+  rememberCheckout,
+} from '../services/checkoutRecovery';
 import { SITE } from '../config';
 import { resolveShipping, SHIPPING_MESSAGES } from '../config/shipping';
 import { useCommerce } from '../context/CommerceContext';
@@ -36,7 +41,6 @@ import '../styles/consumer-commerce.css';
 import type { LocaleText } from '../types/i18n';
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-const CHECKOUT_KEY = 'shababuna-checkout-idempotency';
 
 type CheckoutForm = {
   email: string;
@@ -57,17 +61,9 @@ export default function CheckoutPage(): ReactElement {
   const cartCopy = (t.cart || {}) as Record<string, string>;
   const nav = (t.nav || {}) as Record<string, string>;
   const common = (t.common || {}) as Record<string, string>;
-  const { items, subtotal, digitalOnly, hasPhysical, clearCart } = useCart();
-  const {
-    currency,
-    countryCode,
-    setCountryCode,
-    format,
-    convert,
-    usdToLydRate,
-    rateReady,
-    shippingRates,
-  } = useCommerce();
+  const { items, subtotal, digitalOnly, hasPhysical, settleCheckout } = useCart();
+  const { currency, countryCode, setCountryCode, convert, usdToLydRate, rateReady, shippingRates } =
+    useCommerce();
   const auth = useAuth();
   const [form, setForm] = useState<CheckoutForm>({
     email: '',
@@ -83,11 +79,7 @@ export default function CheckoutPage(): ReactElement {
   });
   const [agree, setAgree] = useState(false);
   const [paymentMethod, setPaymentMethod] = useState(
-    isCashEligibleCountry(countryCode)
-      ? 'cash'
-      : isPaymentMethodConfigured('online_card')
-        ? 'online_card'
-        : 'pending',
+    isCashEligibleCountry(countryCode) ? 'cash' : 'pending',
   );
   const [cashPlan, setCashPlan] = useState('half');
   const [orderConfirmed, setOrderConfirmed] = useState<Record<string, unknown> | null>(null);
@@ -96,20 +88,31 @@ export default function CheckoutPage(): ReactElement {
   const [failed, setFailed] = useState('');
   const [savedAddresses, setSavedAddresses] = useState<Array<Record<string, unknown>>>([]);
   const [selectedAddressId, setSelectedAddressId] = useState('');
-  const idempotencyRef = useRef(sessionStorage.getItem(CHECKOUT_KEY) || createIdempotencyKey());
+  const idempotencyRef = useRef('');
+  const scope = checkoutOwner(auth.user?.id);
+  const activeScope = useRef(scope);
+  activeScope.current = scope;
   const errorSummaryRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
-    sessionStorage.setItem(CHECKOUT_KEY, idempotencyRef.current);
-  }, []);
-  useEffect(() => {
-    if (auth.user?.email)
-      setForm((current) => ({
-        ...current,
-        email: current.email || String(auth.user?.email || ''),
-      }));
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- intentional dependency scope
-  }, [auth.user?.id]);
+    setForm((current) => ({
+      ...current,
+      email: String(auth.user?.email || ''),
+      firstName: '',
+      lastName: '',
+      address: '',
+      apartment: '',
+      city: '',
+      state: '',
+      postal: '',
+      phone: '',
+    }));
+    setAgree(false);
+    setSavedAddresses([]);
+    setSelectedAddressId('');
+    setOrderConfirmed(null);
+    setFailed('');
+  }, [scope, auth.user?.email]);
   useEffect(() => {
     if (items.length) {
       const details = {
@@ -162,8 +165,7 @@ export default function CheckoutPage(): ReactElement {
       delete next.state;
       return next;
     });
-    if (!isCashEligibleCountry(normalized) && ['cash', 'bank_transfer'].includes(paymentMethod))
-      setPaymentMethod(isPaymentMethodConfigured('online_card') ? 'online_card' : 'pending');
+    setPaymentMethod(isCashEligibleCountry(normalized) ? 'cash' : 'pending');
   };
 
   const applySavedAddress = (address: Record<string, unknown> | undefined) => {
@@ -183,12 +185,12 @@ export default function CheckoutPage(): ReactElement {
       phone: String(address.phone || current.phone),
     }));
     setCountryCode(nextCountry);
-    if (!isCashEligibleCountry(nextCountry) && ['cash', 'bank_transfer'].includes(paymentMethod))
-      setPaymentMethod(isPaymentMethodConfigured('online_card') ? 'online_card' : 'pending');
+    setPaymentMethod(isCashEligibleCountry(nextCountry) ? 'cash' : 'pending');
   };
 
-  const onlineCardConfigured = isPaymentMethodConfigured('online_card');
-  const libyanCardConfigured = isPaymentMethodConfigured('libyan_bank_card');
+  // Only advertise providers backed by the same order authority.
+  const onlineCardConfigured = false;
+  const libyanCardConfigured = false;
 
   useEffect(() => {
     let active = true;
@@ -257,7 +259,23 @@ export default function CheckoutPage(): ReactElement {
         : 'full'
       : 'full';
   const dueRatio = paymentPlan === 'half' ? 0.5 : paymentPlan === 'pending_shipping_quote' ? 0 : 1;
-  const amountDueNow = total * dueRatio;
+  const amountDueNow = Math.round(total * dueRatio * 100) / 100;
+  const displayRate = currency === 'LYD' ? usdToLydRate : 1;
+  const minorSubtotal = Math.round(subtotal * 100 * displayRate);
+  const minorShipping =
+    currency === 'LYD'
+      ? Math.round(Number(shipping.amount || 0) * 100)
+      : Math.round(shippingEstimate * 100);
+  const minorTotal = minorSubtotal + minorShipping;
+  const minorDue = Math.round(minorTotal * dueRatio);
+  const exact = (minor: number) =>
+    new Intl.NumberFormat(lang === 'ar' ? 'ar-LY-u-nu-latn' : 'en-US', {
+      style: 'currency',
+      currency,
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    }).format(minor / 100);
+
   const remainingBalance = Math.max(0, total - amountDueNow);
 
   const deliveryCopy =
@@ -320,14 +338,6 @@ export default function CheckoutPage(): ReactElement {
     const date = `${now.getUTCFullYear()}${String(now.getUTCMonth() + 1).padStart(2, '0')}${String(now.getUTCDate()).padStart(2, '0')}`;
     const serial = String(Date.now() % 10_000_000).padStart(7, '0');
     const fallbackOrderNumber = `SHB-${date}-${serial}`;
-    const methodLabel =
-      paymentMethod === 'cash'
-        ? 'Cash'
-        : paymentMethod === 'bank_transfer'
-          ? 'Bank transfer'
-          : paymentMethod === 'libyan_bank_card'
-            ? 'Libyan Bank Card'
-            : 'Card / Digital Payment';
     const requestedOrderStatus = shippingQuoteRequired
       ? 'pending_shipping_quote'
       : paymentMethod === 'cash'
@@ -337,7 +347,7 @@ export default function CheckoutPage(): ReactElement {
     const payloadItems = Array.isArray(payload.items)
       ? (payload.items as Array<Record<string, unknown>>)
       : [];
-    const customer = (payload.customer || {}) as Record<string, unknown>;
+
     type ClientCheckoutItem = Record<string, unknown> & {
       quantity: number;
       name: string;
@@ -364,6 +374,7 @@ export default function CheckoutPage(): ReactElement {
         items: clientItems,
         email: form.email,
         userId: auth.user?.id || null,
+        guestContext: auth.user?.id ? undefined : guestContext(),
         total,
         subtotal,
         shippingTotal: shippingEstimate,
@@ -410,92 +421,15 @@ export default function CheckoutPage(): ReactElement {
     };
 
     const trusted = (result?.order || {}) as Record<string, unknown>;
-    const confirmedNumber = String(trusted.orderNumber || fallbackOrderNumber);
-    const canonicalSubtotal = Number.isFinite(Number(trusted.subtotal))
-      ? Number(trusted.subtotal)
-      : subtotal;
-    const canonicalShipping = Number.isFinite(Number(trusted.shippingTotal))
-      ? Number(trusted.shippingTotal)
-      : shippingEstimate;
-    const canonicalTotal = Number.isFinite(Number(trusted.total)) ? Number(trusted.total) : total;
-    const canonicalDueNow = Number.isFinite(Number(trusted.amountDueNow))
-      ? Number(trusted.amountDueNow)
-      : amountDueNow;
-    const canonicalRemaining = Number.isFinite(Number(trusted.remainingBalance))
-      ? Number(trusted.remainingBalance)
-      : remainingBalance;
-    const displaySubtotal = convert(canonicalSubtotal) ?? canonicalSubtotal;
-    const displayShippingTotal = convert(canonicalShipping) ?? canonicalShipping;
-    const displayTotal = convert(canonicalTotal) ?? canonicalTotal;
-    const displayDueNow = convert(canonicalDueNow) ?? canonicalDueNow;
-    const displayRemaining = convert(canonicalRemaining) ?? canonicalRemaining;
-    const trustedQuoteRequired = Boolean(trusted.shippingQuoteRequired ?? shippingQuoteRequired);
-    const trustedPlan = String(trusted.paymentPlan || paymentPlan);
-    const trustedDeliveryProfile = String(trusted.deliveryProfile || deliveryProfile);
-    const trustedOrderStatus = String(trusted.orderStatus || requestedOrderStatus);
-    const trustedPaymentStatus = String(trusted.paymentStatus || requestedPaymentStatus);
-
-    const orderMessage = [
-      `SHABABUNA ORDER: ${confirmedNumber}`,
-      `Customer: ${String(customer.name || '')}`,
-      `Email: ${String(customer.email || '')}`,
-      `Phone: ${String(customer.phone || 'Not provided')}`,
-      `Country: ${shippingCountryCode}`,
-      `Payment method: ${methodLabel}`,
-      `Payment plan: ${trustedPlan}`,
-      `Shipping quote pending: ${trustedQuoteRequired ? 'YES' : 'NO'}`,
-      `Delivery profile: ${trustedDeliveryProfile}`,
-      `Address: ${[form.address, form.apartment, form.city, form.state, form.postal, shippingCountryCode].filter(Boolean).join(', ')}`,
-      '',
-      'Items:',
-      ...clientItems.map((item) => {
-        const attributes = [
-          item.sku ? `SKU ${String(item.sku)}` : '',
-          item.size ? `Size ${String(item.size)}` : '',
-          item.color ? `Color ${String(item.color)}` : '',
-          item.variantKey ? `Variant ${String(item.variantKey)}` : '',
-        ].filter(Boolean);
-        return `${item.quantity} × ${item.name}${item.purchaseMode ? ` [${item.purchaseMode}]` : ''}${attributes.length ? ` — ${attributes.join(' · ')}` : ''} — ${item.displayUnitPrice.toFixed(2)} ${currency} each — ${item.displayLineTotal.toFixed(2)} ${currency}`;
-      }),
-      '',
-      `Subtotal: ${displaySubtotal.toFixed(2)} ${currency}`,
-      `Shipping: ${trustedQuoteRequired ? 'PENDING QUOTE' : `${displayShippingTotal.toFixed(2)} ${currency}`}`,
-      `Order total: ${displayTotal.toFixed(2)} ${currency}`,
-      `Due now: ${displayDueNow.toFixed(2)} ${currency}`,
-      `Remaining: ${displayRemaining.toFixed(2)} ${currency}`,
-      `Storage source: ${result?.source || 'local'}`,
-    ].join('\n');
-    if (result?.notification !== 'delivered') {
-      try {
-        await sendFormspree(
-          {
-            formType: 'order',
-            orderNumber: confirmedNumber,
-            customerName: String(customer.name || ''),
-            customerEmail: String(customer.email || ''),
-            phone: String(customer.phone || ''),
-            country: shippingCountryCode,
-            paymentMethod: methodLabel,
-            paymentPlan: trustedPlan,
-            deliveryProfile: trustedDeliveryProfile,
-            subtotal: displaySubtotal.toFixed(2),
-            shipping: trustedQuoteRequired ? 'PENDING QUOTE' : displayShippingTotal.toFixed(2),
-            total: displayTotal.toFixed(2),
-            amountDueNow: displayDueNow.toFixed(2),
-            remainingBalance: displayRemaining.toFixed(2),
-            currency,
-            items: clientItems,
-            message: orderMessage,
-            submittedAt: new Date().toISOString(),
-          },
-          `New Shababuna order ${confirmedNumber}`,
-        );
-      } catch {
-        // The local/trusted order still remains visible to the customer. A
-        // subsequent retry can re-send the same idempotent order reference.
-      }
-    }
-
+    if (result.source !== 'cloud' || !trusted.orderNumber) throw new Error('unverified_order');
+    const confirmedNumber = String(trusted.orderNumber);
+    const displayDueNow = Number(trusted.displayAmountDueNow);
+    const displayRemaining = Number(trusted.displayRemainingBalance);
+    const trustedQuoteRequired = Boolean(trusted.shippingQuoteRequired);
+    const trustedPlan = String(trusted.paymentPlan);
+    const trustedDeliveryProfile = String(trusted.deliveryProfile);
+    const trustedOrderStatus = String(trusted.orderStatus);
+    const trustedPaymentStatus = String(trusted.paymentStatus);
     const guestAccessToken = String(result?.accessToken || '').trim();
     if (guestAccessToken) {
       try {
@@ -577,10 +511,21 @@ export default function CheckoutPage(): ReactElement {
         deliveryProfile,
       };
 
+      const snapshot = await prepareCheckout(items, scope, [
+        form,
+        currency,
+        paymentMethod,
+        paymentPlan,
+        subtotal,
+      ]);
+      if (activeScope.current !== scope) return;
+      idempotencyRef.current = snapshot.requestId;
       const confirmation = (await savePendingOrder(payload as Record<string, unknown>)) as Record<
         string,
         unknown
       >;
+      if (activeScope.current !== scope) return;
+      rememberCheckout(snapshot, String(confirmation.number));
       trackEvent('order_created', {
         value: total,
         currency: SITE.currency,
@@ -608,8 +553,7 @@ export default function CheckoutPage(): ReactElement {
               value: amountDueNow,
               currency: SITE.currency,
             });
-            clearCart();
-            sessionStorage.removeItem(CHECKOUT_KEY);
+
             window.location.href = session.url;
             return;
           }
@@ -646,8 +590,13 @@ export default function CheckoutPage(): ReactElement {
         { value: total, currency: SITE.currency, payment_plan: confirmation.paymentPlan },
       );
       setOrderConfirmed({ ...confirmation, paymentMethod });
-      clearCart();
-      sessionStorage.removeItem(CHECKOUT_KEY);
+      if (
+        confirmation.source === 'cloud' &&
+        (confirmation.paymentStatus === 'paid' ||
+          (paymentMethod === 'cash' && confirmation.orderStatus === 'confirmed') ||
+          confirmation.shippingQuoteRequired)
+      )
+        settleCheckout(snapshot, String(confirmation.number));
     } catch (error) {
       reportClientError(error, { source: 'checkout_order_creation' });
       trackEvent('checkout_failed', {
@@ -663,8 +612,8 @@ export default function CheckoutPage(): ReactElement {
       });
       setFailed(
         pick({
-          en: 'We could not create a trusted order. Check the information and try again safely.',
-          ar: 'تعذر إنشاء طلب موثوق. راجع البيانات وحاول مرة أخرى بأمان.',
+          en: 'We could not verify the order, prices or stock. Your bag is saved. Refresh before trying again.',
+          ar: 'تعذّر التحقق من الطلب أو الأسعار أو المخزون. سلّتك محفوظة، حدّث الصفحة وحاول مرة ثانية.',
         }),
       );
     } finally {
@@ -672,7 +621,7 @@ export default function CheckoutPage(): ReactElement {
     }
   };
 
-  if (items.length === 0)
+  if (items.length === 0 || orderConfirmed)
     return (
       <>
         <Seo
@@ -991,10 +940,10 @@ export default function CheckoutPage(): ReactElement {
                           ar: 'إرسال الطلب بانتظار سعر الشحن',
                         })
                       : paymentMethod === 'bank_transfer'
-                        ? `${pick({ en: 'Confirm transfer order', ar: 'تأكيد طلب الحوالة' })} · ${format(amountDueNow, lang)}`
+                        ? `${pick({ en: 'Confirm transfer order', ar: 'تأكيد طلب الحوالة' })} · ${exact(minorDue)}`
                         : paymentMethod !== 'cash' && paymentConfigured
-                          ? `${checkout.pay} · ${format(amountDueNow, lang)}`
-                          : `${pick({ en: 'Confirm Order', ar: 'تأكيد الطلب' })} · ${format(amountDueNow, lang)}`}
+                          ? `${checkout.pay} · ${exact(minorDue)}`
+                          : `${pick({ en: 'Confirm Order', ar: 'تأكيد الطلب' })} · ${exact(minorDue)}`}
                 </button>
                 <p className="summary-note">
                   {paymentMethod === 'online_card' || paymentMethod === 'libyan_bank_card'
@@ -1049,14 +998,16 @@ export default function CheckoutPage(): ReactElement {
                           <small>{pick({ en: 'Wholesale', ar: 'جملة' })}</small>
                         ) : null}
                       </div>
-                      <span className="summary-item-price">{format(price * quantity, lang)}</span>
+                      <span className="summary-item-price">
+                        {exact(Math.round(price * quantity * 100 * displayRate))}
+                      </span>
                     </li>
                   );
                 })}
               </ul>
               <div className="summary-row">
                 <span>{cartCopy.subtotal}</span>
-                <span>{format(subtotal, lang)}</span>
+                <span>{exact(minorSubtotal)}</span>
               </div>
               <div className="summary-row">
                 <span>{cartCopy.shipping}</span>
@@ -1064,7 +1015,7 @@ export default function CheckoutPage(): ReactElement {
                   {shippingQuoteRequired
                     ? pick({ en: 'Pending quote', ar: 'قيد التسعير' })
                     : shipping.status === 'physical_paid'
-                      ? format(Number(shipping.amount) || 0, lang, String(shipping.currency || ''))
+                      ? exact(minorShipping)
                       : common.free}
                 </span>
               </div>
@@ -1073,7 +1024,7 @@ export default function CheckoutPage(): ReactElement {
                 <span>
                   {shippingQuoteRequired
                     ? pick({ en: 'Pending shipping', ar: 'بانتظار الشحن' })
-                    : format(total, lang)}
+                    : exact(minorTotal)}
                 </span>
               </div>
               <div className="payment-balance-card">
@@ -1083,11 +1034,11 @@ export default function CheckoutPage(): ReactElement {
                       ? pick({ en: 'Due to confirm', ar: 'المطلوب للتأكيد' })
                       : pick({ en: 'Due now', ar: 'المطلوب الآن' })}
                   </span>
-                  <strong>{shippingQuoteRequired ? '—' : format(amountDueNow, lang)}</strong>
+                  <strong>{shippingQuoteRequired ? '—' : exact(minorDue)}</strong>
                 </div>
                 <div>
                   <span>{pick({ en: 'Remaining', ar: 'المتبقي' })}</span>
-                  <strong>{shippingQuoteRequired ? '—' : format(remainingBalance, lang)}</strong>
+                  <strong>{shippingQuoteRequired ? '—' : exact(minorTotal - minorDue)}</strong>
                 </div>
               </div>
               {isLibya && (

@@ -1,3 +1,4 @@
+import { Link } from 'react-router-dom';
 import type { ChangeEvent, FormEvent, ReactElement } from 'react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import Seo from '../components/common/Seo';
@@ -207,6 +208,7 @@ export default function CustomizePage(): ReactElement {
             <div className="cx-controls">
               <p className="cx-step">01 / {pick({ en: 'Identity', ar: 'الهوية' })}</p>
               <h2 id="cx-design-title">{pick(selected.label)}</h2>
+              <Link className="link-btn" to={'/customize/advanced?type='+encodeURIComponent(selected.key)}>{pick({en:'Open advanced editor for this product',ar:'افتح محرر التصميم المتقدّم لهذا المنتج'})}</Link>
               <div className="cx-control-block">
                 <label>{pick({ en: 'Fabric / body color', ar: 'لون القماش / الجسم' })}</label>
                 <div className="cx-swatches">

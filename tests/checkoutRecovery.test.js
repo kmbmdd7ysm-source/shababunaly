@@ -1,0 +1,96 @@
+import './setup.js';
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  snapshotCart,
+  subtractConfirmed,
+  consumeReceipt,
+  outcome,
+  prepareCheckout,
+  checkoutOwner,
+} from '../src/services/checkoutRecovery.ts';
+import { resolveShipping } from '../src/config/shipping.ts';
+import { identity } from '../api/_store.ts';
+import { createSessionToken } from '../api/_customer-session.ts';
+const line = {
+  key: 'A',
+  id: 'tee',
+  sku: 'A',
+  quantity: 2,
+  lineId: 'original',
+  size: 'L',
+  type: 'product',
+};
+const number = 'SHB-20261219-0123456';
+test('a return consumes only original units once, even if a stale draft reappears', () => {
+  const snapshot = snapshotCart([line], 'guest', crypto.randomUUID());
+  const newer = { ...line, quantity: 3 };
+  assert.deepEqual(subtractConfirmed([newer], snapshot, 'user:1'), [newer]);
+  assert.equal(
+    subtractConfirmed([{ ...newer, lineId: 'readded' }], snapshot, 'guest')[0].quantity,
+    3,
+  );
+  assert.equal(subtractConfirmed([{ ...newer, size: 'M' }], snapshot, 'guest')[0].quantity, 3);
+  const left = consumeReceipt([newer], 'guest', snapshot, number);
+  assert.equal(left[0].quantity, 1);
+  assert.equal(subtractConfirmed(left, snapshot, 'guest')[0].quantity, 1);
+  assert.deepEqual(consumeReceipt([newer], 'guest', snapshot, number), [newer]);
+});
+test('retry keys bind to cart revision, customer and payment details', async () => {
+  const start = (q = 2, owner = 'guest', plan = 'full') =>
+    prepareCheckout([{ ...line, quantity: q }], owner, [plan]);
+  const first = await start();
+  assert.equal((await start()).requestId, first.requestId);
+  assert.notEqual((await start(2, checkoutOwner('a'))).requestId, first.requestId);
+  assert.notEqual((await start(3)).requestId, first.requestId);
+  assert.notEqual((await start(2, 'guest', 'half')).requestId, first.requestId);
+});
+test('stale or invented references cannot imply payment or COD receipt', () => {
+  const data = {
+    ok: true,
+    orderNumber: number,
+    orderStatus: 'confirmed',
+    method: 'cash',
+    paymentStatus: 'unpaid',
+  };
+  assert.equal(outcome({}, number), 'unknown');
+  assert.equal(outcome(data, 'SHB-20261219-0000000'), 'unknown');
+  assert.equal(outcome(data, number), 'received');
+  assert.equal(outcome({ ...data, method: 'online_card' }, number), 'pending');
+  assert.equal(outcome({ ...data, paymentStatus: 'paid' }, number), 'paid');
+  assert.equal(
+    outcome({ ...data, paymentStatus: 'paid', orderStatus: 'cancelled' }, number),
+    'cancelled',
+  );
+  assert.equal(outcome({ ...data, quote: true }, number), 'quote');
+});
+test('session owner is checked before handling retries or issuing confirmations', () => {
+  const previous = process.env.SHABABUNA_AUTH_SECRET;
+  process.env.SHABABUNA_AUTH_SECRET = crypto.randomUUID();
+  try {
+    const token = createSessionToken({ id: 'alice', email: 'alice@example.invalid' });
+    const req = { headers: { cookie: 'shababuna_customer_session=' + token } };
+    assert.throws(() => identity(req, { accountId: 'bob' }));
+    assert.throws(() => identity(req, { accountId: 'alice', email: 'bob@example.invalid' }));
+    assert.throws(() => identity({}, { accountId: 'alice' }));
+    assert.throws(() => identity({}, { guestContext: 'invalid' }));
+    const guestContext = crypto.randomUUID();
+    assert.equal(
+      identity({}, { guestContext }).principal,
+      identity({}, { guestContext }).principal,
+    );
+    assert.notEqual(
+      identity({}, { guestContext }).principal,
+      identity(req, { accountId: 'alice' }).principal,
+    );
+  } finally {
+    if (previous) process.env.SHABABUNA_AUTH_SECRET = previous;
+    else delete process.env.SHABABUNA_AUTH_SECRET;
+  }
+});
+test('delivery is converted at settlement precision, without catalog mark-up', () => {
+  const quote = resolveShipping('LY', { hasPhysical: true, subtotalUsd: 69.99, usdToLydRate: 9 });
+  assert.equal(quote.amount, 20);
+  assert.equal(quote.canonicalAmount, 2.22);
+  assert.equal(resolveShipping('LY', { hasPhysical: true, subtotalUsd: 70 }).amount, 0);
+});

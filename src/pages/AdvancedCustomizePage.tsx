@@ -149,11 +149,13 @@ export default function CustomizePage(): ReactElement {
     ?.user_metadata || {}) as Record<string, unknown>;
   const [params] = useSearchParams();
   const requestedDesignId = params.get('design');
-  const initialType =
+  const initialType = CUSTOM_PRODUCT_TYPES.find(item=>item.key===params.get("type"))?.key ||
     productTypeFromCatalog(params.get('product'), getProduct as (slug: string) => Record<string, unknown> | undefined) ||
     DEFAULT_CUSTOM_DESIGN.productType;
   const initialProduct = getCustomProductType(initialType);
   const [step, setStep] = useState('product');
+  const [modelRequested,setModelRequested]=useState(false);
+  const previewApproved=import.meta.env.VITE_SHABABUNA_3D_PREVIEW==='true';
   const [design, setDesign] = useState<Record<string, unknown>>({
     ...(DEFAULT_CUSTOM_DESIGN as Record<string, unknown>),
     productType: initialType,
@@ -610,7 +612,7 @@ ${design.notes || ''}`.trim() || `${selected.label.en} customization`,
       <Seo
         title={pick({ en: 'Customize', ar: 'التصميم المخصص' })}
         description={pick({ en: 'Professional online basketball uniform and team-product design studio by Shababuna.', ar: 'استوديو شبابنا الاحترافي لتصميم أطقم كرة السلة ومنتجات الفرق عبر الإنترنت.' })}
-        path="/customize"
+        path="/customize/advanced"
       />
       {/* ================================================================
           THE LABORATORY
@@ -629,7 +631,10 @@ ${design.notes || ''}`.trim() || `${selected.label.en} customization`,
           <div className="gw-lab-stage-inner">
             {/* Model step: WebGL concept stage commands the viewport.
                 Design+ later: 2D production editor remains available. */}
-            {step === 'model' || step === 'design' ? (
+            {previewApproved && (step==='model'||step==='design') && <button className="link-btn" type="button" aria-pressed={modelRequested} onClick={()=>setModelRequested(current=>!current)}>
+              {modelRequested ? pick({en:'Use flat preview',ar:'عرض التصميم المسطّح'}):pick({en:'View 3D concept',ar:'عرض النموذج ثلاثي الأبعاد'})}
+            </button>}
+            {previewApproved && modelRequested && (step==='model'||step==='design') ? (
               <Suspense
                 fallback={
                   <p className="gw-garment-help" role="status">

@@ -118,9 +118,8 @@ record(
 const catalogContext = read('src/context/CatalogContext.tsx');
 record(
   'cloud:authoritative-no-static-resurrection',
-  /mergeCatalogProducts\(BASE_PRODUCTS,\s*data as CatalogRow\[\],\s*\{\s*authoritative:\s*true,?\s*\}\)/.test(
-    catalogContext,
-  ) && catalogContext.includes('return authoritative ? [] : baseProducts'),
+  catalogContext.includes('storeProducts(BASE_PRODUCTS, result.variants)') &&
+    catalogContext.includes('if (!variants.length) return []') && catalogContext.includes('return authoritative ? [] : baseProducts'),
 );
 record(
   'cloud:lha-stock-from-db',
@@ -175,11 +174,10 @@ const publicCustomPage = read('src/pages/CustomizePage.tsx');
 const appRoutes = read('src/App.tsx');
 record(
   'custom3d:hidden-from-public-ui',
-  !publicCustomPage.includes('Open 3D preview') &&
-    !publicCustomPage.includes('/customize/advanced') &&
-    /path=["']\/customize\/advanced["'][\s\S]{0,180}Navigate to=["']\/customize["']/.test(
-      appRoutes,
-    ),
+  !publicCustomPage.includes('Garment3DStage') &&
+    read('src/pages/AdvancedCustomizePage.tsx').includes('previewApproved && modelRequested') &&
+    read('src/pages/AdvancedCustomizePage.tsx').includes('VITE_SHABABUNA_3D_PREVIEW') &&
+    appRoutes.includes('path="/customize/advanced" element={<AdvancedCustomize />}'),
 );
 
 const migration = read('supabase/migrations/20260818030000_independent_catalog_hardening.sql');

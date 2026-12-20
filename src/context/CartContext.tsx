@@ -9,6 +9,7 @@ import {
   useRef,
   type ReactNode,
 } from 'react';
+import { checkoutOwner, consumeReceipt, type Snapshot } from '../services/checkoutRecovery';
 import { STORAGE_KEYS } from '../config.ts';
 import { trackEvent } from '../utils/analytics.ts';
 import { useAuth } from './AuthContext';
@@ -24,6 +25,7 @@ import {
 import { enforceInventoryPools, getMaxInventoryPoolQuantity } from '../utils/inventoryPools.ts';
 
 export type CartItem = {
+  lineId?: string | undefined;
   key: string;
   id: string;
   type: string;
@@ -64,6 +66,8 @@ export type CartContextValue = {
   updateQuantity: (key: string, quantity: number) => void;
   removeItem: (key: string) => void;
   clearCart: () => void;
+  settleCheckout: (snapshot: Snapshot, number: string) => void;
+  hydrated: boolean;
   replaceItems: (next: CartItem[]) => void;
   subtotal: number;
   count: number;
@@ -96,6 +100,7 @@ function reducer(state: CartItem[], action: CartAction): CartItem[] {
             : {
                 ...i,
                 ...item,
+                lineId: i.lineId,
                 quantity:
                   i.type === 'product'
                     ? Math.max(i.minQuantity ?? 1, Math.min(i.quantity + item.quantity, limit))
@@ -207,7 +212,13 @@ export function CartProvider({ children }: { children?: ReactNode }) {
     const version = ++hydrationVersion.current;
     ready.current = false;
     setHydrationReady(false);
-    dispatch({ type: 'REPLACE', items: readScoped(STORAGE_KEYS.cart, scope, []) });
+    const saved = readScoped<CartItem[]>(STORAGE_KEYS.cart, scope, []);
+    dispatch({
+      type: 'REPLACE',
+      items: Array.isArray(saved)
+        ? saved.map((line) => ({ ...line, lineId: line.lineId || crypto.randomUUID() }))
+        : [],
+    });
     priorScope.current = scope;
     // Persistence effects from the scope-changing render run before this
     // microtask, so they cannot overwrite the newly selected scope with the
@@ -236,22 +247,36 @@ export function CartProvider({ children }: { children?: ReactNode }) {
   useEffect(() => {
     channel.current?.close();
     channel.current = createChannel('shababuna-cart-channel', (msg) => {
-      if (msg.type === 'cart' && msg.scope === (scope || 'guest'))
-        dispatch({
-          type: 'REPLACE',
-          items: Array.isArray(msg.payload) ? (msg.payload as CartItem[]) : [],
-        });
+      if (msg.type === 'cart' && msg.scope === checkoutOwner(scope)) {
+        const latest = readScoped<CartItem[]>(STORAGE_KEYS.cart, scope, []);
+        if (Array.isArray(latest)) dispatch({ type: 'REPLACE', items: latest });
+      }
     });
     return () => channel.current?.close();
   }, [scope]);
   useEffect(() => {
     if (!hydrationReady || !ready.current) return;
-    writeScoped(STORAGE_KEYS.cart, scope, items);
-    channel.current?.post('cart', items, { scope: scope || 'guest', version: Date.now() });
+    if (JSON.stringify(readScoped(STORAGE_KEYS.cart, scope, [])) === JSON.stringify(items)) return;
+    if (writeScoped(STORAGE_KEYS.cart, scope, items))
+      channel.current?.post('cart', null, { scope: checkoutOwner(scope) });
   }, [items, scope, hydrationReady]);
+  const settleCheckout = useCallback(
+    (snapshot: Snapshot, number: string) => {
+      if (!ready.current || priorScope.current !== scope || snapshot.owner !== checkoutOwner(scope))
+        return;
+      const latest = readScoped<CartItem[]>(STORAGE_KEYS.cart, scope, []);
+      if (!Array.isArray(latest)) return;
+      const next = consumeReceipt(latest, checkoutOwner(scope), snapshot, number);
+      if (next !== latest && writeScoped(STORAGE_KEYS.cart, scope, next)) {
+        dispatch({ type: 'REPLACE', items: next });
+        channel.current?.post('cart', null, { scope: checkoutOwner(scope) });
+      }
+    },
+    [scope],
+  );
   const addItem = useCallback(
       (item: CartItem, { openDrawer = true }: { openDrawer?: boolean } = {}) => {
-        dispatch({ type: 'ADD', item });
+        dispatch({ type: 'ADD', item: { ...item, lineId: crypto.randomUUID() } });
         trackEvent('add_to_cart', { item_id: item.id, item_type: item.type, value: item.price });
         if (openDrawer) setDrawerOpen(true);
       },
@@ -264,7 +289,11 @@ export function CartProvider({ children }: { children?: ReactNode }) {
     removeItem = useCallback((key: string) => dispatch({ type: 'REMOVE', key }), []),
     clearCart = useCallback(() => dispatch({ type: 'CLEAR' }), []),
     replaceItems = useCallback(
-      (next: CartItem[]) => dispatch({ type: 'REPLACE', items: next }),
+      (next: CartItem[]) =>
+        dispatch({
+          type: 'REPLACE',
+          items: next.map((line) => ({ ...line, lineId: crypto.randomUUID() })),
+        }),
       [],
     );
   const subtotal = useMemo(
@@ -286,6 +315,8 @@ export function CartProvider({ children }: { children?: ReactNode }) {
           updateQuantity,
           removeItem,
           clearCart,
+          settleCheckout,
+          hydrated: hydrationReady,
           replaceItems,
           subtotal,
           count,
@@ -301,6 +332,8 @@ export function CartProvider({ children }: { children?: ReactNode }) {
           updateQuantity,
           removeItem,
           clearCart,
+          settleCheckout,
+          hydrationReady,
           replaceItems,
           subtotal,
           count,
@@ -323,6 +356,8 @@ export const useCart = (): CartContextValue => {
       updateQuantity: () => undefined,
       removeItem: () => undefined,
       clearCart: () => undefined,
+      settleCheckout: () => undefined,
+      hydrated: false,
       replaceItems: () => undefined,
       subtotal: 0,
       count: 0,

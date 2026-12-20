@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useLanguage } from '../context/LanguageContext';
 import { useAuth } from '../context/AuthContext';
+import { checkoutOwner, pendingCheckout } from '../services/checkoutRecovery';
 import { getMyOrders, lookupGuestOrder } from '../services/orders';
 import Seo from '../components/common/Seo';
 import PublicPageHeader from '../components/content/PublicPageHeader';
@@ -35,10 +36,20 @@ export default function OrderTrackingPage(): ReactElement {
   }[lang];
   const auth = useAuth();
   const navigate = useNavigate();
-  const [orderNumber, setOrderNumber] = useState('');
+  const [orderNumber, setOrderNumber] = useState(
+    () => pendingCheckout(checkoutOwner(auth.user?.id))?.number || '',
+  );
   const [email, setEmail] = useState('');
-  const [lookup, setLookup] = useState<{ state: string; order: Record<string, unknown> | null; error: string | null }>({ state: 'idle', order: null, error: null });
-  const [ordersState, setOrdersState] = useState<{ state: string; orders: unknown[]; error: string | null }>({ state: 'idle', orders: [], error: null });
+  const [lookup, setLookup] = useState<{
+    state: string;
+    order: Record<string, unknown> | null;
+    error: string | null;
+  }>({ state: 'idle', order: null, error: null });
+  const [ordersState, setOrdersState] = useState<{
+    state: string;
+    orders: unknown[];
+    error: string | null;
+  }>({ state: 'idle', orders: [], error: null });
 
   const load = useCallback(async () => {
     if (!auth.user) return;
@@ -77,29 +88,24 @@ export default function OrderTrackingPage(): ReactElement {
       const number = String(order.orderNumber || order.order_number || orderNumber).trim();
       if (accessToken) {
         sessionStorage.setItem(`shababuna-order-access:${number}`, String(accessToken));
-      } else {
-        sessionStorage.setItem(`shababuna-order-snapshot:${number}`, JSON.stringify(order));
       }
-      navigate(`/order-tracking/${encodeURIComponent(number)}`, {
-        state: accessToken ? { accessToken } : { verifiedOrder: order },
-      });
+      navigate('/order-tracking/' + encodeURIComponent(number), { state: { accessToken } });
     }
   };
 
   return (
     <>
-      <Seo
-        title={ot.title || ''}
-        description={ot.sub || ''}
-        path="/order-tracking"
-        noindex
-      />
+      <Seo title={ot.title || ''} description={ot.sub || ''} path="/order-tracking" noindex />
       <PublicPageHeader
         eyebrow={ot.label}
         title={ot.title}
         lede={ot.sub}
         trail={[{ label: ot.title || pick({ en: 'Order tracking', ar: 'تتبع الطلب' }) }]}
-        figure={auth.user && ordersState.orders.length ? { value: ordersState.orders.length, label: pick({ en: 'orders', ar: 'طلب' }) } : null}
+        figure={
+          auth.user && ordersState.orders.length
+            ? { value: ordersState.orders.length, label: pick({ en: 'orders', ar: 'طلب' }) }
+            : null
+        }
       />
       <section className="cc-tracking" data-locale={lang} key={lang}>
         <div className="cc-tracking__inner">
@@ -181,12 +187,12 @@ export default function OrderTrackingPage(): ReactElement {
                 <span className="field__label">{ot.orderNumber}</span>
                 <div className="field__control field__control--latin">
                   <input
-                  value={orderNumber}
-                  onChange={(event: ChangeEvent<HTMLInputElement>) =>
-                    setOrderNumber(event.target.value)
-                  }
-                  autoComplete="off"
-                  required
+                    value={orderNumber}
+                    onChange={(event: ChangeEvent<HTMLInputElement>) =>
+                      setOrderNumber(event.target.value)
+                    }
+                    autoComplete="off"
+                    required
                   />
                 </div>
               </label>
@@ -194,13 +200,13 @@ export default function OrderTrackingPage(): ReactElement {
                 <span className="field__label">{ot.email}</span>
                 <div className="field__control field__control--latin">
                   <input
-                  type="email"
-                  value={email}
-                  onChange={(event: ChangeEvent<HTMLInputElement>) =>
-                    setEmail(event.target.value)
-                  }
-                  autoComplete="email"
-                  required
+                    type="email"
+                    value={email}
+                    onChange={(event: ChangeEvent<HTMLInputElement>) =>
+                      setEmail(event.target.value)
+                    }
+                    autoComplete="email"
+                    required
                   />
                 </div>
               </label>

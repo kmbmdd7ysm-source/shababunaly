@@ -85,10 +85,22 @@ try {
   if (!baseURL) {
     const port = await freePort();
     baseURL = `http://127.0.0.1:${port}`;
-    server = spawn(process.execPath, ['scripts/serve-production-test.mjs', String(port)], {
-      stdio: ['ignore', 'pipe', 'pipe'],
-      env: { ...process.env, PORT: String(port) },
-    });
+    server = spawn(
+      process.execPath,
+      [
+        '--experimental-strip-types',
+        '--import',
+        './scripts/register-typescript-imports.mjs',
+        '--import',
+        './tests/browser-network.mjs',
+        'scripts/serve-production-test.mjs',
+        String(port),
+      ],
+      {
+        stdio: ['ignore', 'pipe', 'pipe'],
+        env: { ...process.env, PORT: String(port) },
+      },
+    );
     server.stdout.on('data', (chunk) => process.stdout.write(`[production-test] ${chunk}`));
     server.stderr.on('data', (chunk) => process.stderr.write(`[production-test] ${chunk}`));
   }

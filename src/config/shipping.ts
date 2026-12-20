@@ -1,4 +1,4 @@
-import { Money, convertPrice } from '../services/money.ts';
+import { Money } from '../services/money.ts';
 import type { Currency, ShippingQuote } from '../domain/types.ts';
 import { commerceConfig } from './commerce.ts';
 
@@ -147,7 +147,7 @@ export function resolveShipping(
     countryCode: code,
     amount: rate.amount,
     currency: rate.currency,
-    canonicalAmount: convertPrice(rate.amount, rate.currency, 'USD', safeRate(usdToLydRate)),
+    canonicalAmount: Money.fromMajor(rate.amount,rate.currency).convert('USD',safeRate(usdToLydRate)).toMajor(),
     originalRate: rate,
     freeShippingEligible: false,
   });

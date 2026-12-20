@@ -1,21 +1,20 @@
-.s2-shop-hero { position: relative; min-height: min(72svh, 780px); overflow: hidden; color: var(--sh-chalk); }
+.s2-shop-hero { position: relative; display: grid; align-items: end; min-height: clamp(220px, 30svh, 360px); overflow: hidden; color: var(--sh-chalk); }
 .s2-shop-hero picture,
 .s2-shop-hero img,
 .s2-shop-hero video,
 .s2-shop-hero__shade { position: absolute; inset: 0; width: 100%; height: 100%; }
 .s2-shop-hero img,
 .s2-shop-hero video { object-fit: cover; }
-.s2-shop-hero__shade { background: linear-gradient(to top, color-mix(in srgb, var(--sh-night) 64%, transparent), var(--sh-black-08) 60%); }
+.s2-shop-hero__shade { background: linear-gradient(to top, color-mix(in srgb, var(--sh-night) 64%, transparent), var(--sh-black-08) 110%); }
 .s2-shop-hero__copy {
-  position: absolute;
+  position: relative;
   z-index: 2;
-  inset-inline: var(--s2-gutter, 44px);
-  inset-block-end: clamp(42px, 7vw, 92px);
+  margin: 28px var(--s2-gutter, 44px);
   max-width: 720px;
 }
 .s2-shop-hero h1 {
   margin: 9px 0 14px;
-  font-size: clamp(3rem, 7vw, 7.4rem);
+  font-size: clamp(2rem, 4vw, 4.25rem);
   line-height: 0.9;
   letter-spacing: -0.065em;
   font-weight: 650;
@@ -132,8 +131,8 @@
 .s2-filter-sheet .price-range input { width: 100%; height: 44px; border: 1px solid var(--sh-rule); padding: 0 10px; }
 
 @media (max-width: 800px) {
-  .s2-shop-hero { min-height: 58svh; }
-  .s2-shop-hero__copy { inset-inline: 18px; inset-block-end: 34px; }
+  .s2-shop-hero { min-height: 180px; }
+  .s2-shop-hero__copy { margin: 20px 18px; }
   .s2-plp-head { padding-top: 42px; }
   .s2-plp-toolbar-wrap { top: 60px; }
   .s2-plp-toolbar { min-height: 58px; gap: 10px; padding-inline-end: 0; }
