@@ -239,7 +239,7 @@ export function normalizeRoster(rows: RosterInput[] = []): RosterRow[] {
         errors,
       };
     })
-    .filter((row) => row.name || row.number || row.jerseySize || row.shortsSize);
+    .filter((row) => row.name || row.jerseyName || row.number || row.jerseySize || row.shortsSize);
 }
 
 export function parseRosterCsv(text = ''): RosterRow[] {

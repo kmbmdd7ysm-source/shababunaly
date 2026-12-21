@@ -176,6 +176,7 @@ function StudioWorkspace(): ReactElement {
     quantity: initialProduct.minimum,
     studio: createDefaultStudio(asRecord(DEFAULT_CUSTOM_DESIGN)),
   });
+  const [firstPlayer] = useState(() => emptyPlayer(0));
   const [roster, setRoster] = useState<Array<Record<string, unknown>>>([]);
   const [productFamily, setProductFamily] = useState<string | null>(null);
   const [files, setFiles] = useState<File[]>([]);
@@ -207,6 +208,11 @@ function StudioWorkspace(): ReactElement {
   const normalizedRoster = useMemo(
     () => normalizeRoster(roster as import('../data/customization').RosterInput[]),
     [roster],
+  );
+  // Keep empty draft rows editable. Only validated, non-empty rows enter production.
+  const editorRows = roster.length ? roster : [firstPlayer];
+  const invalidPlayers = new Set(
+    normalizedRoster.filter((row) => row.errors.length).map((row) => row.id),
   );
   const rosterErrors = normalizedRoster.reduce(
     (sum: number, row: { errors?: unknown[] }) => sum + (row.errors?.length || 0),
@@ -275,7 +281,19 @@ function StudioWorkspace(): ReactElement {
           ...loaded,
           studio: normalizeStudio(loaded.studio, loaded as Record<string, unknown>),
         };
-        const names = Array.isArray(loaded.roster) ? loaded.roster : [];
+        const names = Array.isArray(loaded.roster)
+          ? loaded.roster.map((item: unknown, index: number) => {
+              const row = asRecord(item);
+              return {
+                ...row,
+                id: `saved-player-${index}`,
+                name: row.name ?? row.playerName ?? '',
+                jerseyName: row.jerseyName ?? row.printName ?? '',
+                jerseySize: row.jerseySize ?? row.size ?? '',
+                shortsSize: row.shortsSize ?? row.size ?? '',
+              };
+            })
+          : [];
         setRoster(names);
         setDesign(next);
         previousArtwork.current = JSON.stringify({ ...next, roster: names });
@@ -348,9 +366,17 @@ function StudioWorkspace(): ReactElement {
     setStatus('');
   };
 
-  const addRosterRow = () => setRoster((current) => [...current, emptyPlayer(current.length)]);
+  const addRosterRow = () =>
+    setRoster((current) => [
+      ...(current.length ? current : [firstPlayer]),
+      emptyPlayer(current.length + 1),
+    ]);
   const updateRosterRow = (id: unknown, key: string, value: unknown) =>
-    setRoster((current) => current.map((row) => (row.id === id ? { ...row, [key]: value } : row)));
+    setRoster((current) =>
+      (current.length ? current : [firstPlayer]).map((row) =>
+        row.id === id ? { ...row, [key]: value } : row,
+      ),
+    );
   const removeRosterRow = (id: unknown) =>
     setRoster((current) => current.filter((row) => row.id !== id));
 
@@ -367,7 +393,7 @@ function StudioWorkspace(): ReactElement {
         : Array.isArray(parsedRecord?.players)
           ? (parsedRecord.players as Array<Record<string, unknown>>)
           : [];
-      setRoster(rows);
+      if (rows.length) setRoster(rows);
       setStatus(
         rows.length
           ? pick({
@@ -1301,6 +1327,7 @@ ${design.notes || ''}`.trim() || `${selected.label.en} customization`,
             {step === 'roster' && (
               <RosterStep
                 pick={pick}
+                hasErrors={Boolean(rosterErrors)}
                 onBack={() => setStep('design')}
                 onContinue={() => setStep('review')}
               >
@@ -1340,29 +1367,22 @@ ${design.notes || ''}`.trim() || `${selected.label.en} customization`,
                       </tr>
                     </thead>
                     <tbody>
-                      {(roster.length ? normalizedRoster : [emptyPlayer(0)]).map((row, index) => {
-                        const source = (roster.find((item) => item.id === row.id) || row) as Record<
-                          string,
-                          unknown
-                        >;
-                        const invalid =
-                          Array.isArray((row as { errors?: unknown[] }).errors) &&
-                          ((row as { errors?: unknown[] }).errors || []).length > 0;
+                      {editorRows.map((source, index) => {
+                        const invalid = invalidPlayers.has(String(source.id));
                         return (
                           <tr key={String(source.id)} className={invalid ? 'invalid' : ''}>
                             <td>
                               <input
                                 aria-label={`${pick({ en: 'Player name', ar: 'اسم اللاعب' })} ${index + 1}`}
                                 value={String(source.name ?? '')}
-                                onChange={(event) => {
-                                  if (!roster.length)
-                                    setRoster([{ ...source, name: event.target.value }]);
-                                  else updateRosterRow(source.id, 'name', event.target.value);
-                                }}
+                                onChange={(event) =>
+                                  updateRosterRow(source.id, 'name', event.target.value)
+                                }
                               />
                             </td>
                             <td>
                               <input
+                                aria-label={`${pick({ en: 'Print name', ar: 'اسم الطباعة' })} ${index + 1}`}
                                 value={String(source.jerseyName ?? '')}
                                 onChange={(event) =>
                                   updateRosterRow(
@@ -1376,6 +1396,7 @@ ${design.notes || ''}`.trim() || `${selected.label.en} customization`,
                             <td>
                               <input
                                 inputMode="numeric"
+                                aria-label={`${pick({ en: 'Player number', ar: 'رقم اللاعب' })} ${index + 1}`}
                                 value={String(source.number ?? '')}
                                 onChange={(event) =>
                                   updateRosterRow(
@@ -1388,6 +1409,7 @@ ${design.notes || ''}`.trim() || `${selected.label.en} customization`,
                             </td>
                             <td>
                               <select
+                                aria-label={`${pick({ en: 'Jersey size', ar: 'مقاس القميص' })} ${index + 1}`}
                                 value={String(source.jerseySize ?? '')}
                                 onChange={(event) =>
                                   updateRosterRow(source.id, 'jerseySize', event.target.value)
@@ -1401,6 +1423,7 @@ ${design.notes || ''}`.trim() || `${selected.label.en} customization`,
                             </td>
                             <td>
                               <select
+                                aria-label={`${pick({ en: 'Shorts size', ar: 'مقاس الشورت' })} ${index + 1}`}
                                 value={String(source.shortsSize ?? '')}
                                 onChange={(event) =>
                                   updateRosterRow(source.id, 'shortsSize', event.target.value)
@@ -1417,7 +1440,7 @@ ${design.notes || ''}`.trim() || `${selected.label.en} customization`,
                                 type="button"
                                 className="roster-remove"
                                 onClick={() => removeRosterRow(source.id)}
-                                aria-label={pick({ en: 'Remove player', ar: 'إزالة اللاعب' })}
+                                aria-label={`${pick({ en: 'Remove player', ar: 'إزالة اللاعب' })} ${index + 1}`}
                               >
                                 ×
                               </button>
@@ -1438,16 +1461,6 @@ ${design.notes || ''}`.trim() || `${selected.label.en} customization`,
                       ? `${rosterErrors} ${pick({ en: 'issues', ar: 'ملاحظات' })}`
                       : pick({ en: 'Validated', ar: 'تم التحقق' })}
                   </span>
-                </div>
-                <div className="studio-next">
-                  <button
-                    className="btn-primary"
-                    type="button"
-                    onClick={() => setStep('review')}
-                    disabled={Boolean(rosterErrors)}
-                  >
-                    {pick({ en: 'Review Request', ar: 'راجع الطلب' })}
-                  </button>
                 </div>
               </RosterStep>
             )}
