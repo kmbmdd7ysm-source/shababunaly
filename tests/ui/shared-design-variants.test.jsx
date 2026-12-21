@@ -100,8 +100,19 @@ describe('Private proof review', () => {
     expect(screen.getByText('Version 3 · Status: proof')).toBeVisible();
     expect(screen.getByRole('tab', { name: 'back' })).toHaveAttribute('aria-selected', 'true');
     expect(screen.getByRole('application')).toHaveTextContent('21');
-    fireEvent.click(screen.getByRole('tab', { name: 'front' }));
-    expect(screen.getByRole('application')).toHaveTextContent('Hawks');
+    const canvas = screen.getByRole('application');
+    for (const [view, text] of [
+      ['front', 'Hawks'],
+      ['back', '21'],
+    ]) {
+      const tab = screen.getByRole('tab', { name: view });
+      fireEvent.click(tab);
+      await waitFor(() => {
+        expect(tab).toHaveAttribute('aria-selected', 'true');
+        expect(canvas).toHaveAttribute('data-view', view);
+        expect(canvas).toHaveTextContent(text);
+      });
+    }
     expect(screen.getByLabelText('Content')).toBeDisabled();
     expect(screen.queryByText('Review comments')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Submit Comment' })).toBeNull();
@@ -175,6 +186,7 @@ describe('Private proof review', () => {
     expect(screen.queryByText('Review comments')).toBeNull();
     fireEvent.click(screen.getByRole('tab', { name: 'side' }));
     const canvas = screen.getByRole('application');
+    await waitFor(() => expect(canvas).toHaveAttribute('data-view', 'side'));
     vi.spyOn(canvas, 'getBoundingClientRect').mockReturnValue({
       left: 16,
       top: 30,
