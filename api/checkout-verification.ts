@@ -14,8 +14,8 @@ export default async function handler(req: Request, res: Response) {
   res.setHeader('Cache-Control', 'private, no-store');
   if (req.method !== 'POST') return res.status(405).json({ ok: false });
   const body = object(req.body),
-    number = String(body.orderNumber ?? '');
-  if (!numberPattern.test(number) || typeof body.requestId !== 'string')
+    number = typeof body.orderNumber === 'string' ? body.orderNumber : '';
+  if (!numberPattern.test(number) || typeof body.requestId !== 'string' || !body.requestId.trim())
     return res.status(400).json({ ok: false });
   try {
     const { principal } = identity(req, body);
@@ -30,6 +30,16 @@ export default async function handler(req: Request, res: Response) {
       method: row.payment_method,
       plan: row.payment_plan,
       quote: row.shipping_quote_required === true,
+      ...(row.payment_method === 'bank_transfer'
+        ? {
+            bankPending: row.bankPending === true || !row.bank,
+            bankReference:
+              [row.bankReference, row.transfer_reference].find(
+                (value) => typeof value === 'string' && value.trim(),
+              ) || number,
+            bankStatus: typeof row.bankStatus === 'string' ? row.bankStatus : undefined,
+          }
+        : {}),
     });
   } catch {
     return res.status(503).json({ ok: false });

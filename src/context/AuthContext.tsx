@@ -4,6 +4,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from 'react';
@@ -55,6 +56,22 @@ const normalizeEmail = (email: unknown): string =>
     .toLowerCase();
 const cloudError = () =>
   new Error('Account service is temporarily unavailable. Please try again shortly.');
+type NativeSession = { user: AuthUser; session: Record<string, unknown> & { user: AuthUser } };
+
+function hasCustomer(value: unknown): value is { user: AuthUser } {
+  const id = (value as { user?: { id?: unknown } } | null)?.user?.id;
+  return typeof id === 'string' && id.trim().length > 0;
+}
+
+function hasNativeSession(value: unknown): value is NativeSession {
+  const session = (value as { session?: unknown } | null)?.session;
+  return hasCustomer(value) && hasCustomer(session) && value.user.id === session.user.id;
+}
+
+function validSnapshot(value: { user?: unknown; session?: unknown }): boolean {
+  return (value.user === null && value.session === null) || hasNativeSession(value);
+}
+
 const isTransientAuthError = (error: unknown): boolean => {
   const message = String(
     (error && typeof error === 'object' && 'message' in error
@@ -76,11 +93,18 @@ export function AuthProvider({ children }: { children?: ReactNode }) {
   const [cloudConfigured, setCloudConfigured] = useState(false);
   const [configStatus, setConfigStatus] = useState(getSupabaseConfigStatus());
 
+  // A successful local session change must also supersede reads started on
+  // an anonymous page, even though this tab receives no storage event.
+  const generation = useRef(0);
+  const finishSessionChange = useCallback(() => {
+    generation.current += 1;
+    setLoading(false);
+  }, []);
+
   useEffect(() => {
     let sub: { unsubscribe: () => void } | undefined;
     let alive = true;
     let started = false;
-    let generation = 0;
 
     const onBootstrapEvent = () => {
       void startBootstrap();
@@ -96,11 +120,11 @@ export function AuthProvider({ children }: { children?: ReactNode }) {
     async function startBootstrap() {
       if (started || !alive) return;
       started = true;
-      const attempt = ++generation;
+      const attempt = ++generation.current;
       removeBootstrapListeners();
       try {
         const s = await getSupabase();
-        if (!alive || attempt !== generation) return;
+        if (!alive || attempt !== generation.current) return;
         setCloudConfigured(Boolean(s));
         setConfigStatus(getSupabaseConfigStatus());
 
@@ -117,8 +141,8 @@ export function AuthProvider({ children }: { children?: ReactNode }) {
               user?: AuthUser | null;
               session?: Record<string, unknown> | null;
             };
-            if (!alive || attempt !== generation) return;
-            if (response.ok && payload.ok) {
+            if (!alive || attempt !== generation.current) return;
+            if (response.ok && payload?.ok === true && validSnapshot(payload)) {
               if (!payload.user) markSession(false);
               setCloudConfigured(true);
               setSession(payload.session || null);
@@ -129,6 +153,7 @@ export function AuthProvider({ children }: { children?: ReactNode }) {
             // A previous local development account can still open while the
             // native account service is temporarily unreachable.
           }
+          if (!alive || attempt !== generation.current) return;
           if (allowLocalAuth && import.meta.env.DEV) {
             const saved = readJson(LOCAL_SESSION_KEY, null) as { user?: AuthUser } | null;
             if (saved?.user) {
@@ -148,23 +173,26 @@ export function AuthProvider({ children }: { children?: ReactNode }) {
 
         const { data, error } = await s.auth.getSession();
         if (error) reportClientError(error, { source: 'auth_session' });
-        if (!alive || attempt !== generation) return;
+        if (!alive || attempt !== generation.current) return;
         setSession(data.session || null);
         setUser(data.session?.user || null);
 
         sub = s.auth.onAuthStateChange((_event, next) => {
+          if (!alive || attempt !== generation.current) return;
           setSession(next);
           setUser(next?.user || null);
           setLoading(false);
         }).data.subscription;
       } finally {
-        if (alive && attempt === generation) setLoading(false);
+        if (alive && attempt === generation.current) setLoading(false);
       }
     }
 
     const location = globalThis.location;
     const sessionChanged = (event: StorageEvent) => {
       if (event.key === NATIVE_SESSION_HINT) {
+        sub?.unsubscribe();
+        sub = undefined;
         setUser(null);
         setSession(null);
         setLoading(true);
@@ -211,6 +239,7 @@ export function AuthProvider({ children }: { children?: ReactNode }) {
 
     return () => {
       alive = false;
+      generation.current += 1;
       globalThis.removeEventListener?.('storage', sessionChanged);
       removeBootstrapListeners();
       sub?.unsubscribe();
@@ -220,6 +249,7 @@ export function AuthProvider({ children }: { children?: ReactNode }) {
   const client = useCallback(async () => await getSupabase(), []);
 
   const nativeAuth = useCallback(async (body?: Record<string, unknown>) => {
+    const attempt = generation.current;
     const response = await fetch('/api/customer-auth', {
       method: body ? 'POST' : 'GET',
       credentials: 'same-origin',
@@ -230,8 +260,9 @@ export function AuthProvider({ children }: { children?: ReactNode }) {
       cache: 'no-store',
     });
     const payload = (await response.json().catch(() => ({}))) as Record<string, unknown>;
-    if (!response.ok) {
-      const code = String(payload.error || `account_api_${response.status}`);
+    if (attempt !== generation.current) throw cloudError();
+    if (!response.ok || payload?.ok !== true) {
+      const code = String(payload?.error || `account_api_${response.status}`);
       const messages: Record<string, string> = {
         invalid_credentials: 'Invalid email or password.',
         email_exists: 'An account with this email already exists.',
@@ -244,6 +275,7 @@ export function AuthProvider({ children }: { children?: ReactNode }) {
         messages[code] || 'Account service is temporarily unavailable. Please try again shortly.',
       );
     }
+    if (!body && !validSnapshot(payload)) throw cloudError();
     return payload;
   }, []);
 
@@ -256,20 +288,19 @@ export function AuthProvider({ children }: { children?: ReactNode }) {
           password,
           metadata,
         });
-        const result = (payload.data || {}) as {
-          user?: AuthUser;
-          session?: Record<string, unknown>;
-        };
+        const result = payload.data;
+        if (!hasNativeSession(result)) throw cloudError();
+        finishSessionChange();
         setCloudConfigured(true);
-        setUser(result.user || null);
-        setSession(result.session || null);
-        markSession(Boolean(result.user));
+        setUser(result.user);
+        setSession(result.session);
+        markSession(true);
         return { data: result, error: null };
       } catch (error) {
         return { data: null, error };
       }
     },
-    [nativeAuth],
+    [finishSessionChange, nativeAuth],
   );
 
   const localSignIn = useCallback(
@@ -280,20 +311,19 @@ export function AuthProvider({ children }: { children?: ReactNode }) {
           email: normalizeEmail(email),
           password,
         });
-        const result = (payload.data || {}) as {
-          user?: AuthUser;
-          session?: Record<string, unknown>;
-        };
+        const result = payload.data;
+        if (!hasNativeSession(result)) throw cloudError();
+        finishSessionChange();
         setCloudConfigured(true);
-        setUser(result.user || null);
-        setSession(result.session || null);
-        markSession(Boolean(result.user));
+        setUser(result.user);
+        setSession(result.session);
+        markSession(true);
         return { data: result, error: null };
       } catch (error) {
         return { data: null, error };
       }
     },
-    [nativeAuth],
+    [finishSessionChange, nativeAuth],
   );
 
   const api = useMemo(
@@ -400,8 +430,9 @@ export function AuthProvider({ children }: { children?: ReactNode }) {
           if (s) return s.auth.updateUser({ data: metadata });
           try {
             const payload = await nativeAuth({ action: 'metadata', metadata });
-            const data = (payload.data || {}) as { user?: AuthUser };
-            if (data.user) setUser(data.user);
+            const data = payload.data;
+            if (!hasCustomer(data) || data.user.id !== user?.id) throw cloudError();
+            setUser(data.user);
             setCloudConfigured(true);
             return { data, error: null };
           } catch (error) {
@@ -427,13 +458,7 @@ export function AuthProvider({ children }: { children?: ReactNode }) {
           if (s) return s.auth.updateUser({ password });
           try {
             const payload = await nativeAuth({ action: 'password', password });
-            if (
-              payload.ok !== true ||
-              !payload.data ||
-              typeof payload.data !== 'object' ||
-              !('user' in payload.data) ||
-              !payload.data.user
-            )
+            if (!hasCustomer(payload.data) || payload.data.user.id !== user?.id)
               throw new Error('password_update_unconfirmed');
             return { data: payload.data, error: null };
           } catch (error) {
@@ -445,8 +470,9 @@ export function AuthProvider({ children }: { children?: ReactNode }) {
           if (s) return s.auth.updateUser({ email: normalizeEmail(email) });
           try {
             const payload = await nativeAuth({ action: 'email', email: normalizeEmail(email) });
-            const data = (payload.data || {}) as { user?: AuthUser };
-            if (data.user) setUser(data.user);
+            const data = payload.data;
+            if (!hasCustomer(data) || data.user.id !== user?.id) throw cloudError();
+            setUser(data.user);
             setCloudConfigured(true);
             return { data, error: null };
           } catch (error) {
@@ -459,11 +485,14 @@ export function AuthProvider({ children }: { children?: ReactNode }) {
             return s.auth.signOut(
               scope ? ({ scope } as { scope: 'global' | 'local' | 'others' }) : undefined,
             );
+          const attempt = generation.current;
           try {
             await nativeAuth({ action: 'signout' });
           } catch {
             // Clear the browser state even if the server is temporarily unreachable.
           }
+          if (attempt !== generation.current) return { error: cloudError() };
+          finishSessionChange();
           markSession(false);
           setUser(null);
           setSession(null);
@@ -478,6 +507,7 @@ export function AuthProvider({ children }: { children?: ReactNode }) {
             return;
           }
           await nativeAuth({ action: 'delete' });
+          finishSessionChange();
           markSession(false);
           setUser(null);
           setSession(null);
@@ -490,8 +520,9 @@ export function AuthProvider({ children }: { children?: ReactNode }) {
             return data;
           }
           const payload = await nativeAuth();
-          const nextUser = (payload.user || null) as AuthUser | null;
-          const nextSession = (payload.session || null) as Record<string, unknown> | null;
+          const nextUser = payload.user as AuthUser | null;
+          const nextSession = payload.session as Record<string, unknown> | null;
+          if (nextUser?.id !== user?.id) finishSessionChange();
           setUser(nextUser);
           setSession(nextSession);
           setCloudConfigured(true);
@@ -549,6 +580,7 @@ export function AuthProvider({ children }: { children?: ReactNode }) {
       client,
       localSignIn,
       localSignUp,
+      finishSessionChange,
       nativeAuth,
     ],
   );

@@ -1,5 +1,5 @@
 import type { ReactElement } from 'react';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Navigate } from 'react-router-dom';
 import Seo from '../components/common/Seo';
 import '../styles/command.css';
@@ -131,6 +131,7 @@ export default function OperationsPage(): ReactElement | null {
   });
   const [rate, setRate] = useState('9');
   const [saving, setSaving] = useState('');
+  const inFlight = useRef(new Set<string>());
   const [notice, setNotice] = useState('');
   const [catalogQuery, setCatalogQuery] = useState('');
   const [adminUsers, setAdminUsers] = useState<{
@@ -273,6 +274,9 @@ export default function OperationsPage(): ReactElement | null {
   }, [state.catalog, catalogQuery]);
 
   const run: OperationsRunFn = (key, action, success) => {
+    // Reserve the action before React commits the disabled button state.
+    if (inFlight.current.has(key)) return;
+    inFlight.current.add(key);
     void (async () => {
       setSaving(key);
       setNotice('');
@@ -280,6 +284,8 @@ export default function OperationsPage(): ReactElement | null {
         await action();
         invalidateOperationsCache();
         setNotice(success);
+        // The preview owns the batch ID needed for Apply. Reload after the write.
+        if (key === 'inventory-preview') return;
         await Promise.all([load(), catalog.refresh({ quiet: true })]);
       } catch (error) {
         setNotice(
@@ -288,7 +294,8 @@ export default function OperationsPage(): ReactElement | null {
           }`,
         );
       } finally {
-        setSaving('');
+        inFlight.current.delete(key);
+        setSaving(Array.from(inFlight.current).at(-1) ?? '');
       }
     })();
   };
@@ -306,13 +313,15 @@ export default function OperationsPage(): ReactElement | null {
         <p className="gw-spec">
           {pick({ en: 'STAFF', ar: 'الموظفون' })} ·{' '}
           {pick(
-            ({
-              customer: { en: 'Customer', ar: 'عميل' },
-              sales: { en: 'Sales', ar: 'مبيعات' },
-              operations: { en: 'Operations', ar: 'العمليات' },
-              admin: { en: 'Admin', ar: 'مشرف' },
-              super_admin: { en: 'Super Admin', ar: 'مشرف عام' },
-            } as Record<string, { en: string; ar: string }>)[getStaffRole(auth.user)] || {
+            (
+              {
+                customer: { en: 'Customer', ar: 'عميل' },
+                sales: { en: 'Sales', ar: 'مبيعات' },
+                operations: { en: 'Operations', ar: 'العمليات' },
+                admin: { en: 'Admin', ar: 'مشرف' },
+                super_admin: { en: 'Super Admin', ar: 'مشرف عام' },
+              } as Record<string, { en: string; ar: string }>
+            )[getStaffRole(auth.user)] || {
               en: 'Staff',
               ar: 'موظف',
             },
@@ -405,7 +414,7 @@ export default function OperationsPage(): ReactElement | null {
                   rows={state.shippingRates}
                   lang={lang}
                   pick={pick}
-                  saving={Boolean(saving)}
+                  saving={saving}
                   run={run}
                 />
               </section>
@@ -414,7 +423,7 @@ export default function OperationsPage(): ReactElement | null {
                 <HeroContentManager
                   row={state.siteContent.find((item) => item.content_key === 'home_hero')}
                   pick={pick}
-                  saving={Boolean(saving)}
+                  saving={saving}
                   run={run}
                 />
               </section>
@@ -432,7 +441,7 @@ export default function OperationsPage(): ReactElement | null {
                     accessToken={String(auth.session?.access_token || '')}
                     currentUserId={auth.user.id}
                     pick={pick}
-                    saving={Boolean(saving)}
+                    saving={saving}
                     run={run}
                     onUpdated={(user: OpsRow) =>
                       setAdminUsers((current) => ({
@@ -451,12 +460,7 @@ export default function OperationsPage(): ReactElement | null {
                     ar: 'إدارة البراندات والتصنيفات والمستودعات والموردين وشركات الشحن من سجلات قاعدة بيانات محمية.',
                   })}
                 </p>
-                <MasterDataManager
-                  data={state}
-                  pick={pick}
-                  saving={Boolean(saving)}
-                  run={run}
-                />
+                <MasterDataManager data={state} pick={pick} saving={saving} run={run} />
               </section>
               <section className="operations-section">
                 <h2>{pick({ en: 'Warehouse stock ledger', ar: 'سجل حركة مخزون المستودعات' })}</h2>
@@ -464,15 +468,10 @@ export default function OperationsPage(): ReactElement | null {
                   warehouses={state.warehouses}
                   catalog={state.catalog}
                   pick={pick}
-                  saving={Boolean(saving)}
+                  saving={saving}
                   run={run}
                 />
-                <InventoryCsvManager
-                  state={state}
-                  pick={pick}
-                  saving={Boolean(saving)}
-                  run={run}
-                />
+                <InventoryCsvManager state={state} pick={pick} saving={saving} run={run} />
               </section>
               <section className="operations-section">
                 <h2>{pick({ en: 'Operations health', ar: 'صحة العمليات' })}</h2>
@@ -546,12 +545,7 @@ export default function OperationsPage(): ReactElement | null {
               </section>
               <section className="operations-section">
                 <h2>{pick({ en: 'Enterprise workflows', ar: 'عمليات المؤسسات' })}</h2>
-                <EnterpriseOperationsPanel
-                  state={state}
-                  pick={pick}
-                  saving={Boolean(saving)}
-                  run={run}
-                />
+                <EnterpriseOperationsPanel state={state} pick={pick} saving={saving} run={run} />
               </section>
               <BusinessIntelligencePanel pick={pick} />
               <section className="operations-section">
@@ -560,14 +554,19 @@ export default function OperationsPage(): ReactElement | null {
                   state={state}
                   accessToken={String(auth.session?.access_token || '')}
                   pick={pick}
-                  saving={Boolean(saving)}
+                  saving={saving}
                   run={run}
                 />
               </section>
               <section className="operations-section">
                 <div className="section-heading-row">
                   <h2>{pick({ en: 'International shipping queue', ar: 'قائمة الشحن الدولي' })}</h2>
-                  <button className="btn-secondary" onClick={() => { void load(); }}>
+                  <button
+                    className="btn-secondary"
+                    onClick={() => {
+                      void load();
+                    }}
+                  >
                     {pick({ en: 'Refresh', ar: 'تحديث' })}
                   </button>
                 </div>
@@ -588,7 +587,7 @@ export default function OperationsPage(): ReactElement | null {
                           key={String(order.id)}
                           order={order}
                           pick={pick}
-                          saving={Boolean(saving)}
+                          saving={saving}
                           run={run}
                         />
                       ))}
@@ -614,7 +613,7 @@ export default function OperationsPage(): ReactElement | null {
                       key={String(request.id)}
                       request={request}
                       pick={pick}
-                      saving={Boolean(saving)}
+                      saving={saving}
                       run={run}
                     />
                   ))}
@@ -633,7 +632,7 @@ export default function OperationsPage(): ReactElement | null {
                       key={String(order.id)}
                       order={order}
                       pick={pick}
-                      saving={Boolean(saving)}
+                      saving={saving}
                       run={run}
                     />
                   ))}
@@ -648,7 +647,7 @@ export default function OperationsPage(): ReactElement | null {
                       request={request}
                       orders={state.orders}
                       pick={pick}
-                      saving={Boolean(saving)}
+                      saving={saving}
                       run={run}
                     />
                   ))}
@@ -667,7 +666,7 @@ export default function OperationsPage(): ReactElement | null {
                       key={String(quote.id)}
                       quote={quote}
                       pick={pick}
-                      saving={Boolean(saving)}
+                      saving={saving}
                       run={run}
                     />
                   ))}
@@ -681,7 +680,7 @@ export default function OperationsPage(): ReactElement | null {
                       key={String(design.id)}
                       design={design}
                       pick={pick}
-                      saving={Boolean(saving)}
+                      saving={saving}
                       run={run}
                       accessToken={String(auth.session?.access_token || '')}
                     />
@@ -703,7 +702,7 @@ export default function OperationsPage(): ReactElement | null {
                       key={String(row.product_id)}
                       row={row}
                       pick={pick}
-                      saving={Boolean(saving)}
+                      saving={saving}
                       run={run}
                     />
                   ))}
@@ -741,7 +740,7 @@ export default function OperationsPage(): ReactElement | null {
                           key={String(row.variant_id)}
                           row={row}
                           pick={pick}
-                          saving={Boolean(saving)}
+                          saving={saving}
                           run={run}
                         />
                       ))}

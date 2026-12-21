@@ -243,32 +243,60 @@ export function normalizeRoster(rows: RosterInput[] = []): RosterRow[] {
 }
 
 export function parseRosterCsv(text = ''): RosterRow[] {
-  const lines = String(text)
-    .replace(/^\uFEFF/, '')
-    .split(/\r?\n/)
-    .filter(Boolean);
-  if (!lines.length) return [];
-  const firstLine = lines[0] ?? '';
-  const delimiter = firstLine.includes(';') ? ';' : ',';
-  const headers = firstLine
-    .split(delimiter)
-    .map((value) => value.trim().replace(/^"|"$/g, '').toLowerCase());
+  const csv = String(text).replace(/^\uFEFF/, '');
+  const rows: string[][] = [];
+  let row: string[] = [];
+  let field = '';
+  let quoted = false;
+  let delimiter = '';
+  // Treat EOF as a final record separator, even without a trailing newline.
+  for (let i = 0; i <= csv.length; i += 1) {
+    const char = csv[i] ?? '\n';
+    if (char === '"' && (quoted || !field.trim())) {
+      if (quoted && csv[i + 1] === '"') {
+        field += '"';
+        i += 1;
+      } else {
+        quoted = !quoted;
+      }
+    } else if (!quoted && (char === '\r' || char === '\n')) {
+      if (row.length || field.trim()) {
+        row.push(field.trim());
+        rows.push(row);
+        row = [];
+      }
+      field = '';
+    } else if (!quoted && (delimiter ? char === delimiter : char === ',' || char === ';')) {
+      delimiter = char;
+      row.push(field.trim());
+      field = '';
+    } else {
+      field += char;
+    }
+  }
+  if (quoted) throw new Error('roster_csv_unclosed_quote');
+  const first = rows[0];
+  if (!first) return [];
+  const headers = first.map((value) => value.toLowerCase());
   const indexOf = (...keys: string[]) => headers.findIndex((header) => keys.includes(header));
   const nameIndex = indexOf('name', 'player name', 'player', 'الاسم');
   const printIndex = indexOf('jersey name', 'print name', 'name on jersey', 'اسم السيريا');
   const numberIndex = indexOf('number', 'jersey number', '#', 'الرقم');
   const jerseySizeIndex = indexOf('jersey size', 'size', 'shirt size', 'مقاس السيريا');
   const shortsSizeIndex = indexOf('shorts size', 'short size', 'مقاس الشورت');
-  const dataLines = headers.some((header) =>
-    /name|player|number|size|الاسم|الرقم|مقاس/.test(header),
-  )
-    ? lines.slice(1)
-    : lines;
+  const hasHeader = [nameIndex, printIndex, numberIndex, jerseySizeIndex, shortsSizeIndex].some(
+    (index) => index >= 0,
+  );
+  const dataLines = hasHeader ? rows.slice(1) : rows;
   return normalizeRoster(
-    dataLines.map((line, index) => {
-      const values = line.split(delimiter).map((value) => value.trim().replace(/^"|"$/g, ''));
+    dataLines.map((values, index) => {
+      const id = `csv-${index + 1}`;
+      if (!hasHeader && values.length === 5) {
+        const [name = '', jerseyName = '', number = '', jerseySize = '', shortsSize = ''] = values;
+        return { id, name, jerseyName, number, jerseySize, shortsSize };
+      }
       return {
-        id: `csv-${index + 1}`,
+        id,
         name: values[nameIndex >= 0 ? nameIndex : 0] || '',
         jerseyName: values[printIndex >= 0 ? printIndex : nameIndex >= 0 ? nameIndex : 0] || '',
         number: values[numberIndex >= 0 ? numberIndex : 1] || '',

@@ -35,7 +35,17 @@ function buildDevelopmentFrames(): string[] {
  * True 360 spin engine. Development frames prove interaction contracts.
  * Catalogue Tier B remains 0 until real photography is supplied.
  */
-export default function SpinsetEngine({
+export default function SpinsetEngine(props: SpinsetEngineProps): ReactElement {
+  // A new sequence starts at its first frame without inheriting an active drag.
+  const key = props.frames?.length
+    ? JSON.stringify(props.frames)
+    : props.allowDevelopmentFixture
+      ? 'fixture'
+      : 'missing';
+  return <Spinset key={key} {...props} />;
+}
+
+function Spinset({
   frames,
   allowDevelopmentFixture = false,
   productName = '',

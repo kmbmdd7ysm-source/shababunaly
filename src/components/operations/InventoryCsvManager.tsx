@@ -1,5 +1,5 @@
 import type { ReactElement } from 'react';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import type { OperationsRunFn } from '../../types/operations';
 import {
   applyInventoryImport,
@@ -28,7 +28,9 @@ export function InventoryCsvManager({
   const [rows, setRows] = useState<unknown[]>([]);
   const [preview, setPreview] = useState<Record<string, unknown> | null>(null);
   const [message, setMessage] = useState('');
+  const revision = useRef(0);
   const readFile = async (file?: File | null) => {
+    const current = ++revision.current;
     setMessage('');
     setPreview(null);
     setRows([]);
@@ -36,6 +38,7 @@ export function InventoryCsvManager({
     if (!file) return;
     try {
       const parsed = parseInventoryCsv(await file.text());
+      if (current !== revision.current) return;
       setRows(Array.isArray(parsed) ? parsed : []);
       setMessage(
         pick({
@@ -44,11 +47,15 @@ export function InventoryCsvManager({
         }),
       );
     } catch (error) {
+      if (current !== revision.current) return;
       setMessage(error instanceof Error ? error.message : String(error));
     }
   };
   const previewBatch = async () => {
+    const current = ++revision.current;
+    setPreview(null);
     const result = await previewInventoryImport({ sourceName: fileName, rows });
+    if (current !== revision.current) return result;
     setPreview((result || {}) as Record<string, unknown>);
     return result;
   };
@@ -124,7 +131,7 @@ export function InventoryCsvManager({
           <button
             type="button"
             className="btn-primary compact"
-            disabled={!preview?.ok || saving === 'inventory-apply'}
+            disabled={!preview?.ok || !preview.batchId || saving === 'inventory-apply'}
             onClick={() => {
               void Promise.resolve(
                 run(

@@ -1,6 +1,6 @@
 import type { ReactElement } from 'react';
 import type { CatalogProduct } from '../context/CatalogContext';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useParams, Link, useSearchParams } from 'react-router-dom';
 import { useLanguage } from '../context/LanguageContext';
 import { useCommerce } from '../context/CommerceContext';
@@ -90,6 +90,7 @@ export default function ProductPage(): ReactElement {
   const [size, setSize] = useState('');
   const [purchaseMode, setPurchaseMode] = useState('retail');
   const [qty, setQty] = useState(1);
+  const quantityInput = useRef<HTMLInputElement>(null);
   const [activeImg, setActiveImg] = useState(0);
   const [guideOpen, setGuideOpen] = useState(false);
   const [lightboxOpen, setLightboxOpen] = useState(false);
@@ -176,9 +177,10 @@ export default function ProductPage(): ReactElement {
   const low = isLowStock(product);
   const quoteOnly = product.quoteOnly === true;
   const isWholesale = purchaseMode === 'wholesale';
-  const minQuantity = isWholesale
-    ? Number(matchedVariant?.wholesaleMin || product.wholesaleMin || product.minimumOrder || 1)
-    : 1;
+  const wholesaleMinimum = Number(
+    matchedVariant?.wholesaleMin || product.wholesaleMin || product.minimumOrder || 1,
+  );
+  const minQuantity = isWholesale ? wholesaleMinimum : 1;
   const retailPrice = Number(matchedVariant?.unitPrice ?? product.price);
   const wholesalePrice = Number(
     matchedVariant?.wholesalePrice ?? product.wholesalePrice ?? retailPrice,
@@ -208,9 +210,7 @@ export default function ProductPage(): ReactElement {
 
   const changeMode = (mode: string) => {
     setPurchaseMode(mode);
-    const nextMin =
-      mode === 'wholesale' ? Number(matchedVariant?.wholesaleMin || product.wholesaleMin || 1) : 1;
-    setQty(nextMin);
+    setQty(mode === 'wholesale' ? wholesaleMinimum : 1);
     setError('');
   };
 
@@ -226,6 +226,12 @@ export default function ProductPage(): ReactElement {
     }
     if (!matchedVariant || !isVariantPurchasable(product, matchedVariant))
       return setError(common.outOfStock || '');
+    if (!Number.isSafeInteger(qty)) {
+      quantityInput.current?.reportValidity();
+      return;
+    }
+    const tracked = matchedVariant.inventoryTracking !== false && !reservationAvailable;
+    if (tracked && qty > maxStock) return setError(common.outOfStock || '');
     if (qty < minQuantity) {
       return setError(
         pick({
@@ -250,7 +256,7 @@ export default function ProductPage(): ReactElement {
       size: matchedVariant.size,
       color: matchedVariant.color,
       sku: matchedVariant.sku,
-      maxStock: Math.max(getVariantPurchaseLimit(matchedVariant), qty),
+      maxStock: tracked ? maxStock : Math.max(maxStock, qty),
       inventoryTracking: matchedVariant.inventoryTracking !== false,
       inventoryPoolKey: matchedVariant.inventoryPoolKey
         ? String(matchedVariant.inventoryPoolKey)
@@ -665,6 +671,7 @@ export default function ProductPage(): ReactElement {
                   <label className="pdx-quantity">
                     <span>{pick({ en: 'Quantity', ar: 'الكمية' })}</span>
                     <input
+                      ref={quantityInput}
                       type="number"
                       min={minQuantity}
                       max={Math.max(maxStock, minQuantity)}

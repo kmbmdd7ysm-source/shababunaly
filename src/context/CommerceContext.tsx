@@ -25,7 +25,7 @@ import {
   writeCurrencyPreference,
   writePendingCommercePreference,
 } from '../services/commercePreferences.ts';
-import { fetchProfile, upsertProfile } from '../services/sync/cloudState.ts';
+import { fetchProfile, updateCommercePreferences } from '../services/sync/cloudState.ts';
 import { createChannel } from '../services/sync/storage.ts';
 import { trackEvent } from '../utils/analytics.ts';
 import { useAuth } from './AuthContext';
@@ -50,6 +50,7 @@ export type CommerceContextValue = {
 
 const CommerceContext = createContext<CommerceContextValue | null>(null);
 const CLOUD_DEBOUNCE_MS = 800;
+type PreferencePatch = { preferredCurrency?: string; preferredCountry?: string };
 
 function validProfileCurrency(profile: Record<string, unknown> | null | undefined): string | null {
   const value = profile?.preferred_currency || profile?.preferredCurrency;
@@ -67,6 +68,7 @@ export function CommerceProvider({ children }: { children?: ReactNode }) {
   const [currency, setCurrencyState] = useState<Currency>(() => readCurrencyPreference(null));
   const [countryCode, setCountryState] = useState<string>(() => readCountryPreference(null));
   const [preferenceStatus, setPreferenceStatus] = useState('local');
+  const [readAttempt, retryRead] = useState(0);
   // A safe public fallback is available immediately so selecting LYD can never
   // merely relabel an unconverted USD amount while the cloud setting loads.
   const [usdToLydRate, setUsdToLydRate] = useState<number>(commerceConfig.fallbackUsdToLydRate);
@@ -98,6 +100,8 @@ export function CommerceProvider({ children }: { children?: ReactNode }) {
   const channel = useRef<ReturnType<typeof createChannel> | null>(null);
   const cloudTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const generation = useRef(0);
+  const pendingPatch = useRef<PreferencePatch>({});
+  const previousSave = useRef(Promise.resolve());
   const explicitCurrency = useRef(false);
   const explicitCountry = useRef(false);
 
@@ -171,11 +175,48 @@ export function CommerceProvider({ children }: { children?: ReactNode }) {
     return () => channel.current?.close();
   }, [userId]);
 
+  // The preferences endpoint merges just the fields edited here. A full profile
+  // read followed by a write can replace newer address or account details.
+  const persistCloud = useCallback(
+    (patch: PreferencePatch) => {
+      if (!userId) return;
+      clearTimeout(cloudTimer.current);
+      const pending = { ...pendingPatch.current, ...patch };
+      pendingPatch.current = pending;
+      writePendingCommercePreference(userId, pending);
+      if (globalThis.navigator?.onLine === false) {
+        setPreferenceStatus('offline');
+        return;
+      }
+      setPreferenceStatus('syncing');
+      cloudTimer.current = setTimeout(() => {
+        previousSave.current = previousSave.current
+          .then(async () => {
+            if (pendingPatch.current === pending) await updateCommercePreferences(userId, pending);
+          })
+          .then(() => {
+            if (pendingPatch.current !== pending) return;
+            pendingPatch.current = {};
+            clearPendingCommercePreference(userId);
+            setPreferenceStatus('synced');
+          })
+          .catch(() => {
+            if (pendingPatch.current !== pending) return;
+            setPreferenceStatus(globalThis.navigator?.onLine === false ? 'offline' : 'error');
+          });
+      }, CLOUD_DEBOUNCE_MS);
+    },
+    [userId],
+  );
+
   useEffect(() => {
-    const currentGeneration = ++generation.current;
+    const accountGeneration = generation;
+    const currentGeneration = ++accountGeneration.current;
     clearTimeout(cloudTimer.current);
-    explicitCurrency.current = false;
-    explicitCountry.current = false;
+    pendingPatch.current = {};
+    const queued = readPendingCommercePreference(userId);
+    explicitCurrency.current = Boolean(queued?.preferredCurrency);
+    explicitCountry.current = Boolean(queued?.preferredCountry);
 
     if (!userId) {
       setCurrencyState(readCurrencyPreference(null));
@@ -184,12 +225,18 @@ export function CommerceProvider({ children }: { children?: ReactNode }) {
       return;
     }
 
-    setCurrencyState(readCurrencyPreference(userId));
-    setCountryState(readCountryPreference(userId));
+    setCurrencyState(queued?.preferredCurrency || readCurrencyPreference(userId));
+    setCountryState(queued?.preferredCountry || readCountryPreference(userId));
     setPreferenceStatus('syncing');
+    if (queued) {
+      const patch: PreferencePatch = {};
+      if (queued.preferredCurrency) patch.preferredCurrency = queued.preferredCurrency;
+      if (queued.preferredCountry) patch.preferredCountry = queued.preferredCountry;
+      persistCloud(patch);
+    }
     (fetchProfile(userId) as Promise<Record<string, unknown> | null>)
       .then((profile) => {
-        if (generation.current !== currentGeneration || !profile) return;
+        if (generation.current !== currentGeneration) return;
         const cloudCurrency = validProfileCurrency(profile);
         const cloudCountry = validProfileCountry(profile);
         if (cloudCurrency && !explicitCurrency.current) {
@@ -200,14 +247,37 @@ export function CommerceProvider({ children }: { children?: ReactNode }) {
           setCountryState(cloudCountry);
           writeCountryPreference(userId, cloudCountry);
         }
-        setPreferenceStatus('synced');
+        if (!explicitCurrency.current && !explicitCountry.current) {
+          setPreferenceStatus(profile ? 'synced' : 'local');
+        }
       })
       .catch(() => {
-        if (generation.current === currentGeneration) {
+        if (
+          generation.current === currentGeneration &&
+          !explicitCurrency.current &&
+          !explicitCountry.current
+        ) {
           setPreferenceStatus(globalThis.navigator?.onLine === false ? 'offline' : 'error');
         }
       });
-  }, [userId]);
+    return () => {
+      accountGeneration.current++;
+      pendingPatch.current = {};
+      previousSave.current = Promise.resolve();
+      clearTimeout(cloudTimer.current);
+    };
+  }, [userId, persistCloud, readAttempt]);
+
+  useEffect(() => {
+    const onOnline = () => {
+      if (userId && (preferenceStatus === 'offline' || preferenceStatus === 'error')) {
+        if (Object.keys(pendingPatch.current).length) persistCloud(pendingPatch.current);
+        else retryRead((attempt) => attempt + 1);
+      }
+    };
+    globalThis.addEventListener?.('online', onOnline);
+    return () => globalThis.removeEventListener?.('online', onOnline);
+  }, [userId, preferenceStatus, persistCloud]);
 
   useEffect(() => {
     // Geo defaults apply only before the visitor has made an explicit choice.
@@ -234,7 +304,9 @@ export function CommerceProvider({ children }: { children?: ReactNode }) {
             !active ||
             geo?.country !== 'LY' ||
             explicitCurrency.current ||
-            explicitCountry.current
+            explicitCountry.current ||
+            hasCountryPreference(userId) ||
+            hasCurrencyPreference(userId)
           )
             return;
           setCountryState('LY');
@@ -262,44 +334,6 @@ export function CommerceProvider({ children }: { children?: ReactNode }) {
     };
   }, [userId]);
 
-  const persistCloud = useCallback(
-    (patch: { preferredCurrency?: string; preferredCountry?: string }) => {
-      if (!userId) return;
-      clearTimeout(cloudTimer.current);
-      if (globalThis.navigator?.onLine === false) {
-        writePendingCommercePreference(userId, patch);
-        setPreferenceStatus('offline');
-        return;
-      }
-      setPreferenceStatus('syncing');
-      cloudTimer.current = setTimeout(() => {
-        void (async () => {
-          try {
-            const existing = ((await fetchProfile(userId)) as Record<string, unknown> | null) || {};
-            await upsertProfile(userId, { ...existing, ...patch });
-            clearPendingCommercePreference(userId);
-            setPreferenceStatus('synced');
-          } catch {
-            setPreferenceStatus(globalThis.navigator?.onLine === false ? 'offline' : 'error');
-          }
-        })();
-      }, CLOUD_DEBOUNCE_MS);
-    },
-    [userId],
-  );
-
-  useEffect(() => () => clearTimeout(cloudTimer.current), []);
-  useEffect(() => {
-    const onOnline = () => {
-      if (userId && (preferenceStatus === 'offline' || preferenceStatus === 'error')) {
-        const pending = readPendingCommercePreference(userId);
-        persistCloud(pending || { preferredCurrency: currency, preferredCountry: countryCode });
-      }
-    };
-    globalThis.addEventListener?.('online', onOnline);
-    return () => globalThis.removeEventListener?.('online', onOnline);
-  }, [userId, preferenceStatus, currency, countryCode, persistCloud]);
-
   const setCurrency = useCallback(
     (next: string) => {
       const valid = normalizeCurrency(next);
@@ -307,10 +341,10 @@ export function CommerceProvider({ children }: { children?: ReactNode }) {
       setCurrencyState(valid);
       writeCurrencyPreference(userId, valid);
       channel.current?.post('currency', valid, { scope: userId || 'guest', version: Date.now() });
-      persistCloud({ preferredCurrency: valid, preferredCountry: countryCode });
+      persistCloud({ preferredCurrency: valid });
       trackEvent('currency_changed', { currency: valid });
     },
-    [userId, countryCode, persistCloud],
+    [userId, persistCloud],
   );
 
   const setCountryCode = useCallback(
@@ -320,10 +354,10 @@ export function CommerceProvider({ children }: { children?: ReactNode }) {
       setCountryState(valid);
       writeCountryPreference(userId, valid);
       channel.current?.post('country', valid, { scope: userId || 'guest', version: Date.now() });
-      persistCloud({ preferredCurrency: currency, preferredCountry: valid });
+      persistCloud({ preferredCountry: valid });
       trackEvent('country_changed', { country_code: valid });
     },
-    [userId, currency, persistCloud],
+    [userId, persistCloud],
   );
 
   const convert = useCallback(

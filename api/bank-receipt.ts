@@ -3,6 +3,17 @@ import { sessionFromRequest } from './_customer-session.js';
 import { applyApiHeaders, guardPublicPost } from './_request-security.js';
 import { identity, numberPattern, object, store, type Request, type Response } from './_store.js';
 
+// Reject encoded documents, truncated photos and oversized dimensions before
+// forwarding. Center Vision validates the same RGB frame and binds its digest
+// to the order inside the ledger transaction.
+function receiptFrame(pixels: string) {
+  const bytes = Buffer.from(pixels, 'base64');
+  if (bytes.length < 7 || bytes.toString('base64') !== pixels) return false;
+  const width = bytes.readUInt16BE(0);
+  const height = bytes.readUInt16BE(2);
+  return width <= 2048 && height <= 2048 && bytes.length === 4 + width * height * 3;
+}
+
 export default async function handler(req: Request, res: Response) {
   applyApiHeaders(res);
   res.setHeader('Cache-Control', 'private, no-store');
@@ -25,11 +36,13 @@ export default async function handler(req: Request, res: Response) {
     !numberPattern.test(number) ||
     !Number.isSafeInteger(minor) ||
     Number(minor) <= 0 ||
+    Number(minor) > 2147483647 ||
     typeof currency !== 'string' ||
     !['LYD', 'USD'].includes(currency) ||
     typeof pixels !== 'string' ||
     pixels.length > 3900000 ||
-    pixels.length < 12
+    pixels.length < 12 ||
+    !receiptFrame(pixels)
   )
     return res.status(400).json({ ok: false });
   let credential;

@@ -5,10 +5,27 @@ const clean = (value: unknown, max = 5000): string =>
 
 type FetchOptions = RequestInit & { body?: BodyInit | null; headers?: HeadersInit };
 
+// Credentials may travel over HTTP only to a local development/test instance.
+export function isSecureDatabaseBase(base: string): boolean {
+  try {
+    const url = new URL(base);
+    if (url.username || url.password || url.search || url.hash) return false;
+    return (
+      url.protocol === 'https:' ||
+      (url.protocol === 'http:' &&
+        (process.env.NODE_ENV === 'test' || process.env.NODE_ENV === 'development') &&
+        ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname))
+    );
+  } catch {
+    return false;
+  }
+}
+
 export function getSupabaseAdminConfig(): { base: string; serviceKey: string } {
   const base = clean(process.env.SUPABASE_URL, 1000).replace(/\/$/, '');
   const serviceKey = clean(process.env.SUPABASE_SERVICE_ROLE_KEY, 5000);
-  if (!base || !serviceKey) throw new Error('supabase_not_configured');
+  if (!base || !serviceKey || !isSecureDatabaseBase(base))
+    throw new Error('supabase_not_configured');
   return { base, serviceKey };
 }
 

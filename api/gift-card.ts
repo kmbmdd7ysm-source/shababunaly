@@ -8,8 +8,8 @@ export default async function handler(req: Request, res: Response) {
   const { accountId, guestContext, turnstileToken, formType, ...data } = object(req.body);
   const action = data.action;
   if (
-    !['options', 'preview', 'balance', 'request', 'status', 'submit'].includes(String(action)) ||
-    typeof action !== 'string'
+    typeof action !== 'string' ||
+    !['options', 'preview', 'balance', 'request', 'status', 'submit'].includes(action)
   )
     return res.status(400).json({ ok: false });
   if (
@@ -24,16 +24,19 @@ export default async function handler(req: Request, res: Response) {
   )
     return;
   try {
+    const details = object(data.details);
     if (
       action === 'request' &&
-      (formType !== 'gift_card_request' || !(await verifyFormTurnstileToken(turnstileToken)))
+      (formType !== 'gift_card_request' ||
+        (details.method === 'bank_transfer' && details.country !== 'LY') ||
+        !(await verifyFormTurnstileToken(turnstileToken)))
     )
       return res.status(400).json({ ok: false });
     if (['request', 'submit', 'status'].includes(action)) {
       const { principal } = identity(req, {
         accountId,
         guestContext,
-        email: object(data.details).senderEmail,
+        email: details.senderEmail,
       });
       data.principal = principal;
     }

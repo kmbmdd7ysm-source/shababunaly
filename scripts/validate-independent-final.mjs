@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import {
   catalogProducts,
   products,
@@ -283,7 +284,8 @@ for (const file of sourceFiles) {
   let match;
   while ((match = importRe.exec(text))) {
     const spec = match[2];
-    const base = path.resolve(path.dirname(file), spec);
+    // Distinct module instances can use a query or fragment on the same source file.
+    const base = fileURLToPath(new URL(spec, pathToFileURL(file)));
     if (!candidatesFor(base).some((candidate) => fs.existsSync(candidate))) missingImports += 1;
   }
 }

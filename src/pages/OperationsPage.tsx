@@ -126,7 +126,7 @@ export default function OperationsPage(): ReactElement | null {
         </nav>
       </div>
 
-      <div className="gw-command-frame">
+      <div className="gw-command-frame" key={JSON.stringify([auth.user.id, role])}>
         <Suspense
           fallback={
             <p className="gw-command-loading" role="status">

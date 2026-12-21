@@ -25,6 +25,10 @@ type ShareComment = {
 
 export default function DesignSharePage(): ReactElement {
   const { token = '' } = useParams();
+  return <SharedReview key={token} token={token} />;
+}
+
+function SharedReview({ token }: { token: string }): ReactElement {
   const { pick, lang } = useLanguage();
   const [record, setRecord] = useState<Record<string, unknown> | null>(null);
   const [state, setState] = useState('loading');
@@ -123,7 +127,9 @@ export default function DesignSharePage(): ReactElement {
     return (
       <section className="gw-terminal gw-review-invalid">
         <Seo title={pick({ en: 'Design link unavailable', ar: 'رابط التصميم غير متاح' })} noindex />
-        <p className="section-label">{pick({ en: 'SECURE DESIGN REVIEW', ar: 'مراجعة تصميم آمنة' })}</p>
+        <p className="section-label">
+          {pick({ en: 'SECURE DESIGN REVIEW', ar: 'مراجعة تصميم آمنة' })}
+        </p>
         <h1>{pick({ en: 'This design link is unavailable', ar: 'رابط التصميم غير متاح' })}</h1>
         <p>
           {pick({
@@ -142,7 +148,10 @@ export default function DesignSharePage(): ReactElement {
     <section className="gw-review">
       <Seo
         title={`${String(record.name || pick({ en: 'Design Review', ar: 'مراجعة التصميم' }))} | ${pick({ en: 'SHABABUNA', ar: 'شبابنا' })}`}
-        description={pick({ en: 'Secure SHABABUNA production design review.', ar: 'مراجعة آمنة لتصميم الإنتاج من شبابنا.' })}
+        description={pick({
+          en: 'Secure SHABABUNA production design review.',
+          ar: 'مراجعة آمنة لتصميم الإنتاج من شبابنا.',
+        })}
         noindex
       />
       <header className="gw-review-head">
@@ -183,8 +192,14 @@ export default function DesignSharePage(): ReactElement {
             <article key={String(item.id)}>
               <strong>{String(item.author || pick({ en: 'Reviewer', ar: 'المراجع' }))}</strong>
               <span>
-                {pick({ en: String(item.view || 'front').toUpperCase(), ar: ({ front: 'أمامي', back: 'خلفي', side: 'جانبي' } as Record<string, string>)[String(item.view || 'front')] || String(item.view || '') })} ·{' '}
-                {new Date(String(item.createdAt || Date.now())).toLocaleString()}
+                {pick({
+                  en: String(item.view || 'front').toUpperCase(),
+                  ar:
+                    ({ front: 'أمامي', back: 'خلفي', side: 'جانبي' } as Record<string, string>)[
+                      String(item.view || 'front')
+                    ] || String(item.view || ''),
+                })}{' '}
+                · {new Date(String(item.createdAt || Date.now())).toLocaleString()}
               </span>
               <p>{String(item.text || '')}</p>
             </article>

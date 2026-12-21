@@ -17,6 +17,7 @@ import { categories, getCategory, getSubcategory } from '../data/categories';
 import { CATEGORY_WORLDS, SHOP_CAMPAIGN } from '../data/merchandising';
 import { LOCAL_HERO_MEDIA } from '../data/localHeroMedia';
 import { lockDocumentScroll } from '../utils/scrollLock';
+import { localizedValues } from '../utils/search';
 import { isReadyToShipEligible, type ProductLike } from '../utils/productEligibility';
 import '../styles/design/phase2-shop.css';
 import '../styles/design/phase2-commerce.css';
@@ -205,8 +206,14 @@ export default function ShopPage(): ReactElement {
       if (filters.bestOnly && !product.bestSeller) return false;
       if (filters.customizableOnly && !product.customizable) return false;
       if (query) {
-        const haystack =
-          `${nameEn(product.name)} ${pick(product.description as { en?: string; ar?: string })} ${product.brand || ''} ${product.productType || ''}`.toLowerCase();
+        const haystack = [
+          ...localizedValues(product.name),
+          ...localizedValues(product.description),
+          product.brand,
+          product.productType,
+        ]
+          .join(' ')
+          .toLowerCase();
         if (!haystack.includes(query)) return false;
       }
       return true;
@@ -227,7 +234,7 @@ export default function ShopPage(): ReactElement {
           Number(b.featured) - Number(a.featured) || Number(b.bestSeller) - Number(a.bestSeller),
       );
     return list;
-  }, [baseProducts, filters, pick, sort]);
+  }, [baseProducts, filters, sort]);
 
   useEffect(() => {
     if (!drawerOpen) return undefined;

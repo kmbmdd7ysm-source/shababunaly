@@ -47,9 +47,14 @@ export async function createNativeOrder(req: Request, body: Row) {
         typeof line.preorder === 'boolean' ? line.preorder : product.reservationAvailable === true,
     };
   });
+  if (typeof body.paymentMethod !== 'string') throw new Error('invalid_order');
   const shipping = object(body.shipping);
-  const country = String(shipping.country ?? '').toUpperCase();
-  if (!/^[A-Z]{2}$/.test(country) || (country !== 'LY' && body.paymentMethod === 'cash'))
+  const country = typeof shipping.country === 'string' ? shipping.country.toUpperCase() : '';
+  if (
+    !/^[A-Z]{2}$/.test(country) ||
+    (country !== 'LY' &&
+      ['cash', 'cash_deposit', 'bank_transfer', 'gift'].includes(body.paymentMethod))
+  )
     throw new Error('invalid_country');
   const result = await store('checkout', {
     principal,

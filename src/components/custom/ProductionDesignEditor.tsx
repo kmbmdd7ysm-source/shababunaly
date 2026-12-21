@@ -611,7 +611,9 @@ export default function ProductionDesignEditor({
                   layer={layer}
                   selected={layer.id === selectedId}
                   onSelect={(id) => setSelectedId(id || null)}
-                  onPatch={(patch) => commit(updateDesignLayer(studio, layer.id, patch, design))}
+                  onPatch={(patch) => {
+                    if (!readOnly) commit(updateDesignLayer(studio, layer.id, patch, design));
+                  }}
                 />
               ))}
               {comments

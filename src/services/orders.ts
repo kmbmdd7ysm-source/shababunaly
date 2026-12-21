@@ -76,7 +76,11 @@ export function normalizeOrder(order: Row = {}): Row {
         : displayCurrency !== currency && canonicalShippingTotal > 0 && originalShippingAmount > 0
           ? originalShippingAmount / canonicalShippingTotal
           : 1;
+  // Modern split tenders supply exact display amounts. For example a 100 LYD
+  // balance after an 800 LYD gift can coincide with the original 100 USD price.
   const needsLegacyDisplayRepair = (displayValue: unknown, canonicalValue: unknown): boolean =>
+    order.giftExpectedDebit === undefined &&
+    order.gift == null &&
     displayCurrency !== currency &&
     inferredDisplayRate > 1.01 &&
     Math.abs(safeNumber(displayValue) - safeNumber(canonicalValue)) < 0.01;
@@ -84,6 +88,35 @@ export function normalizeOrder(order: Row = {}): Row {
     needsLegacyDisplayRepair(displayValue, canonicalValue)
       ? safeNumber(canonicalValue) * inferredDisplayRate
       : safeNumber(displayValue);
+  // Older receipts may omit totals, but their canonical and display values
+  // must still refer to the same line and the same installment.
+  const canonicalLineTotal = (item: Row): number =>
+    Math.max(
+      0,
+      safeNumber(
+        item.lineTotal ??
+          item.line_total ??
+          safeNumber(item.unitPrice ?? item.unit_price ?? item.price) *
+            Math.max(1, Math.trunc(safeNumber(item.quantity) || 1)),
+      ),
+    );
+  const remainingBalance = Math.max(
+    0,
+    safeNumber(
+      order.remainingBalance ??
+        order.remaining_balance ??
+        Math.max(
+          0,
+          safeNumber(order.outstandingBalance ?? order.outstanding_balance) -
+            safeNumber(order.amountDueNow ?? order.amount_due_now),
+        ),
+    ),
+  );
+  const suppliedDisplayBalance =
+    order.displayRemainingBalance ??
+    order.display_remaining_balance ??
+    shippingSummary.displayRemainingBalance ??
+    shippingSummary.display_remaining_balance;
   const items = Array.isArray(order.items)
     ? (order.items as Row[]).map((item: Row) => ({
         id: item.id || item.productId || item.product_id || null,
@@ -102,7 +135,7 @@ export function normalizeOrder(order: Row = {}): Row {
             ? `${item.id || item.productId || item.product_id}:${item.sku}`
             : item.sku || null),
         name:
-          typeof item.name === 'object'
+          item.name != null && typeof item.name === 'object'
             ? String((item.name as Row).en || (item.name as Row).ar || '')
             : clean(item.name || item.product_name),
         variant: item.variant || item.variant_snapshot || null,
@@ -122,26 +155,19 @@ export function normalizeOrder(order: Row = {}): Row {
           repairedDisplayValue(
             item.displayLineTotal ??
               item.display_line_total ??
-              safeNumber(item.lineTotal ?? item.line_total) * inferredDisplayRate,
-            item.lineTotal ??
-              item.line_total ??
-              safeNumber(item.unitPrice ?? item.unit_price ?? item.price) *
-                Math.max(1, Math.trunc(safeNumber(item.quantity) || 1)),
+              canonicalLineTotal(item) * inferredDisplayRate,
+            canonicalLineTotal(item),
           ),
         ),
-        lineTotal: Math.max(
-          0,
-          safeNumber(
-            item.lineTotal ??
-              item.line_total ??
-              safeNumber(item.unitPrice ?? item.unit_price ?? item.price) *
-                Math.max(1, Math.trunc(safeNumber(item.quantity) || 1)),
-          ),
-        ),
+        lineTotal: canonicalLineTotal(item),
       }))
     : [];
   return {
     bank: order.bank,
+    bankPending: order.bankPending === true || order.bankStatus === 'AWAITING_BANK_INSTRUCTIONS',
+    bankStatus: clean(order.bankStatus),
+    bankReference: clean(order.bankReference || order.transfer_reference),
+    bankDeadline: clean(order.bankDeadline),
     transfer_receipts: order.transfer_receipts,
     gift: order.gift,
     schemaVersion: SCHEMA_VERSION,
@@ -273,37 +299,20 @@ export function normalizeOrder(order: Row = {}): Row {
           order.remaining_balance,
       ),
     ),
-    remainingBalance: Math.max(
-      0,
-      safeNumber(
-        order.remainingBalance ??
-          order.remaining_balance ??
-          Math.max(
+    remainingBalance,
+    displayRemainingBalance:
+      suppliedDisplayBalance == null
+        ? remainingBalance * inferredDisplayRate
+        : Math.max(
             0,
-            safeNumber(order.outstandingBalance ?? order.outstanding_balance) -
-              safeNumber(order.amountDueNow ?? order.amount_due_now),
+            repairedDisplayValue(
+              suppliedDisplayBalance,
+              order.remainingBalance ??
+                order.remaining_balance ??
+                order.outstandingBalance ??
+                order.outstanding_balance,
+            ),
           ),
-      ),
-    ),
-    displayRemainingBalance: Math.max(
-      0,
-      repairedDisplayValue(
-        order.displayRemainingBalance ??
-          order.display_remaining_balance ??
-          shippingSummary.displayRemainingBalance ??
-          shippingSummary.display_remaining_balance ??
-          safeNumber(
-            order.remainingBalance ??
-              order.remaining_balance ??
-              order.outstandingBalance ??
-              order.outstanding_balance,
-          ) * inferredDisplayRate,
-        order.remainingBalance ??
-          order.remaining_balance ??
-          order.outstandingBalance ??
-          order.outstanding_balance,
-      ),
-    ),
     depositRequired: Boolean(order.depositRequired ?? order.deposit_required),
     paymentStage: clean(order.paymentStage || order.payment_stage || 'initial'),
     paymentProvider: clean(order.paymentProvider || order.payment_provider),
@@ -687,15 +696,19 @@ export async function lookupGuestOrder(
       }
       remoteError = error;
     } else if (data?.order) {
+      const returned = data.order as Row;
+      if (clean(returned.orderNumber || returned.order_number).toUpperCase() !== number)
+        return { state: 'not-found', order: null, source: 'none', error: null, accessToken: '' };
       return {
         state: 'success',
         order: await withCenterVisionStatus(
           normalizeOrder({
-            ...(data.order as Row),
+            ...returned,
+            orderNumber: number,
             source: 'cloud',
             syncState: 'synced',
           }),
-          clean(normalizedEmail || (data.order as Row).email),
+          clean(normalizedEmail || returned.email),
         ),
         source: 'cloud',
         error: null,

@@ -1,6 +1,10 @@
 import '@testing-library/jest-dom/vitest';
 import { afterEach, vi } from 'vitest';
-import { cleanup } from '@testing-library/react';
+import { cleanup, configure } from '@testing-library/react';
+
+// The first render of a lazy route includes Vite's module transform in CI.
+// Keep the regular test deadline and wait for actual DOM readiness.
+configure({ asyncUtilTimeout: 5000 });
 
 const unexpected = [];
 globalThis.fetch = async (input) => {

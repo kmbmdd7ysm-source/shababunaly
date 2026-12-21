@@ -214,7 +214,13 @@ for (const token of [
   'internationalRates: {}',
   'capabilities.internationalQuote',
   "shipping.status === 'quote_required'",
-  'customOrder: stagedOrder',
+  "item.purchaseMode !== 'wholesale'",
+  "item.deliveryProfile === 'custom'",
+  'const stagedOrder = wholesale || customOrder',
+  'customOrder,',
+  'isLibya && (hasReservation || stagedOrder)',
+  'capabilities.bankKinds.includes(bankKind)',
+  '(bankConfigured || capabilities.bankRequests)',
   "deliveryProfile === 'international'",
 ])
   has(checkout, token, `checkout shipping ${token}`);

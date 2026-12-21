@@ -6,6 +6,7 @@ export default function CheckoutPaymentStage({
   pick,
   codEnabled,
   bankAllowed,
+  bankPending,
   depositEnabled,
   isLibya,
   paymentMethod,
@@ -20,6 +21,7 @@ export default function CheckoutPaymentStage({
   pick: PickFn;
   codEnabled?: boolean;
   bankAllowed?: boolean;
+  bankPending?: boolean;
   depositEnabled?: boolean;
   isLibya: boolean;
   paymentMethod: string;
@@ -112,10 +114,15 @@ export default function CheckoutPaymentStage({
             <span>
               <strong>{pick({ en: 'Bank Transfer', ar: 'حوالة مصرفية' })}</strong>
               <small>
-                {pick({
-                  en: 'Use the order reference and upload your receipt for review.',
-                  ar: 'استخدم رقم الطلب كمرجع للحوالة وارفع الإيصال للمراجعة.',
-                })}
+                {bankPending
+                  ? pick({
+                      en: 'Wait for verified bank instructions before transferring any money.',
+                      ar: 'انتظر بيانات التحويل المعتمدة قبل تحويل أي مبلغ.',
+                    })
+                  : pick({
+                      en: 'Use the order reference and upload your receipt for review.',
+                      ar: 'استخدم رقم الطلب كمرجع للحوالة وارفع الإيصال للمراجعة.',
+                    })}
               </small>
             </span>
           </label>

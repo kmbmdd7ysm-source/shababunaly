@@ -3,7 +3,7 @@ import ShippingQuote from '../components/account/ShippingQuote';
 import { readPrivateSession, savePrivateSession } from '../services/privateSession';
 import OrderShipments from '../components/account/OrderShipments';
 import type { ReactElement } from 'react';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { useLanguage } from '../context/LanguageContext';
 import { useAuth } from '../context/AuthContext';
@@ -86,12 +86,16 @@ function VerifiedDetail(): ReactElement {
     error: null,
   });
   const [paymentState, setPaymentState] = useState({ busy: false, message: '', error: false });
+  const revision = useRef(0);
 
   const load = useCallback(
     async ({
       verifiedEmail = '',
       token = accessToken,
     }: { verifiedEmail?: string; token?: string } = {}) => {
+      // A read that started before a receipt submission must not overwrite its
+      // verification result with an old bank destination or balance.
+      const request = ++revision.current;
       setState((current) => ({ ...current, state: 'loading' }));
       const detailQuery: {
         orderNumber?: string;
@@ -108,6 +112,12 @@ function VerifiedDetail(): ReactElement {
       const result = (await getOrderDetails(detailQuery)) as OrderDetailState & {
         accessToken?: string;
       };
+      if (request !== revision.current) return;
+      if (!auth.user?.id && credential && result.state === 'not-found') {
+        setAccessToken('');
+        setState({ state: 'verification-required', order: null, error: null });
+        return;
+      }
       if (!auth.user?.id && result.accessToken) {
         setAccessToken(String(result.accessToken));
         await savePrivateSession(storageKey, String(result.accessToken));
@@ -128,30 +138,35 @@ function VerifiedDetail(): ReactElement {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- intentional dependency scope
   }, [auth.loading, auth.user?.id, orderNumber]);
 
-  const hasVerifiedOrder = Boolean(state.order);
+  const hasVerifiedOrder = Boolean(state.order && state.state !== 'loading');
   useEffect(() => {
     if (auth.loading || !hasVerifiedOrder) return undefined;
     let active = true;
     const verifiedEmail = String(state.order?.email || auth.user?.email || email || '');
     const refresh = async () => {
       if (document.visibilityState === 'hidden') return;
+      const request = ++revision.current;
       const result = await getOrderDetails({
         orderNumber,
         userId: auth.user?.id ? String(auth.user.id) : null,
         email: verifiedEmail,
         accessToken,
       });
-      if (active && !result.order) {
+      if (!active || request !== revision.current) return;
+      if (!result.order) {
         setState((current) =>
-          result.state === 'error'
+          result.state === 'error' && current.order
             ? {
                 ...current,
-                order: current.order ? { ...current.order, centerVisionSynced: false } : null,
+                order: { ...current.order, centerVisionSynced: false },
               }
-            : { state: String(result.state), order: null, error: null },
+            : {
+                state: auth.user?.id ? String(result.state) : 'verification-required',
+                order: null,
+                error: null,
+              },
         );
-      }
-      if (active && result.order) {
+      } else {
         setState((current) => ({
           ...current,
           state: 'success',
@@ -160,9 +175,14 @@ function VerifiedDetail(): ReactElement {
         }));
       }
     };
-    const interval = setInterval(() => {
-      void refresh();
-    }, 30_000);
+    // Guest lookups share a limit of ten per 15 minutes. Leave room for
+    // opening the order and refreshing it after a receipt or quote update.
+    const interval = setInterval(
+      () => {
+        void refresh();
+      },
+      auth.user?.id ? 30_000 : 180_000,
+    );
     return () => {
       active = false;
       clearInterval(interval);
@@ -179,17 +199,17 @@ function VerifiedDetail(): ReactElement {
   ]);
 
   const order = state.order;
-  const payment = order
-    ? presentOrderStatus('payment', order.paymentStatus, lang as 'en' | 'ar')
-    : null;
-  const status = order ? presentOrderStatus('order', order.orderStatus, lang as 'en' | 'ar') : null;
-  const fulfillment = order
-    ? presentOrderStatus('fulfillment', order.fulfillmentStatus, lang as 'en' | 'ar')
-    : null;
+  const createdAt = Date.parse(String(order?.createdAt));
+  const payment = presentOrderStatus('payment', order?.paymentStatus, lang);
+  const status = presentOrderStatus('order', order?.orderStatus, lang);
+  const fulfillment = presentOrderStatus('fulfillment', order?.fulfillmentStatus, lang);
+  const reference = orderNumber.trim().toUpperCase();
   const canRetryPayment = Boolean(
     order &&
+    order.orderNumber === reference &&
+    order.paymentMethod &&
     !['cash', 'gift', 'bank_transfer', 'cash_deposit', 'cash_on_delivery', 'cod'].includes(
-      String(order.paymentMethod || ''),
+      String(order.paymentMethod),
     ) &&
     payableStatuses.has(String(order.paymentStatus || '')) &&
     payableOrderStatuses.has(String(order.orderStatus || '')) &&
@@ -198,11 +218,10 @@ function VerifiedDetail(): ReactElement {
   );
 
   const payNow = async () => {
-    if (!order) return;
     setPaymentState({ busy: true, message: '', error: false });
     try {
       const result = await retryOrderPayment({
-        orderNumber: String(order.orderNumber || ''),
+        orderNumber: reference,
         accessToken,
       });
       setPaymentState({
@@ -210,7 +229,7 @@ function VerifiedDetail(): ReactElement {
         message: pick({ en: 'Secure checkout is opening…', ar: 'جاري فتح صفحة الدفع الآمنة…' }),
         error: false,
       });
-      globalThis.location.assign(String(result.url || ''));
+      globalThis.location.assign(result.url);
     } catch (error) {
       const providerMissing =
         error instanceof Error && error.message === 'payment_provider_not_connected';
@@ -308,11 +327,13 @@ function VerifiedDetail(): ReactElement {
                   <h2>
                     <bdi dir="ltr">{String(order.orderNumber || '')}</bdi>
                   </h2>
-                  <time dateTime={String(order.createdAt || '')}>
-                    {new Intl.DateTimeFormat(lang === 'ar' ? 'ar' : 'en', {
-                      dateStyle: 'long',
-                    }).format(new Date(String(order.createdAt || Date.now())))}
-                  </time>
+                  {Number.isFinite(createdAt) && (
+                    <time dateTime={String(order.createdAt)}>
+                      {new Intl.DateTimeFormat(lang === 'ar' ? 'ar' : 'en', {
+                        dateStyle: 'long',
+                      }).format(createdAt)}
+                    </time>
+                  )}
                 </div>
               </div>
               {order.centerVisionSynced === false && (
@@ -336,15 +357,15 @@ function VerifiedDetail(): ReactElement {
               <dl className="order-detail-status">
                 <div>
                   <dt>{pick({ en: 'Order status', ar: 'حالة الطلب' })}</dt>
-                  <dd>{String(status?.label || '')}</dd>
+                  <dd>{status.label}</dd>
                 </div>
                 <div>
                   <dt>{pick({ en: 'Payment status', ar: 'حالة الدفع' })}</dt>
-                  <dd>{String(payment?.label || '')}</dd>
+                  <dd>{payment.label}</dd>
                 </div>
                 <div>
                   <dt>{pick({ en: 'Fulfillment status', ar: 'حالة التنفيذ' })}</dt>
-                  <dd>{String(fulfillment?.label || '')}</dd>
+                  <dd>{fulfillment.label}</dd>
                 </div>
                 <OrderShipments
                   lang={lang === 'ar' ? 'ar' : 'en'}
@@ -407,7 +428,7 @@ function VerifiedDetail(): ReactElement {
                 order={order}
                 accountId={auth.user?.id ? String(auth.user.id) : null}
                 accessToken={accessToken}
-                refresh={() => load()}
+                refresh={() => load({ verifiedEmail: accessToken ? '' : email })}
               />
               {canRetryPayment && (
                 <section className="payment-recovery-card" aria-labelledby="payment-recovery-title">
@@ -476,7 +497,7 @@ function VerifiedDetail(): ReactElement {
                   number={orderNumber}
                   accountId={auth.user?.id ? String(auth.user.id) : null}
                   accessToken={accessToken}
-                  refreshOrder={() => load()}
+                  refreshOrder={() => load({ verifiedEmail: accessToken ? '' : email })}
                 />
               ) : (
                 <dl className="order-totals">

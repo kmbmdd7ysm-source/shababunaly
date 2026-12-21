@@ -12,7 +12,7 @@ type OpsControlProps = {
   state: unknown;
   accessToken?: string;
   pick: (value: { en?: string; ar?: string } | string) => string;
-  saving?: boolean;
+  saving?: string | boolean;
   run: OperationsRunFn;
 };
 

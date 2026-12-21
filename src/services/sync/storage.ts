@@ -13,7 +13,9 @@ export const safeRead = <T>(key: string, fallback: T): T => {
 
 export const safeWrite = (key: string, value: unknown): boolean => {
   try {
-    globalThis.localStorage?.setItem(key, JSON.stringify(value));
+    const store = globalThis.localStorage;
+    if (!store) return false;
+    store.setItem(key, JSON.stringify(value));
     return true;
   } catch {
     return false;
@@ -22,7 +24,9 @@ export const safeWrite = (key: string, value: unknown): boolean => {
 
 export const safeRemove = (key: string): boolean => {
   try {
-    globalThis.localStorage?.removeItem(key);
+    const store = globalThis.localStorage;
+    if (!store) return false;
+    store.removeItem(key);
     return true;
   } catch {
     return false;
@@ -69,13 +73,26 @@ export function createChannel(
   const tabId = createTabId();
   const seen = new Set<string>();
   let bc: BroadcastChannel | null = null;
-  const dispatch = (msg: ChannelMessage | null | undefined) => {
-    if (!msg || msg.originTabId === tabId || seen.has(msg.messageId)) return;
-    seen.add(msg.messageId);
+  function remember(id: string) {
+    seen.add(id);
     if (seen.size > 250) {
-      const first = seen.values().next().value;
-      if (first !== undefined) seen.delete(first);
+      for (const first of seen) {
+        seen.delete(first);
+        break;
+      }
     }
+  }
+  const validId = (id: unknown) => typeof id === 'string' && id.trim().length > 0;
+  const dispatch = (msg: ChannelMessage | null | undefined) => {
+    if (
+      !msg ||
+      !validId(msg.messageId) ||
+      !validId(msg.originTabId) ||
+      msg.originTabId === tabId ||
+      seen.has(msg.messageId)
+    )
+      return;
+    remember(msg.messageId);
     onMessage?.(msg);
   };
   if (typeof BroadcastChannel !== 'undefined') {
@@ -95,14 +112,14 @@ export function createChannel(
     tabId,
     post(type, payload, extra = {}) {
       const msg: ChannelMessage = {
+        ...extra,
         messageId: globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random()}`,
         originTabId: tabId,
         timestamp: Date.now(),
         type,
         payload,
-        ...extra,
       };
-      seen.add(msg.messageId);
+      remember(msg.messageId);
       bc?.postMessage(msg);
       try {
         localStorage.setItem(`__bc__:${name}`, JSON.stringify(msg));

@@ -60,9 +60,8 @@ export default function CustomizePage(): ReactElement {
   const [logoPreview, setLogoPreview] = useState('');
   const [logoName, setLogoName] = useState('');
   const [logoFile, setLogoFile] = useState<File | null>(null);
-  const requestKeyRef = useRef(
-    globalThis.crypto?.randomUUID?.() ||
-      `00000000-0000-4000-8000-${Math.random().toString(16).slice(2, 14).padEnd(12, '0').slice(0, 12)}`,
+  const requestKeyRef = useRef<{ fingerprint: string; logo: File | null; key: string } | null>(
+    null,
   );
   const [contact, setContact] = useState({
     name: '',
@@ -131,7 +130,29 @@ export default function CustomizePage(): ReactElement {
     setStatus('');
     setBusy(true);
     try {
-      const idempotencyKey = requestKeyRef.current;
+      const fingerprint = JSON.stringify([
+        productType,
+        bodyColor,
+        trimColor,
+        teamName,
+        playerName,
+        playerNumber,
+        contact,
+        lang,
+      ]);
+      if (
+        requestKeyRef.current?.fingerprint !== fingerprint ||
+        requestKeyRef.current.logo !== logoFile
+      ) {
+        requestKeyRef.current = {
+          fingerprint,
+          logo: logoFile,
+          key:
+            globalThis.crypto?.randomUUID?.() ||
+            `00000000-0000-4000-8000-${Math.random().toString(16).slice(2, 14).padEnd(12, '0').slice(0, 12)}`,
+        };
+      }
+      const idempotencyKey = requestKeyRef.current.key;
       let logoAsset: { id: string; scanStatus: string; name: string } | null = null;
       if (logoFile && !capabilities.inbox) {
         setStatus(

@@ -68,7 +68,7 @@
     "validate:catalog-completeness": "node --experimental-strip-types scripts/validate-catalog-completeness.mjs",
     "validate:factory-readiness": "node --experimental-strip-types scripts/validate-factory-readiness.mjs",
     "test:pwa-upgrade": "node scripts/run-pwa-upgrade.mjs",
-    "test:e2e:run": "node scripts/run-browser-tests.mjs e2e/shababuna.spec.js e2e/browser-contract-workflows.spec.js e2e/staging-live-workflows.spec.js",
+    "test:e2e:run": "node scripts/run-browser-tests.mjs e2e/shababuna.spec.js e2e/browser-contract-workflows.spec.js e2e/bank-checkout.spec.js e2e/staging-live-workflows.spec.js",
     "test:a11y:run": "node scripts/run-browser-tests.mjs e2e/accessibility.spec.js",
     "visual:run": "npm run validate:visual-baselines && node scripts/run-browser-tests.mjs e2e/visual.spec.js",
     "audit:typescript": "node scripts/audit-typescript-strictness.mjs",
@@ -86,7 +86,7 @@
     "release:evidence": "node scripts/generate-release-evidence.mjs",
     "release:evidence:verify": "node scripts/verify-release-evidence.mjs",
     "test:e2e:isolation": "node scripts/assert-e2e-isolation.mjs",
-    "test:e2e:contracts": "BROWSER_CONTRACT_E2E=true node scripts/run-browser-tests.mjs e2e/browser-contract-workflows.spec.js",
+    "test:e2e:contracts": "BROWSER_CONTRACT_E2E=true node scripts/run-browser-tests.mjs e2e/browser-contract-workflows.spec.js e2e/bank-checkout.spec.js",
     "test:e2e:staging-live": "npm run test:e2e:isolation && STAGING_LIVE_E2E=true node scripts/run-browser-tests.mjs e2e/staging-live-workflows.spec.js",
     "validate:action-pinning": "node scripts/validate-action-pinning.mjs",
     "test:malware-pipeline": "node scripts/verify-malware-pipeline.mjs",
@@ -99,7 +99,8 @@
     "validate:phase1-truth": "node --experimental-strip-types scripts/validate-phase1-truth.mjs",
     "validate:phase2-systems": "node scripts/validate-phase2-systems.mjs",
     "validate:phase3-release": "node --experimental-strip-types scripts/validate-phase3-release.mjs",
-    "validate:independent-final": "node --experimental-strip-types scripts/validate-independent-final.mjs"
+    "validate:independent-final": "node --experimental-strip-types scripts/validate-independent-final.mjs",
+    "coverage:commercial": "node scripts/commercial/run.mjs"
   },
   "dependencies": {
     "@google/model-viewer": "^4.3.1",
@@ -137,8 +138,11 @@
     "eslint-plugin-security": "3.0.1",
     "eslint-plugin-unicorn": "61.0.2",
     "globals": "16.5.0",
+    "istanbul-lib-coverage": "3.2.2",
+    "istanbul-lib-instrument": "6.0.3",
     "jsdom": "26.1.0",
     "lighthouse": "13.9.1",
+    "micromatch": "file:vendor/micromatch",
     "playwright": "1.61.1",
     "prettier": "3.9.5",
     "stylelint": "16.25.0",
@@ -149,8 +153,7 @@
     "vitest": "5.0.3",
     "word-wrap": "file:vendor/word-wrap",
     "yallist": "file:vendor/yallist",
-    "yocto-queue": "file:vendor/yocto-queue",
-    "micromatch": "file:vendor/micromatch"
+    "yocto-queue": "file:vendor/yocto-queue"
   },
   "engines": {
     "node": "22.x",

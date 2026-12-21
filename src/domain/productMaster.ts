@@ -11,6 +11,7 @@ function presentString(value: unknown): string | UnknownCommercialField {
 }
 
 function presentNumber(value: unknown): number | UnknownCommercialField {
+  if (typeof value !== 'number' && !(typeof value === 'string' && value.trim())) return UNKNOWN;
   const n = Number(value);
   return Number.isFinite(n) ? n : UNKNOWN;
 }

@@ -1,8 +1,9 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, test, vi } from 'vitest';
 import { STORAGE_KEYS } from '../../src/config';
 import { LanguageProvider } from '../../src/context/LanguageContext';
 import BankTransfer from '../../src/components/account/BankTransfer';
+import ReceiptUpload from '../../src/components/account/ReceiptUpload';
 import BagOptions from '../../src/components/shop/BagOptions';
 
 const state = vi.hoisted(() => ({}));
@@ -17,6 +18,7 @@ vi.mock('../../src/context/CommerceContext', () => ({
 vi.mock('../../src/hooks/useWishlist', () => ({ useWishlist: () => state.wishlist }));
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
   localStorage.clear();
@@ -49,6 +51,8 @@ const order = {
 function bankForm(changes = {}, accountId = null) {
   const refresh = vi.fn(async () => {});
   const request = vi.fn();
+  // Exercise fetch fallback where upload progress events are unavailable.
+  vi.stubGlobal('XMLHttpRequest', undefined);
   vi.stubGlobal('fetch', request);
   const image = { width: 1, height: 1, close: vi.fn() };
   vi.stubGlobal(
@@ -85,6 +89,11 @@ test.each([
   { orderStatus: 'cancelled' },
   { orderStatus: 'completed' },
   { paymentMethod: 'cash' },
+  { orderNumber: '' },
+  { shippingQuoteRequired: true },
+  { bank: { ...order.bank, instructions: '   ' } },
+  { bank: { ...order.bank, beneficiary: [] } },
+  { displayCurrency: 'EUR', bank: { ...order.bank, currency: 'EUR' } },
   { bank: null },
   { bank: { ...order.bank, account: '' } },
   { bank: { ...order.bank, currency: 'USD' } },
@@ -92,6 +101,260 @@ test.each([
 ])('withholds payment details and submission for invalid or closed order %#', (changes) => {
   const { container } = bankForm(changes);
   expect(container).toBeEmptyDOMElement();
+});
+
+test.each([
+  [
+    'en',
+    'Your order has been received. Bank transfer instructions will be provided separately.',
+    'Reservation expires',
+  ],
+  ['ar', 'تم استلام طلبك. سيتم تزويدك ببيانات التحويل المصرفي.', 'انتهاء الحجز'],
+])(
+  'pending instructions protect the destination and payment controls in %s',
+  (language, text, expiration) => {
+    localStorage.setItem(STORAGE_KEYS.language, language);
+    const { rerender, refresh } = bankForm({
+      bankPending: true,
+      bankReference: 'R-123',
+      bankDeadline: order.bank.deadline,
+      transfer_receipts: undefined,
+    });
+    expect(screen.getByRole('status')).toHaveTextContent(text);
+    expect(screen.getByText('R-123')).toBeVisible();
+    expect(screen.getByText(new RegExp(expiration))).toBeVisible();
+    expect(screen.queryByText(order.bank.account)).toBeNull();
+    expect(screen.queryByRole('spinbutton')).toBeNull();
+    rerender(
+      <BankTransfer
+        order={{ ...order, bank: null, bankStatus: 'AWAITING_BANK_INSTRUCTIONS' }}
+        accountId={null}
+        accessToken="token"
+        refresh={refresh}
+      />,
+    );
+    expect(screen.getByRole('status')).toHaveTextContent(text);
+    expect(screen.getByText(order.orderNumber)).toBeVisible();
+    expect(screen.queryByText(new RegExp(expiration))).toBeNull();
+    const reviewedAt = '2026-12-20T01:02:03Z';
+    rerender(
+      <BankTransfer
+        order={{
+          ...order,
+          bank: { ...order.bank, identifier: 'ID-123' },
+          bankStatus: 'PAYMENT_REJECTED',
+          bankReference: 'R-123',
+          displayOutstandingBalance: 40,
+          transfer_receipts: [{ status: 'rejected', minor: 500, reviewedAt, note: 'Unreadable' }],
+        }}
+        accountId={null}
+        accessToken="token"
+        refresh={refresh}
+      />,
+    );
+    expect(screen.getByText('ID-123')).toBeVisible();
+    expect(screen.getByText('R-123')).toBeVisible();
+    expect(screen.getByText(order.bank.account)).toBeVisible();
+    expect(screen.getByText(/Unreadable/).querySelector('time')).toHaveAttribute(
+      'datetime',
+      reviewedAt,
+    );
+    expect(screen.getByRole('spinbutton')).toHaveAttribute('max', '40.00');
+  },
+);
+
+test.each([
+  { bankStatus: 'FULLY_PAID' },
+  { paymentStatus: 'paid' },
+  { bankStatus: 'REFUNDED' },
+  { bankStatus: 'PARTIALLY_REFUNDED' },
+  { bankStatus: 'CANCELLED' },
+  { bankPending: true, paymentStatus: 'cancelled' },
+  { centerVisionSynced: false },
+])(
+  'closed payment, refund and stale snapshots preserve history without new payment %#',
+  (changes) => {
+    bankForm(changes);
+    expect(screen.getByText(/Photo unreadable/)).toBeVisible();
+    expect(screen.queryByText(order.bank.account)).toBeNull();
+    expect(screen.queryByRole('spinbutton')).toBeNull();
+    expect(screen.queryByText(/Bank transfer instructions will be provided/)).toBeNull();
+  },
+);
+
+test('a cancelled reservation can show the authoritative expiry with no bank configured', () => {
+  bankForm({
+    orderStatus: 'cancelled',
+    bankStatus: 'PAYMENT_EXPIRED',
+    bank: null,
+    displayOutstandingBalance: 0,
+  });
+  expect(screen.getByText(/transfer deadline has passed/)).toBeVisible();
+  expect(screen.queryByRole('spinbutton')).toBeNull();
+});
+
+test.each(['FULLY_PAID', 'PARTIALLY_REFUNDED', 'REFUNDED'])(
+  'a closed %s order retains reviewed transfer history without exposing a destination',
+  (bankStatus) => {
+    const reviewedAt = '2026-12-20T01:02:03Z';
+    bankForm({
+      orderStatus: 'completed',
+      bankStatus,
+      bank: null,
+      transfer_receipts: [{ status: 'approved', minor: 45000, reviewedAt, note: 'Reviewed' }],
+    });
+    expect(screen.getByText('450.00 LYD')).toBeVisible();
+    expect(screen.getByText(/Approved .* Reviewed/).querySelector('time')).toHaveAttribute(
+      'datetime',
+      reviewedAt,
+    );
+    expect(screen.queryByText(order.bank.account)).toBeNull();
+    expect(screen.queryByRole('button')).toBeNull();
+  },
+);
+
+test.each([false, true])(
+  'an open page stops offering payment at the deadline, even for a long reservation (%s)',
+  (awaiting) => {
+    vi.useFakeTimers();
+    const delay = 2147483647 + 1234;
+    const deadline = new Date(Date.now() + delay).toISOString();
+    bankForm({ bank: { ...order.bank, deadline }, bankPending: awaiting, bankDeadline: deadline });
+    act(() => vi.advanceTimersByTime(delay - 1));
+    if (awaiting) expect(screen.getByText(/Reservation expires/)).toBeVisible();
+    else expect(screen.getByRole('spinbutton')).toBeEnabled();
+    act(() => vi.advanceTimersByTime(1));
+    expect(screen.getByText(/transfer deadline has passed/)).toBeVisible();
+    expect(screen.queryByText(order.bank.account)).toBeNull();
+    expect(screen.queryByRole('spinbutton')).toBeNull();
+  },
+);
+
+test.each([true, false])(
+  'blocked session storage only permits a receipt with a verified guest link (%s)',
+  async (linked) => {
+    const { refresh, request, rerender } = bankForm();
+    rerender(
+      <BankTransfer
+        order={order}
+        refresh={refresh}
+        accessToken={linked ? 'linked' : ''}
+        accountId={null}
+      />,
+    );
+    vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
+      throw new Error('storage disabled');
+    });
+    request.mockResolvedValue(Response.json({ ok: true }));
+    refresh.mockRejectedValue(new Error('offline'));
+    selectReceipt();
+    fireEvent.submit(screen.getByRole('button').form);
+    if (linked) {
+      await screen.findByText(/Receipt received for review. Refresh/);
+      expect(refresh).toHaveBeenCalledOnce();
+      const body = JSON.parse(request.mock.calls[0][1].body);
+      expect(body.accessToken).toBe('linked');
+      expect(body).not.toHaveProperty('guestContext');
+    } else {
+      await screen.findByText(/Upload not confirmed/);
+      expect(request).not.toHaveBeenCalled();
+      expect(refresh).not.toHaveBeenCalled();
+    }
+  },
+);
+
+test('only the latest local photo is previewed and submitted, clearing a choice removes it', async () => {
+  const { request, context, image } = bankForm();
+  let finish;
+  const first = { width: 20, height: 10, close: vi.fn() };
+  createImageBitmap.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+  );
+  selectReceipt('image/jpeg');
+  selectReceipt('image/webp');
+  const summary = await screen.findByText('Preview receipt');
+  await waitFor(() => expect(summary.closest('details')).not.toHaveAttribute('hidden'));
+  fireEvent.click(summary);
+  expect(screen.getByRole('img', { name: 'Preview receipt' })).toHaveAttribute('width', '1');
+  await act(async () => finish(first));
+  expect(first.close).toHaveBeenCalledOnce();
+  expect(context.drawImage).toHaveBeenCalledOnce();
+  expect(context.drawImage).toHaveBeenCalledWith(image, 0, 0, 1, 1);
+  expect(screen.getByRole('status')).toBeEmptyDOMElement();
+  fireEvent.change(screen.getByLabelText(/Receipt photo/), { target: { files: [] } });
+  expect(summary.closest('details')).toHaveAttribute('hidden');
+  fireEvent.submit(screen.getByRole('spinbutton').form);
+  expect(request).not.toHaveBeenCalled();
+});
+
+test('cancelling while a phone image is decoding prevents network transfer and permits retry', async () => {
+  const { request, image } = bankForm();
+  let finish;
+  createImageBitmap.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+  );
+  selectReceipt();
+  fireEvent.submit(screen.getByRole('spinbutton').form);
+  fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+  await act(async () => finish(image));
+  expect(screen.getByText(/Upload stopped/)).toBeVisible();
+  expect(request).not.toHaveBeenCalled();
+  request.mockResolvedValue(Response.json({ ok: true }));
+  fireEvent.submit(screen.getByRole('spinbutton').form);
+  await screen.findByText(/balance changes only after approval/);
+  expect(request).toHaveBeenCalledOnce();
+});
+
+test('switching orders as the bitmap is released cannot attach the old preview to a new order', async () => {
+  const { request, image, refresh, rerender } = bankForm();
+  image.close.mockImplementationOnce(() =>
+    rerender(
+      <BankTransfer
+        order={{ ...order, orderNumber: 'SHB-20261220-0000124' }}
+        accountId={null}
+        accessToken="other-order-token"
+        refresh={refresh}
+      />,
+    ),
+  );
+  await act(async () => selectReceipt());
+  expect(screen.getByText('SHB-20261220-0000124')).toBeVisible();
+  expect(screen.getByText('Preview receipt').closest('details')).toHaveAttribute('hidden');
+  expect(screen.getByRole('button')).toBeDisabled();
+  expect(request).not.toHaveBeenCalled();
+});
+
+test('gift funding shares the private upload lifecycle without a mutable amount', async () => {
+  const { rerender } = bankForm();
+  const onUpload = vi.fn(async () => {});
+  const onBusyChange = vi.fn();
+  const props = {
+    onUpload,
+    onBusyChange,
+    buttonClassName: 'gc-submit',
+    successMessage: 'Submitted for review',
+  };
+  rerender(<ReceiptUpload {...props} disabled />);
+  expect(screen.queryByRole('spinbutton')).toBeNull();
+  expect(screen.getByRole('button')).toBeDisabled();
+  fireEvent.submit(screen.getByRole('button').form);
+  expect(onUpload).not.toHaveBeenCalled();
+  rerender(<ReceiptUpload {...props} />);
+  selectReceipt();
+  fireEvent.submit(screen.getByRole('button').form);
+  await screen.findByText('Submitted for review');
+  expect(onUpload).toHaveBeenCalledWith(
+    btoa(String.fromCharCode(0, 1, 0, 1, 20, 30, 40)),
+    expect.objectContaining({ report: expect.any(Function) }),
+    0,
+  );
+  expect(onBusyChange.mock.calls).toEqual([[true], [false]]);
 });
 
 test('after the deposit deadline, unpaid deposits require assistance', () => {
@@ -257,6 +520,88 @@ test('leaving the order aborts an in-flight request without refreshing a differe
   unmount();
   expect(signal.aborted).toBe(true);
   expect(refresh).not.toHaveBeenCalled();
+});
+
+test('bounded progress, cancellation, uncertain delivery and successful retry use the same order and image', async () => {
+  const { request, refresh } = bankForm({}, 'buyer');
+  const sent = [];
+  vi.stubGlobal(
+    'XMLHttpRequest',
+    class {
+      upload = {};
+      headers = {};
+      open(method, url) {
+        this.method = method;
+        this.url = url;
+      }
+      setRequestHeader(key, value) {
+        this.headers[key] = value;
+      }
+      send(body) {
+        this.body = body;
+        sent.push(this);
+      }
+      abort() {
+        this.aborted = true;
+        this.onabort();
+        this.onloadend();
+      }
+      finish(status, text) {
+        this.status = status;
+        this.responseText = text;
+        this.onload();
+        this.onloadend();
+      }
+    },
+  );
+  selectReceipt();
+  async function send() {
+    const before = sent.length;
+    fireEvent.submit(screen.getByRole('spinbutton').form);
+    await waitFor(() => expect(sent).toHaveLength(before + 1));
+    return sent.at(-1);
+  }
+  const first = await send();
+  expect(first).toMatchObject({
+    method: 'POST',
+    url: '/api/bank-receipt',
+    timeout: 90000,
+    headers: { 'Content-Type': 'application/json' },
+  });
+  expect(JSON.parse(first.body)).toMatchObject({
+    accountId: 'buyer',
+    number: order.orderNumber,
+    minor: 2500,
+  });
+  const progress = screen.getByRole('progressbar', { name: 'Upload progress' });
+  act(() => first.upload.onprogress({ lengthComputable: false, loaded: 4, total: 10 }));
+  act(() => first.upload.onprogress({ lengthComputable: true, loaded: 0, total: 0 }));
+  expect(progress.value).toBe(0);
+  act(() => first.upload.onprogress({ lengthComputable: true, loaded: 2, total: 3 }));
+  expect(progress.value).toBe(67);
+  fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+  await screen.findByText(/Upload stopped/);
+  expect(first.aborted).toBe(true);
+  for (const failure of ['onerror', 'ontimeout', 0, 503, 409]) {
+    const attempt = await send();
+    expect(attempt.body).toBe(first.body);
+    await act(async () => {
+      if (typeof failure === 'string') {
+        attempt[failure]();
+        attempt.onloadend();
+      } else attempt.finish(failure, '');
+    });
+    expect(screen.getByRole('status')).toHaveTextContent(
+      failure === 409 ? /receipt was already used/ : /Upload not confirmed/,
+    );
+    expect(refresh).not.toHaveBeenCalled();
+  }
+  const final = await send();
+  await act(async () => final.finish(200, '{"ok":true}'));
+  expect(screen.getByRole('status')).toHaveTextContent(/after approval/);
+  expect(refresh).toHaveBeenCalledOnce();
+  expect(screen.queryByRole('progressbar')).toBeNull();
+  expect(request).not.toHaveBeenCalled();
 });
 
 const variant = {
