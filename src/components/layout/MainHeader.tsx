@@ -174,8 +174,9 @@ export default function MainHeader(): ReactElement {
                 onKeyDown={(event) => {
                   if (item.mega && event.key === 'Escape') {
                     event.preventDefault();
-                    setShopOpen(false);
+                    // Restoring focus triggers the link's open handler synchronously.
                     (event.currentTarget.querySelector('a[href]') as HTMLElement | null)?.focus();
+                    setShopOpen(false);
                   }
                 }}
               >

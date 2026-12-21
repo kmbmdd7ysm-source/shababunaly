@@ -607,6 +607,12 @@ function DesignWorkspaceCard({
   );
 }
 
+function documentAmount(value: unknown, currency: string, pending = 'Under review'): string {
+  if (value == null || String(value).trim() === '' || !Number.isFinite(Number(value)))
+    return pending;
+  return `${Number(value).toFixed(2)} ${currency}`;
+}
+
 function QuoteWorkspaceRow({
   item,
   pick,
@@ -681,21 +687,15 @@ function QuoteWorkspaceRow({
         {
           heading: 'Commercial summary',
           rows: [
-            ['Subtotal', `${Number(item.subtotal || 0).toFixed(2)} ${item.currency || 'USD'}`],
-            [
-              'Shipping',
-              `${Number(item.shipping_total || 0).toFixed(2)} ${item.currency || 'USD'}`,
-            ],
-            ['Tax', `${Number(item.tax_total || 0).toFixed(2)} ${item.currency || 'USD'}`],
-            [
-              'Discount',
-              `${Number(item.discount_total || 0).toFixed(2)} ${item.currency || 'USD'}`,
-            ],
-            ['Total', `${Number(item.total || 0).toFixed(2)} ${item.currency || 'USD'}`],
-            ['Paid', `${Number(item.amount_paid || 0).toFixed(2)} ${item.currency || 'USD'}`],
+            ['Subtotal', documentAmount(item.subtotal, currency)],
+            ['Shipping', documentAmount(item.shipping_total, currency)],
+            ['Tax', documentAmount(item.tax_total, currency)],
+            ['Discount', documentAmount(item.discount_total, currency)],
+            ['Total', documentAmount(item.total, currency)],
+            ['Paid', documentAmount(item.amount_paid, currency)],
             [
               'Outstanding',
-              `${Number(item.outstanding_balance ?? item.remaining_balance ?? 0).toFixed(2)} ${item.currency || 'USD'}`,
+              documentAmount(item.outstanding_balance ?? item.remaining_balance, currency),
             ],
           ],
         },
@@ -1031,7 +1031,11 @@ function EnterpriseDocuments({
             </div>
             <div className="workspace-money">
               <strong>
-                {Number(proof.amount || 0).toFixed(2)} {String(proof.currency || '')}
+                {documentAmount(
+                  proof.amount,
+                  String(proof.currency || ''),
+                  pick({ en: 'Under review', ar: 'قيد المراجعة' }),
+                )}
               </strong>
               <small>{formatDate(proof.created_at, lang)}</small>
             </div>
@@ -1231,12 +1235,12 @@ function InvoiceWorkspaceRow({
         {
           heading: 'Commercial summary',
           rows: [
-            ['Subtotal', `${Number(invoice.subtotal || 0).toFixed(2)} ${currency}`],
-            ['Shipping', `${Number(invoice.shipping_total || 0).toFixed(2)} ${currency}`],
-            ['Tax', `${Number(invoice.tax_total || 0).toFixed(2)} ${currency}`],
-            ['Discount', `${Number(invoice.discount_total || 0).toFixed(2)} ${currency}`],
-            ['Total', `${Number(invoice.total || 0).toFixed(2)} ${currency}`],
-            ['Paid', `${Number(invoice.amount_paid || 0).toFixed(2)} ${currency}`],
+            ['Subtotal', documentAmount(invoice.subtotal, currency)],
+            ['Shipping', documentAmount(invoice.shipping_total, currency)],
+            ['Tax', documentAmount(invoice.tax_total, currency)],
+            ['Discount', documentAmount(invoice.discount_total, currency)],
+            ['Total', documentAmount(invoice.total, currency)],
+            ['Paid', documentAmount(invoice.amount_paid, currency)],
           ],
         },
       ],
@@ -1256,7 +1260,11 @@ function InvoiceWorkspaceRow({
       </div>
       <div className="workspace-money">
         <strong>
-          {Number(invoice.total || 0).toFixed(2)} {currency}
+          {documentAmount(
+            invoice.total,
+            currency,
+            pick({ en: 'Under review', ar: 'قيد المراجعة' }),
+          )}
         </strong>
         <button type="button" className="btn-secondary compact" onClick={download}>
           {pick({ en: 'Download PDF', ar: 'تحميل PDF' })}
@@ -1433,6 +1441,7 @@ function ReorderWorkspace({
     })),
   ];
   const [source, setSource] = useState(sources[0] ? `${sources[0].kind}:${sources[0].id}` : '');
+  const hasSource = sources.some((s) => s.id && s.kind + ':' + s.id === source);
   const [type, setType] = useState('full_reorder');
   const [note, setNote] = useState('');
   const [player, setPlayer] = useState({ name: '', number: '', size: '' });
@@ -1440,13 +1449,7 @@ function ReorderWorkspace({
   const [message, setMessage] = useState('');
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (
-      busy ||
-      !organizationId ||
-      !source ||
-      !sources.some((s) => s.id && s.kind + ':' + s.id === source)
-    )
-      return;
+    if (busy || !organizationId || !hasSource) return;
     setBusy(true);
     setMessage('');
     try {
@@ -1544,7 +1547,7 @@ function ReorderWorkspace({
             ar: 'الكميات أو التعديلات المطلوبة',
           })}
         />
-        <button className="btn-primary compact" disabled={busy || !organizationId || !source}>
+        <button className="btn-primary compact" disabled={busy || !organizationId || !hasSource}>
           {pick({ en: 'Submit Reorder', ar: 'إرسال إعادة الطلب' })}
         </button>
         {message && (

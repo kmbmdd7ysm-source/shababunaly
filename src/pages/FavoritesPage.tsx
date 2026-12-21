@@ -80,7 +80,7 @@ export default function FavoritesPage(): ReactElement {
                 type="button"
                 onClick={() => {
                   const retry = userData.retrySync;
-                  if (typeof retry === 'function') void retry();
+                  if (typeof retry === 'function') void retry().catch(() => undefined);
                 }}
               >
                 {pick({ en: 'Retry', ar: 'إعادة المحاولة' })}
