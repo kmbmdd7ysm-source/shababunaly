@@ -29,9 +29,7 @@ export function verifiedIdentity(value: unknown): boolean {
   const record = value && typeof value === 'object' ? (value as Record<string, unknown>) : {};
   return (
     record.verified === true ||
-    ['verified', 'passed', 'complete', 'completed'].includes(
-      clean(record.status, 40).toLowerCase(),
-    )
+    ['verified', 'passed', 'complete', 'completed'].includes(clean(record.status, 40).toLowerCase())
   );
 }
 
@@ -103,6 +101,8 @@ async function storePrivateEvidence(path: string, evidence: EvidenceBlob): Promi
   const response = await fetch(`${base}/storage/v1/object/contract-signature-evidence/${encoded}`, {
     method: 'POST',
     cache: 'no-store',
+    redirect: 'error',
+    signal: AbortSignal.timeout(15000),
     headers: {
       apikey: serviceKey,
       Authorization: `Bearer ${serviceKey}`,

@@ -10,6 +10,7 @@ export async function putPrivateObject({ bucket, path }: Upload, buffer: Uint8Ar
     {
       method: 'POST',
       redirect: 'error',
+      signal: AbortSignal.timeout(15000),
       headers: {
         apikey: serviceKey,
         Authorization: `Bearer ${serviceKey}`,
@@ -38,6 +39,18 @@ export async function discardUnlinked(upload: Upload) {
       body: JSON.stringify({ prefixes: [path] }),
     });
   } catch {
-    console.error('quarantine_cleanup_pending', id);
+    // A failed delete may indicate an already linked record. Ask staff to
+    // reconcile the asset without exposing the filename or customer details.
+    await supabaseAdminRequest('/rest/v1/security_events', {
+      method: 'POST',
+      headers: { Prefer: 'return=minimal' },
+      body: JSON.stringify({
+        severity: 'warning',
+        source: 'private_upload',
+        event_type: 'quarantine_cleanup_pending',
+        message: 'Verify unlinked private upload',
+        context: { assetId: id },
+      }),
+    }).catch(() => null);
   }
 }

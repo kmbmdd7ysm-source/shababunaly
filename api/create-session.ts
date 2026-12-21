@@ -73,6 +73,9 @@ async function loadTrustedOrder({
   const response = await fetch(
     `${supabaseUrl}/rest/v1/orders?select=${select}&${filters}&limit=1`,
     {
+      redirect: 'error',
+      signal: AbortSignal.timeout(15000),
+      cache: 'no-store',
       headers: {
         Accept: 'application/json',
         apikey: serviceRole,

@@ -88,6 +88,9 @@ async function applyEvent(event: Record<string, unknown>, payloadHash: string) {
       : { ...common, p_order_number: event.orderNumber, p_event_status: event.eventStatus };
   const response = await fetch(`${url}/rest/v1/rpc/${rpc}`, {
     method: 'POST',
+    redirect: 'error',
+    signal: AbortSignal.timeout(15000),
+    cache: 'no-store',
     headers: {
       Accept: 'application/json',
       'Content-Type': 'application/json',

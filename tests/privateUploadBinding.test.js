@@ -52,29 +52,30 @@ test('quarantine cleanup removes only the staged path after metadata deletion su
   setup(t);
   const upload = { id: 'test-media', bucket: 'media-quarantine', path: 'proof/test-media.png' };
   const called = [];
-  const errors = t.mock.method(console, 'error', () => {});
   for (const blocked of [false, true]) {
     called.length = 0;
     globalThis.fetch = async (url, options) => {
       called.push({ url, options });
-      return new Response('', { status: blocked ? 409 : 200 });
+      return new Response('', { status: blocked && options.method === 'DELETE' ? 409 : 200 });
     };
     await discardUnlinked(upload);
     assert.equal(called[0].url, 'https://db.invalid/rest/v1/media_assets?id=eq.test-media');
-    for (const { options } of called) {
-      assert.equal(options.method, 'DELETE');
-      assert.equal(options.redirect, 'error');
-    }
-    assert.equal(called.length, blocked ? 1 : 2);
-    if (!blocked) {
+    assert.equal(called.length, 2);
+    assert.equal(called[0].options.method, 'DELETE');
+    for (const { options } of called) assert.equal(options.redirect, 'error');
+    if (blocked) {
+      assert.equal(called[1].options.method, 'POST');
+      assert.equal(called[1].url, 'https://db.invalid/rest/v1/security_events');
+      const event = JSON.parse(called[1].options.body);
+      assert.equal(event.event_type, 'quarantine_cleanup_pending');
+      assert.deepEqual(event.context, { assetId: upload.id });
+      assert.equal(called[1].options.body.includes(upload.path), false);
+    } else {
+      assert.equal(called[1].options.method, 'DELETE');
       assert.equal(called[1].url, 'https://db.invalid/storage/v1/object/media-quarantine');
       assert.deepEqual(JSON.parse(called[1].options.body), { prefixes: [upload.path] });
     }
   }
-  assert.deepEqual(
-    errors.mock.calls.map((c) => c.arguments),
-    [['quarantine_cleanup_pending', upload.id]],
-  );
 });
 test('a malformed rate limit response cannot grant upload access', async (t) => {
   setup(t);
