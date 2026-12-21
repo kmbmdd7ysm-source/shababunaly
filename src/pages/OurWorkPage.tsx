@@ -11,7 +11,7 @@ import '../styles/teams-stories.css';
 
 const stories = [
   {
-    image: SHABABUNA_MEDIA.images.teamLineup,
+    image: SHABABUNA_MEDIA.images.sadiCustom,
     category: { en: 'Team identity', ar: 'هوية الفريق' },
     title: { en: 'Design your team kit.', ar: 'صمّم طقم فريقك.' },
     copy: {
