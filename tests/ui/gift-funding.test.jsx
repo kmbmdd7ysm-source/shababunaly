@@ -1,5 +1,5 @@
 import { MemoryRouter } from 'react-router-dom';
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, test, vi } from 'vitest';
 import GiftCardsPage from '../../src/pages/GiftCardsPage';
 import { LanguageProvider } from '../../src/context/LanguageContext';
@@ -91,7 +91,12 @@ test('a guest explicitly confirms Libya, retries a lost request under its origin
   set('Funding method', 'bank_transfer');
   click('Request funding');
   expect(await screen.findByRole('alert')).toHaveTextContent('could not be sent');
+  // The remounted verification widget issues its next token in an effect.
+  // The error becomes visible before the retry is necessarily enabled.
+  expect(fetch).toHaveBeenCalledTimes(2);
+  await waitFor(() => expect(button()).toBeEnabled());
   click('Request funding');
+  await waitFor(() => expect(fetch).toHaveBeenCalledTimes(3));
   expect(await screen.findByText('Awaiting bank instructions')).toBeVisible();
   expect(screen.getByText(/Wait for verified/)).toBeVisible();
   expect(screen.getByText(/Request expires/)).toBeVisible();
