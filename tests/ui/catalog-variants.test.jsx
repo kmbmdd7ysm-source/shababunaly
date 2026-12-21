@@ -336,6 +336,25 @@ describe('Quick add during catalog updates', () => {
       { sku: 'SHIRT-M', size: 'M', stock: 2 },
     ],
   };
+  it('withdraws the selected SKU when approved media disappears during a catalog refresh', () => {
+    const close = vi.fn();
+    const sheet = (product) => <QuickAddSheet product={product} open onClose={close} />;
+    const { rerender } = render(sheet(shirt));
+    fireEvent.click(screen.getByRole('radio', { name: 'M' }));
+    expect(button('Add to bag')).toBeEnabled();
+    rerender(sheet({ ...shirt, image: undefined }));
+    expect(screen.queryByRole('radio')).toBeNull();
+    expect(button('Add to bag')).toBeDisabled();
+    fireEvent.click(button('Add to bag'));
+    expect(boundary.addItem).not.toHaveBeenCalled();
+
+    rerender(sheet({ ...shirt, variants: [shirt.variants[0]] }));
+    expect(screen.getByRole('radio', { name: 'S' })).toBeChecked();
+    fireEvent.click(button('Add to bag'));
+    expect(boundary.addItem).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ sku: 'SHIRT-S', image: shirt.image, quantity: 1 }),
+    );
+  });
   it.each([
     ['missing price', { price: undefined }],
     ['zero price', { price: 0 }],

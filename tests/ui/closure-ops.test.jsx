@@ -945,6 +945,50 @@ describe('Records missing primary keys', () => {
 });
 
 describe('In-flight dashboard actions', () => {
+  it('keeps each payment locked across overlapping orders, then permits a failed order to retry', async () => {
+    ports.auth = { user: staff().user };
+    serve({
+      orders: [
+        { id: 'first', order_number: 'O-1', amount_due_now: 7, order_status: 'received' },
+        { id: 'second', order_number: 'O-2', amount_due_now: 12, order_status: 'received' },
+      ],
+    });
+    const first = Promise.withResolvers();
+    const second = Promise.withResolvers();
+    ports.rpc.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
+    render(page(<Dashboard />));
+    const label = { selector: '.order-operations-card span' };
+    await screen.findByText('O-1', label);
+    const confirm = (number) =>
+      button('Confirm Payment', within(screen.getByText(number, label).closest('article')));
+    const actions = () =>
+      ports.rpc.mock.calls.map(([method, row]) => [method, row.p_order_id, row.p_amount]);
+
+    fireEvent.click(confirm('O-1'));
+    fireEvent.click(confirm('O-2'));
+    fireEvent.click(confirm('O-1'));
+    await waitFor(() =>
+      expect(actions()).toEqual([
+        ['staff_record_payment', 'first', 7],
+        ['staff_record_payment', 'second', 12],
+      ]),
+    );
+    await act(async () => second.resolve({ error: new Error('second failed') }));
+    expect(confirm('O-1')).toBeDisabled();
+    expect(confirm('O-2')).toBeEnabled();
+    await act(async () => first.resolve({ error: new Error('first failed') }));
+    expect(screen.getByText('Could not save: first failed')).toBeVisible();
+    expect(ports.notify).not.toHaveBeenCalled();
+    expect(ports.refresh).not.toHaveBeenCalled();
+
+    fireEvent.click(confirm('O-1'));
+    await screen.findByText('Payment recorded securely.');
+    expect(actions()).toHaveLength(3);
+    expect(actions().at(-1)).toEqual(['staff_record_payment', 'first', 7]);
+    expect(ports.refresh).toHaveBeenCalledTimes(1);
+    expect(ports.notify).toHaveBeenCalledTimes(1);
+  });
+
   it('keeps a validated CSV review available after the post-action refresh', async () => {
     ports.auth = { user: staff().user };
     const laterRead = Promise.withResolvers();

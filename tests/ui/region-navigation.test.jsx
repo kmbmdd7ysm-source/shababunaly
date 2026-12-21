@@ -8,7 +8,7 @@ import {
   renderHook,
 } from '@testing-library/react';
 import { vi, it, beforeEach, afterEach, expect } from 'vitest';
-import { useState } from 'react';
+import { Suspense, useState } from 'react';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import { LanguageProvider } from '../../src/context/LanguageContext';
 import { CommerceProvider, useCommerce } from '../../src/context/CommerceContext';
@@ -483,6 +483,45 @@ async function header() {
   await act(async () => {});
 }
 const route = () => screen.getByTestId('route').textContent;
+it.each(['menu', 'search'])(
+  'leaves Tab available to the loading view while the open %s is suspended',
+  async (panel) => {
+    const loading = pending();
+    function Waiting() {
+      throw loading.promise;
+    }
+    const view = (suspend) => (
+      <MemoryRouter>
+        <LanguageProvider>
+          <CommerceProvider>
+            <Suspense fallback={<button>Cancel loading</button>}>
+              <MainHeader />
+              {suspend && <Waiting />}
+            </Suspense>
+            <CurrentRoute />
+          </CommerceProvider>
+        </LanguageProvider>
+      </MemoryRouter>
+    );
+    const { rerender, unmount } = render(view(false));
+    click('Open ' + panel);
+    const overlay =
+      panel === 'search'
+        ? await screen.findByRole('dialog')
+        : document.getElementById('s2-mobile-menu');
+    await waitFor(() => expect(overlay).toContainElement(document.activeElement));
+    rerender(view(true));
+    const fallback = button('Cancel loading');
+    fallback.focus();
+    expect(overlay).not.toBeVisible();
+    expect(key(fallback, 'Tab')).toBe(true);
+    expect(key(fallback, 'Tab', { shiftKey: true })).toBe(true);
+    expect(fallback).toHaveFocus();
+    expect(route()).toBe('/');
+    unmount();
+    expect(document.body).not.toHaveClass('scroll-locked');
+  },
+);
 it('shows current bag and favorite totals, opens the drawer, and navigates to account', async () => {
   await header();
   expect(screen.getByRole('link', { name: 'Favorites, 2' })).toHaveAttribute('href', '/favorites');

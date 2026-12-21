@@ -1,7 +1,7 @@
 import { test, describe, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { useIsolatedEnvironment } from './api-fixtures/environment.mjs';
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash, createHmac, randomUUID } from 'node:crypto';
 import * as session from '../api/_customer-session.ts';
 import * as designs from '../src/services/accountDesigns.ts';
 import * as state from '../src/services/sync/cloudState.ts';
@@ -1250,6 +1250,30 @@ describe('Customer sessions, drafts, profile and order recovery', () => {
     assert.equal(emptyHistory.legacy, true);
     assert.equal(emptyHistory.hasLegacy, false);
     assert.equal(storeCalls.length, 0);
+  });
+
+  test('an unreadable session payload cannot open the address book or invalidate a later login', async () => {
+    const key = session.userAddressesPath(owner.id);
+    put(key, [{ id: 'saved', user_id: owner.id, city: 'Tripoli' }]);
+    const reads = [];
+    intercept = (method, path) => {
+      reads.push([method, path]);
+    };
+    // Authenticate a truncated record using only the ephemeral fixture key. This
+    // exercises the reader's parsing failure separately from an invalid signature.
+    const payload = Buffer.from(JSON.stringify(owner).slice(0, -1)).toString('base64url');
+    const mac = createHmac('sha256', authSecret).update(payload).digest('base64url');
+    const denied = await checked(
+      'customer-addresses',
+      { current: 'shababuna_customer_session=' + payload + '.' + mac },
+      401,
+      'authentication_required',
+    );
+    assert.deepEqual(denied.body, { ok: false, error: 'authentication_required' });
+    assert.deepEqual(reads, []);
+    const allowed = await checked('customer-addresses');
+    assert.deepEqual(allowed.body.addresses, get(key));
+    assert.deepEqual(reads, [['GET', key]]);
   });
 
   test('customer session helpers reject expired logins and malformed identifiers and tolerate absent metadata', (t) => {
