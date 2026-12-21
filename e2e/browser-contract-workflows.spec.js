@@ -397,7 +397,14 @@ test.describe('isolated browser contract workflows with mocked provider boundari
     page,
   }) => {
     await page.goto('/teams-wholesale');
-    await expect(page.getByRole('heading', { name: 'Build your program.' })).toBeVisible();
+    await expect(
+      page.getByRole('heading', { level: 1, name: 'Outfit your team.', exact: true }),
+    ).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Start a team request' })).toHaveAttribute(
+      'href',
+      '#team-quote',
+    );
+    await expect(page.locator('#team-quote')).toBeVisible();
     await page.goto('/operations');
     await expect(page).toHaveURL(/\/account/);
     await page.goto('/team-locker/private-team');
