@@ -97,12 +97,12 @@ record('custom:magic-validation', customApi.includes('validateEncodedFiles'));
 record('custom:quarantine-bucket', customApi.includes('media-quarantine'));
 record(
   'custom:malware-fail-closed',
-  customApi.includes("NODE_ENV==='production'") &&
+  /NODE_ENV\s*===\s*'production'/.test(customApi) &&
     customApi.includes('secure_file_scanning_unavailable'),
 );
 record(
   'custom:media-assets-row',
-  customApi.includes('media_assets') && customApi.includes("entity_type:'custom_design_logo'"),
+  customApi.includes('media_assets') && /entity_type:\s*'custom_design_logo'/.test(customApi),
 );
 record(
   'custom:quote-asset-id',

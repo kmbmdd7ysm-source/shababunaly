@@ -12,7 +12,10 @@ export function getSupabaseAdminConfig(): { base: string; serviceKey: string } {
   return { base, serviceKey };
 }
 
-export async function supabaseAdminRequest(path: string, options: FetchOptions = {}): Promise<unknown> {
+export async function supabaseAdminRequest(
+  path: string,
+  options: FetchOptions = {},
+): Promise<unknown> {
   const { base, serviceKey } = getSupabaseAdminConfig();
   const response = await fetch(`${base}${path}`, {
     ...options,
@@ -26,6 +29,8 @@ export async function supabaseAdminRequest(path: string, options: FetchOptions =
       ...(options.headers || {}),
     },
     cache: 'no-store',
+    redirect: 'error',
+    signal: AbortSignal.timeout(15000),
   });
   const text = await response.text();
   if (!response.ok) {
@@ -54,6 +59,8 @@ export async function resolveSupabaseUser(authorization: unknown): Promise<{
   const response = await fetch(`${base}/auth/v1/user`, {
     headers: { Accept: 'application/json', apikey: serviceKey, Authorization: `Bearer ${token}` },
     cache: 'no-store',
+    redirect: 'error',
+    signal: AbortSignal.timeout(15000),
   });
   if (response.status === 401 || response.status === 403) return null;
   if (!response.ok) throw new Error(`supabase_auth:${response.status}`);
@@ -81,6 +88,8 @@ export async function supabaseUserRequest(
       ...(options.headers || {}),
     },
     cache: 'no-store',
+    redirect: 'error',
+    signal: AbortSignal.timeout(15000),
   });
   const text = await response.text();
   if (!response.ok) {
