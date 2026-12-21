@@ -98,7 +98,7 @@ async function registerNotice(account: Account) {
     await store('registration', { principal: accountPrincipal(account.id), consent: true });
   } catch {
     // An optional notification outage must never prevent sign-in.
-    console.warn('shababuna_registration_notice_deferred');
+    return;
   }
 }
 

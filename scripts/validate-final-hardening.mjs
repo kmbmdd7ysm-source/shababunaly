@@ -208,7 +208,9 @@ for (const token of ['payment_expires_at', 'shipping_quote_expires_at', 'loadTru
   has(createSession, token, `payment session ${token}`);
 const checkout = read('src/pages/CheckoutPage.tsx');
 for (const token of [
-  'shippingRates',
+  'internationalRates: {}',
+  'capabilities.internationalQuote',
+  "shipping.status === 'quote_required'",
   'customOrder: stagedOrder',
   "deliveryProfile === 'international'",
 ])

@@ -59,7 +59,13 @@ record('custom:no-4xx-email-fallback', quoteClient.includes("fetch('/api/public-
 // Checkout/payment gating and international quote mode.
 record('checkout:pending-method-supported', checkout.includes("paymentMethod === 'pending'"));
 record('checkout:provider-gates', checkout.includes('onlineCardConfigured') && checkout.includes('libyanCardConfigured'));
-record('checkout:international-quote-without-provider', checkout.includes('onlineCardConfigured ? SHIPPING_RATES : {}') || checkout.includes('onlineCardConfigured\n      ? SHIPPING_RATES') || checkout.includes('onlineCardConfigured ? shippingRates : {}'));
+record(
+  'checkout:international-quote-without-provider',
+  checkout.includes('internationalRates: {}') &&
+    /const paymentMethod = !isLibya\s*\? 'pending'/.test(checkout) &&
+    /const paymentPlan = shippingQuoteRequired\s*\? 'pending_shipping_quote'/.test(checkout) &&
+    checkout.includes(': capabilities.internationalQuote;'),
+);
 record('checkout:quote-no-payment-collection', checkout.includes('No payment is collected until the shipping quote is confirmed.'));
 record('checkout:hidden-unconfigured-methods', paymentStage.includes('onlineCardConfigured') && paymentStage.includes('libyanCardConfigured') && !/disabled=.*online_card/i.test(paymentStage));
 

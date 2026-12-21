@@ -25,7 +25,8 @@ export default async function handler(req: Request, res: Response) {
     !numberPattern.test(number) ||
     !Number.isSafeInteger(minor) ||
     Number(minor) <= 0 ||
-    !['LYD', 'USD'].includes(String(currency)) ||
+    typeof currency !== 'string' ||
+    !['LYD', 'USD'].includes(currency) ||
     typeof pixels !== 'string' ||
     pixels.length > 3900000 ||
     pixels.length < 12
