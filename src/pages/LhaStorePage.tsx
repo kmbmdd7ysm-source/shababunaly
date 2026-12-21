@@ -56,7 +56,10 @@ export default function LhaStorePage(): ReactElement {
         </section>
 
         {comingSoon.length ? (
-          <section className="lha-store-section lha-store-section--soon" aria-labelledby="lha-soon-title">
+          <section
+            className="lha-store-section lha-store-section--soon"
+            aria-labelledby="lha-soon-title"
+          >
             <div className="lha-store-section__head">
               <h2 id="lha-soon-title">{pick({ en: 'Coming soon', ar: 'قريباً' })}</h2>
               <span>{comingSoon.length}</span>

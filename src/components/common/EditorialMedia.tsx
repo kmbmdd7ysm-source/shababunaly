@@ -24,12 +24,16 @@ export default function EditorialMedia({
   if (desktopVideo || mobileVideo) {
     // The self-hosted films have small, approved stills with matching names.
     // Render a still even if autoplay, decoding or a media request is blocked.
-    const film = (desktopVideo || mobileVideo)?.match(/^\/media\/hero-videos\/([a-z-]+)\.mp4$/)?.[1];
+    const film = (desktopVideo || mobileVideo)?.match(
+      /^\/media\/hero-videos\/([a-z-]+)\.mp4$/,
+    )?.[1];
     const poster = film
       ? '/media/hero-posters/' + film.replace(/-(desktop|mobile)$/, '') + '.webp'
       : desktopMedia;
     if (poster && reducedMotion) {
-      return <img src={poster} alt={alt} width="1600" height="900" loading={loading} decoding="async" />;
+      return (
+        <img src={poster} alt={alt} width="1600" height="900" loading={loading} decoding="async" />
+      );
     }
     return (
       <video

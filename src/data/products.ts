@@ -19,7 +19,15 @@ const C = {
 const APPAREL = ['XS', 'S', 'M', 'L', 'XL', '2XL', '3XL'];
 const SHOES = ['7', '7.5', '8', '8.5', '9', '9.5', '10', '10.5', '11', '12', '13', '14'];
 
-export function verifiedVariantStock({ input, color, size }: { input: Record<string, unknown>; color: { key: string }; size: string }): number {
+export function verifiedVariantStock({
+  input,
+  color,
+  size,
+}: {
+  input: Record<string, unknown>;
+  color: { key: string };
+  size: string;
+}): number {
   if (input.inventoryVerified !== true) return 0;
   const directKey = `${color.key}:${size}`;
   const stockByVariant = (input.stockByVariant || {}) as Record<string, unknown>;
@@ -32,8 +40,12 @@ export function verifiedVariantStock({ input, color, size }: { input: Record<str
 }
 
 export function normalizeCatalogProduct(input: Record<string, unknown>): Record<string, unknown> {
-  const colors = Array.isArray(input.colors) && input.colors.length ? (input.colors as Array<{ key: string; [k: string]: unknown }>) : [C.black];
-  const sizes = Array.isArray(input.sizes) && input.sizes.length ? (input.sizes as string[]) : ['OS'];
+  const colors =
+    Array.isArray(input.colors) && input.colors.length
+      ? (input.colors as Array<{ key: string; [k: string]: unknown }>)
+      : [C.black];
+  const sizes =
+    Array.isArray(input.sizes) && input.sizes.length ? (input.sizes as string[]) : ['OS'];
   const inventoryVerified = input.inventoryVerified === true;
   const cleanPrice = roundStorePrice(input.price || 0);
   const cleanWholesalePrice = roundStorePriceDown(input.wholesalePrice || 0);
@@ -50,14 +62,21 @@ export function normalizeCatalogProduct(input: Record<string, unknown>): Record<
         stock,
         active: true,
         inventoryTracking,
-        availabilityState: input.reservationAvailable === true ? 'preorder' : inventoryTracking && stock <= 0 ? 'out_of_stock' : 'in_stock',
+        availabilityState:
+          input.reservationAvailable === true
+            ? 'preorder'
+            : inventoryTracking && stock <= 0
+              ? 'out_of_stock'
+              : 'in_stock',
         readyToShip: Boolean(input.readyToShip && inventoryTracking && stock > 0),
         unitPrice: cleanPrice,
         wholesalePrice: cleanWholesalePrice || null,
       });
     });
   });
-  const stock = inventoryTracking ? variants.reduce((sum: number, variant) => sum + Number(variant.stock || 0), 0) : 0;
+  const stock = inventoryTracking
+    ? variants.reduce((sum: number, variant) => sum + Number(variant.stock || 0), 0)
+    : 0;
   const name =
     typeof input.name === 'string'
       ? { en: input.name, ar: input.name }
@@ -139,7 +158,8 @@ export function normalizeCatalogProduct(input: Record<string, unknown>): Record<
     sizes,
     variants,
     stock,
-    availability: input.reservationAvailable === true ? 'preorder' : available ? 'in-stock' : 'sold-out',
+    availability:
+      input.reservationAvailable === true ? 'preorder' : available ? 'in-stock' : 'sold-out',
     readyToShip: Boolean(input.readyToShip && inventoryTracking && stock > 0),
     inventoryLocation: input.inventoryLocation || null,
     deliveryProfile:
@@ -1049,7 +1069,6 @@ const shababunaProducts = [
   }),
 ];
 
-
 const subcategoryMap = {
   tops: 't-shirts',
   shorts: 'game-shorts',
@@ -1069,22 +1088,32 @@ export function normalizeLhaCatalogProduct(item: Record<string, unknown>): Recor
   const ownerConfirmedStock = item.inventorySource === 'owner_confirmed_lha_color_stock';
   const inventoryTracking = ownerConfirmedStock || item.inventoryVerified === true;
   const comingSoon = ownerConfirmedStock ? false : item.comingSoon === true;
-  const variants = (Array.isArray(item.variants) ? item.variants as Array<Record<string, unknown>> : []).map((variant) => ({
+  const variants = (
+    Array.isArray(item.variants) ? (item.variants as Array<Record<string, unknown>>) : []
+  ).map((variant) => ({
     ...variant,
     stock: inventoryTracking ? Math.max(0, Number(variant.stock) || 0) : 0,
     active: variant.active !== false,
     inventoryTracking,
     inventoryVerified: inventoryTracking,
-    availabilityState: inventoryTracking && Number(variant.stock) <= 0 ? 'out_of_stock' : 'in_stock',
+    availabilityState:
+      inventoryTracking && Number(variant.stock) <= 0 ? 'out_of_stock' : 'in_stock',
     readyToShip: ownerConfirmedStock
       ? Number(variant.stock) > 0
       : Boolean(item.readyToShip && inventoryTracking && Number(variant.stock) > 0),
     unitPrice: price,
     wholesalePrice: price > 0 ? roundStorePriceDown(price * 0.82) || null : null,
   }));
-  const stockByColor = ownerConfirmedStock ? ((item.stockByColor || {}) as Record<string, unknown>) : {};
-  const pooledStock = Object.values(stockByColor).reduce((sum: number, value) => sum + Math.max(0, Number(value) || 0), 0);
-  const variantStock = inventoryTracking ? variants.reduce((sum: number, variant) => sum + Math.max(0, Number(variant.stock) || 0), 0) : 0;
+  const stockByColor = ownerConfirmedStock
+    ? ((item.stockByColor || {}) as Record<string, unknown>)
+    : {};
+  const pooledStock = Object.values(stockByColor).reduce(
+    (sum: number, value) => sum + Math.max(0, Number(value) || 0),
+    0,
+  );
+  const variantStock = inventoryTracking
+    ? variants.reduce((sum: number, variant) => sum + Math.max(0, Number(variant.stock) || 0), 0)
+    : 0;
   const stock = ownerConfirmedStock ? pooledStock : variantStock;
   const readyToShip = ownerConfirmedStock
     ? stock > 0
@@ -1103,7 +1132,9 @@ export function normalizeLhaCatalogProduct(item: Record<string, unknown>): Recor
       item.category === 'accessories' && item.subcategory === 'balls'
         ? 'basketballs'
         : item.category,
-    subcategory: (subcategoryMap as Record<string, string>)[String(item.subcategory || '')] || item.subcategory,
+    subcategory:
+      (subcategoryMap as Record<string, string>)[String(item.subcategory || '')] ||
+      item.subcategory,
     readyToShip,
     // A zero/unknown retail price is a quote workflow, never a $0 checkout.
     // Stock can still be truthfully visible/Ready-to-Ship while the customer
@@ -1135,7 +1166,11 @@ export function normalizeLhaCatalogProduct(item: Record<string, unknown>): Recor
     available: ownerConfirmedStock ? true : item.available !== false && !comingSoon,
     comingSoon,
     quoteOnly,
-    availability: comingSoon ? 'coming-soon' : inventoryTracking && stock <= 0 ? 'sold-out' : 'in-stock',
+    availability: comingSoon
+      ? 'coming-soon'
+      : inventoryTracking && stock <= 0
+        ? 'sold-out'
+        : 'in-stock',
     image: fallbackImage,
     socialImage: item.socialImage || fallbackImage,
     mediaStatus: item.image ? 'supplied' : 'placeholder',
@@ -1194,7 +1229,9 @@ export const collectColors = (catalog = products) =>
     ).values(),
   );
 export const collectSizes = (catalog = products) =>
-  Array.from(new Set(catalog.flatMap((p) => (Array.isArray(p.sizes) ? (p.sizes as string[]) : []))));
+  Array.from(
+    new Set(catalog.flatMap((p) => (Array.isArray(p.sizes) ? (p.sizes as string[]) : []))),
+  );
 export const allColors = collectColors();
 export const allSizes = collectSizes();
 export const BRAND_PRIORITY = [

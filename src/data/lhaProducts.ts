@@ -22,9 +22,10 @@ export function normalizeLhaProduct(p: Record<string, unknown>): Record<string, 
   // into checkout as zero-price or quote-only ready inventory.
   const OWNER_STOCK_PER_COLOR = 5;
   const sizes = (Array.isArray(p.sizes) ? p.sizes : DEFAULT_CLOTHING_SIZES) as string[];
-  const colors = (
-    Array.isArray(p.colors) ? p.colors : [C.black]
-  ) as Array<{ key: string; [k: string]: unknown }>;
+  const colors = (Array.isArray(p.colors) ? p.colors : [C.black]) as Array<{
+    key: string;
+    [k: string]: unknown;
+  }>;
   const cleanPrice = roundStorePrice(p.price || 0);
   const launchReady = cleanPrice > 0;
   const stockByColor = Object.fromEntries(

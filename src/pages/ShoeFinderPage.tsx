@@ -42,8 +42,14 @@ export default function ShoeFinderPage(): ReactElement {
   return (
     <>
       <Seo
-        title={pick({ en: 'Basketball Shoe Finder | Shababuna', ar: 'اختيار حذاء كرة السلة | شبابنا' })}
-        description={pick({ en: 'Find basketball shoes using verified catalogue and performance data.', ar: 'اعثر على حذاء كرة السلة المناسب باستخدام بيانات كتالوج وأداء موثقة.' })}
+        title={pick({
+          en: 'Basketball Shoe Finder | Shababuna',
+          ar: 'اختيار حذاء كرة السلة | شبابنا',
+        })}
+        description={pick({
+          en: 'Find basketball shoes using verified catalogue and performance data.',
+          ar: 'اعثر على حذاء كرة السلة المناسب باستخدام بيانات كتالوج وأداء موثقة.',
+        })}
         path="/basketball/shoe-finder"
       />
       <div className="bf-page">
@@ -75,42 +81,90 @@ export default function ShoeFinderPage(): ReactElement {
           }}
         >
           <fieldset>
-            <legend><span>01</span>{pick({ en: 'Position', ar: 'المركز' })}</legend>
+            <legend>
+              <span>01</span>
+              {pick({ en: 'Position', ar: 'المركز' })}
+            </legend>
             <div className="bf-choice-row">
               {positions.map((item) => (
-                <button key={item} type="button" className={prefs.position === item ? 'is-active' : ''} onClick={() => set('position', item)}>{item === 'All Around' ? pick({ en: 'All Around', ar: 'شامل' }) : item}</button>
+                <button
+                  key={item}
+                  type="button"
+                  className={prefs.position === item ? 'is-active' : ''}
+                  onClick={() => set('position', item)}
+                >
+                  {item === 'All Around' ? pick({ en: 'All Around', ar: 'شامل' }) : item}
+                </button>
               ))}
             </div>
           </fieldset>
 
           <fieldset>
-            <legend><span>02</span>{pick({ en: 'Court', ar: 'الملعب' })}</legend>
+            <legend>
+              <span>02</span>
+              {pick({ en: 'Court', ar: 'الملعب' })}
+            </legend>
             <div className="bf-choice-row">
               {courts.map((item) => (
-                <button key={item.value} type="button" className={prefs.court === item.value ? 'is-active' : ''} onClick={() => set('court', item.value)}>{pick({ en: item.en, ar: item.ar })}</button>
+                <button
+                  key={item.value}
+                  type="button"
+                  className={prefs.court === item.value ? 'is-active' : ''}
+                  onClick={() => set('court', item.value)}
+                >
+                  {pick({ en: item.en, ar: item.ar })}
+                </button>
               ))}
             </div>
           </fieldset>
 
           <fieldset>
-            <legend><span>03</span>{pick({ en: 'Priority', ar: 'الأولوية' })}</legend>
+            <legend>
+              <span>03</span>
+              {pick({ en: 'Priority', ar: 'الأولوية' })}
+            </legend>
             <div className="bf-choice-row bf-choice-row--wrap">
               {PERFORMANCE_METRICS.slice(0, 8).map((item) => (
-                <button key={item.key} type="button" className={prefs.priority === item.key ? 'is-active' : ''} onClick={() => set('priority', item.key as PerformanceMetricKey)}>{pick({ en: item.en, ar: item.ar })}</button>
+                <button
+                  key={item.key}
+                  type="button"
+                  className={prefs.priority === item.key ? 'is-active' : ''}
+                  onClick={() => set('priority', item.key as PerformanceMetricKey)}
+                >
+                  {pick({ en: item.en, ar: item.ar })}
+                </button>
               ))}
             </div>
           </fieldset>
 
           <fieldset>
-            <legend><span>04</span>{pick({ en: 'Foot profile', ar: 'شكل القدم' })}</legend>
+            <legend>
+              <span>04</span>
+              {pick({ en: 'Foot profile', ar: 'شكل القدم' })}
+            </legend>
             <div className="bf-choice-row">
-              <button type="button" className={prefs.foot === 'normal' ? 'is-active' : ''} onClick={() => set('foot', 'normal')}>{pick({ en: 'Normal', ar: 'عادية' })}</button>
-              <button type="button" className={prefs.foot === 'wide' ? 'is-active' : ''} onClick={() => set('foot', 'wide')}>{pick({ en: 'Wide', ar: 'عريضة' })}</button>
+              <button
+                type="button"
+                className={prefs.foot === 'normal' ? 'is-active' : ''}
+                onClick={() => set('foot', 'normal')}
+              >
+                {pick({ en: 'Normal', ar: 'عادية' })}
+              </button>
+              <button
+                type="button"
+                className={prefs.foot === 'wide' ? 'is-active' : ''}
+                onClick={() => set('foot', 'wide')}
+              >
+                {pick({ en: 'Wide', ar: 'عريضة' })}
+              </button>
             </div>
           </fieldset>
 
           <fieldset>
-            <legend><span>05</span>{pick({ en: 'Budget', ar: 'الميزانية' })}</legend>
+            <legend>
+              <span>05</span>
+              {pick({ en: 'Budget', ar: 'الميزانية' })}
+            </legend>
             <div className="bf-budget">
               <label>
                 <span>{pick({ en: 'Maximum price (USD)', ar: 'الحد الأقصى (دولار)' })}</span>
@@ -121,15 +175,28 @@ export default function ShoeFinderPage(): ReactElement {
                   step="5"
                   placeholder={pick({ en: 'No limit', ar: 'بدون حد' })}
                   value={prefs.maxPrice ?? ''}
-                  onChange={(event) => set('maxPrice', event.target.value ? Number(event.target.value) : null)}
+                  onChange={(event) =>
+                    set('maxPrice', event.target.value ? Number(event.target.value) : null)
+                  }
                 />
               </label>
             </div>
           </fieldset>
 
           <div className="bf-builder-actions">
-            <button className="gw-btn gw-btn--primary" type="submit">{pick({ en: 'Show matches', ar: 'اعرض النتائج' })}</button>
-            <button className="gw-btn gw-btn--ghost" type="button" onClick={() => { setPrefs({ position: '', court: '', priority: '', foot: '', maxPrice: null }); setHasRun(false); }}>{pick({ en: 'Reset', ar: 'إعادة ضبط' })}</button>
+            <button className="gw-btn gw-btn--primary" type="submit">
+              {pick({ en: 'Show matches', ar: 'اعرض النتائج' })}
+            </button>
+            <button
+              className="gw-btn gw-btn--ghost"
+              type="button"
+              onClick={() => {
+                setPrefs({ position: '', court: '', priority: '', foot: '', maxPrice: null });
+                setHasRun(false);
+              }}
+            >
+              {pick({ en: 'Reset', ar: 'إعادة ضبط' })}
+            </button>
           </div>
         </form>
 
@@ -138,9 +205,18 @@ export default function ShoeFinderPage(): ReactElement {
             <div className="bf-results-head">
               <div>
                 <p className="bf-eyebrow">{pick({ en: 'Matches', ar: 'النتائج' })}</p>
-                <h2 id="bf-results-title">{matches.length} {pick({ en: 'in-court shoes', ar: 'أحذية للملعب' })}</h2>
+                <h2 id="bf-results-title">
+                  {matches.length} {pick({ en: 'in-court shoes', ar: 'أحذية للملعب' })}
+                </h2>
               </div>
-              {compare.ids.length > 0 ? <Link to="/compare" className="bf-compare-link">{pick({ en: `Compare (${compare.ids.length})`, ar: `المقارنة (${compare.ids.length})` })}</Link> : null}
+              {compare.ids.length > 0 ? (
+                <Link to="/compare" className="bf-compare-link">
+                  {pick({
+                    en: `Compare (${compare.ids.length})`,
+                    ar: `المقارنة (${compare.ids.length})`,
+                  })}
+                </Link>
+              ) : null}
             </div>
 
             {matches.length ? (
@@ -151,21 +227,51 @@ export default function ShoeFinderPage(): ReactElement {
                     <ProductCard product={match.product} />
                     <div className="bf-result-intel">
                       {match.matched.length ? (
-                        <p><strong>{pick({ en: 'Verified match:', ar: 'تطابق موثق:' })}</strong> {match.matched.join(' · ')}</p>
+                        <p>
+                          <strong>{pick({ en: 'Verified match:', ar: 'تطابق موثق:' })}</strong>{' '}
+                          {match.matched.join(' · ')}
+                        </p>
                       ) : (
-                        <p><strong>{pick({ en: 'Catalogue match', ar: 'تطابق الكتالوج' })}</strong> · {pick({ en: 'No verified performance match available yet.', ar: 'لا توجد مطابقة أداء موثقة بعد.' })}</p>
+                        <p>
+                          <strong>{pick({ en: 'Catalogue match', ar: 'تطابق الكتالوج' })}</strong> ·{' '}
+                          {pick({
+                            en: 'No verified performance match available yet.',
+                            ar: 'لا توجد مطابقة أداء موثقة بعد.',
+                          })}
+                        </p>
                       )}
-                      {match.unverified.length ? <p className="bf-unverified">{pick({ en: 'Still unverified:', ar: 'ما زال غير موثق:' })} {match.unverified.join(' · ')}</p> : null}
-                      <button type="button" onClick={() => compare.toggle(match.product.id)}>{compare.has(match.product.id) ? pick({ en: 'Remove from compare', ar: 'إزالة من المقارنة' }) : pick({ en: 'Add to compare', ar: 'أضف للمقارنة' })}</button>
+                      {match.unverified.length ? (
+                        <p className="bf-unverified">
+                          {pick({ en: 'Still unverified:', ar: 'ما زال غير موثق:' })}{' '}
+                          {match.unverified.join(' · ')}
+                        </p>
+                      ) : null}
+                      <button type="button" onClick={() => compare.toggle(match.product.id)}>
+                        {compare.has(match.product.id)
+                          ? pick({ en: 'Remove from compare', ar: 'إزالة من المقارنة' })
+                          : pick({ en: 'Add to compare', ar: 'أضف للمقارنة' })}
+                      </button>
                     </div>
                   </article>
                 ))}
               </div>
             ) : (
               <div className="bf-empty">
-                <h3>{pick({ en: 'No fully verified performance match yet.', ar: 'لا توجد مطابقة أداء موثقة بالكامل حاليًا.' })}</h3>
-                <p>{pick({ en: 'We do not rank shoes with missing performance evidence. Browse all basketball footwear while verified data is completed.', ar: 'لا نرتّب أحذية ببيانات أداء ناقصة. تقدر تتصفح كل أحذية كرة السلة إلى أن تكتمل البيانات الموثقة.' })}</p>
-                <Link className="gw-btn gw-btn--primary" to="/shop/footwear">{pick({ en: 'Browse footwear', ar: 'تصفح الأحذية' })}</Link>
+                <h3>
+                  {pick({
+                    en: 'No fully verified performance match yet.',
+                    ar: 'لا توجد مطابقة أداء موثقة بالكامل حاليًا.',
+                  })}
+                </h3>
+                <p>
+                  {pick({
+                    en: 'We do not rank shoes with missing performance evidence. Browse all basketball footwear while verified data is completed.',
+                    ar: 'لا نرتّب أحذية ببيانات أداء ناقصة. تقدر تتصفح كل أحذية كرة السلة إلى أن تكتمل البيانات الموثقة.',
+                  })}
+                </p>
+                <Link className="gw-btn gw-btn--primary" to="/shop/footwear">
+                  {pick({ en: 'Browse footwear', ar: 'تصفح الأحذية' })}
+                </Link>
               </div>
             )}
           </section>

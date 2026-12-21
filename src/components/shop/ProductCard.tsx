@@ -145,23 +145,23 @@ export default function ProductCard({
       ? pick({ en: 'Stock pending', ar: 'بانتظار التوفر' })
       : p.displayOnly
         ? pick({ en: 'Preview', ar: 'للعرض' })
-      : soldOut
-        ? availabilityCopy.label
-        : !ordering && reservationAvailable
-          ? pick({ en: 'Preview', ar: 'للعرض' })
-          : reservationAvailable
-            ? pick({ en: 'Available by reservation', ar: 'متوفر بالحجز' })
-            : availability === 'READY_TO_SHIP'
-              ? availabilityCopy.label
-              : p.newArrival
-                ? pick({ en: 'New', ar: 'جديد' })
-                : p.bestSeller
-                  ? pick({ en: 'Popular', ar: 'رائج' })
-                  : onSale
-                    ? pick({ en: 'Sale', ar: 'تخفيض' })
-                    : low
-                      ? pick({ en: 'Limited', ar: 'كمية محدودة' })
-                      : null;
+        : soldOut
+          ? availabilityCopy.label
+          : !ordering && reservationAvailable
+            ? pick({ en: 'Preview', ar: 'للعرض' })
+            : reservationAvailable
+              ? pick({ en: 'Available by reservation', ar: 'متوفر بالحجز' })
+              : availability === 'READY_TO_SHIP'
+                ? availabilityCopy.label
+                : p.newArrival
+                  ? pick({ en: 'New', ar: 'جديد' })
+                  : p.bestSeller
+                    ? pick({ en: 'Popular', ar: 'رائج' })
+                    : onSale
+                      ? pick({ en: 'Sale', ar: 'تخفيض' })
+                      : low
+                        ? pick({ en: 'Limited', ar: 'كمية محدودة' })
+                        : null;
 
   const actionLabel = reservationAvailable
     ? action.type === 'choose-options'

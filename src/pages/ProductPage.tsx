@@ -161,7 +161,8 @@ export default function ProductPage(): ReactElement {
   const reservationAvailable = matchedVariant
     ? matchedVariant.availabilityState === 'preorder'
     : product.reservationAvailable === true;
-  const stockPending = capabilities.cart && (product.displayOnly === true || product.legacyLha === true);
+  const stockPending =
+    capabilities.cart && (product.displayOnly === true || product.legacyLha === true);
   const browsing = !capabilities.cart || stockPending;
   const comingSoon = product.comingSoon === true || product.status === 'coming_soon';
   const soldOut =
@@ -486,8 +487,12 @@ export default function ProductPage(): ReactElement {
                       height="34"
                     />
                   </div>
-                  <h1 id="pdx-product-title"><bdi>{shareTitle}</bdi></h1>
-                  {selectedColor && (!purchasable || (colors.length === 1 && reservationAvailable)) && selectedColor.key !== 'listed-colorway' ? (
+                  <h1 id="pdx-product-title">
+                    <bdi>{shareTitle}</bdi>
+                  </h1>
+                  {selectedColor &&
+                  (!purchasable || (colors.length === 1 && reservationAvailable)) &&
+                  selectedColor.key !== 'listed-colorway' ? (
                     <p className="pdx-color-name">
                       {pick(selectedColor.name || { en: selectedColor.key, ar: selectedColor.key })}
                     </p>
