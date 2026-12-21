@@ -1,4 +1,4 @@
-import { act, render, screen, fireEvent } from '@testing-library/react';
+import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, test, vi, expect } from 'vitest';
 import { LanguageProvider } from '../../src/context/LanguageContext';
 import { STORAGE_KEYS } from '../../src/config';
@@ -156,6 +156,30 @@ test('saved address limits, server errors and reload failures do not report fals
   click('Save address');
   await screen.findByText(/Something went wrong/);
   expect(screen.queryByText('Address saved.')).toBeNull();
+});
+
+test('confirms address creation only after the refreshed address book contains the saved row', async () => {
+  const refresh = Promise.withResolvers();
+  request
+    .mockResolvedValueOnce(addresses())
+    .mockResolvedValueOnce(Response.json({ ok: true }))
+    .mockImplementationOnce(() => refresh.promise);
+  book();
+  await screen.findByText('No saved addresses');
+  for (const [name, value] of Object.entries(input))
+    if (name !== 'country') change(document.querySelector('[name=' + name + ']'), value);
+  click('Save address');
+  await waitFor(() => expect(request).toHaveBeenCalledTimes(3));
+  expect(screen.queryByText('Address saved.')).toBeNull();
+  refresh.resolve(addresses({ ...address, label: 'New office' }));
+  expect(await screen.findByText('Address saved.')).toBeVisible();
+  expect(screen.getByText(/New office/)).toBeVisible();
+  expect(screen.getByLabelText('Address line 1')).toHaveValue('');
+  expect(request.mock.calls.map(([, init]) => init.method || 'GET')).toEqual([
+    'GET',
+    'POST',
+    'GET',
+  ]);
 });
 
 test('aborting an address read on unmount does not replace the next account with an error', async () => {

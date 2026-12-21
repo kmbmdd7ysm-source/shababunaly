@@ -29,6 +29,7 @@ import { MAX_COMPARE, MAX_RECENT, normalizeIds, mutationId } from '../services/s
 import {
   checkpoint,
   checkpointKey,
+  resolveChanges,
   saveChanges,
   type Snapshot,
 } from '../services/sync/resolveChanges.ts';
@@ -64,6 +65,28 @@ const BASES = [
 ];
 const ids = (x: Array<string | IdItem> | null | undefined): string[] =>
   (x || []).map((v) => (typeof v === 'string' ? v : v.id)).filter((v): v is string => Boolean(v));
+// Keep edits made while a merged write was in flight. A change to one list
+// must not suppress an acknowledged purchase or deletion in another.
+function afterWrite(sent: Snapshot, current: Snapshot | null, saved: Snapshot) {
+  if (!current) return saved;
+  const before = checkpoint(sent);
+  const now = checkpoint(current);
+  const next = { ...saved };
+  for (const key of ['wishlist', 'recentlyViewed']) {
+    if (JSON.stringify(now[key]) !== JSON.stringify(before[key])) next[key] = now[key];
+  }
+  // Comparison entries are normalized from IDs with a fresh timestamp on each
+  // render. A new timestamp alone is not a local selection change.
+  const comparison = (value: Snapshot) => ids(value.compare as Array<string | IdItem>);
+  if (JSON.stringify(comparison(now)) !== JSON.stringify(comparison(before))) {
+    next.compare = now.compare;
+  }
+  if (JSON.stringify(now.cart) !== JSON.stringify(before.cart)) {
+    next.cart = resolveChanges(before, now, saved).state.cart;
+  }
+  return next;
+}
+
 export function UserDataProvider({ children }: { children?: ReactNode }) {
   const auth = useAuth(),
     cart = useCart(),
@@ -100,6 +123,9 @@ export function UserDataProvider({ children }: { children?: ReactNode }) {
     };
   }, [cart.items, wishlist, compare.ids, recent, profile]);
   latest.current = snapshot();
+  // During sign-in, never merge the previous account's in-memory lists.
+  const readySnapshot = useRef<Snapshot | null>(null);
+  readySnapshot.current = visible && cart.hydrated ? latest.current : null;
   const synchronize = useCallback(
     async (
       account: string,
@@ -111,14 +137,36 @@ export function UserDataProvider({ children }: { children?: ReactNode }) {
         (item) => item.type === 'state' && item.userId === account,
       );
       const sequence = ++writing.current;
-      const result = await saveChanges(
-        acknowledged.current,
-        local,
-        remote,
-        signal,
-        () => fetchCloudState(account),
-        (state) => upsertCloudState(account, state),
-      );
+      // A reconnect can finish before the first save, even during conflict recovery.
+      // Only the newest operation may retry a write or report a failure.
+      const assertCurrent = () => {
+        if (writing.current !== sequence) throw new Error('sync_superseded');
+      };
+      let result;
+      try {
+        result = await saveChanges(
+          acknowledged.current,
+          local,
+          remote,
+          signal,
+          () => {
+            assertCurrent();
+            return fetchCloudState(account);
+          },
+          (state) => {
+            assertCurrent();
+            return upsertCloudState(account, state);
+          },
+        );
+      } catch (error) {
+        if (writing.current !== sequence) return null;
+        throw error;
+      } finally {
+        if (!signal.aborted && writing.current === sequence && !hydrated.current) {
+          hydrated.current = true;
+          setHydrationReady(true);
+        }
+      }
       signal.throwIfAborted();
       if (writing.current !== sequence) return null;
       const next = checkpoint(result.state);
@@ -198,23 +246,30 @@ export function UserDataProvider({ children }: { children?: ReactNode }) {
       return undefined;
     }
     setStatus('syncing');
+    const startingWrite = writing.current;
     void (async () => {
       try {
         const [cloudResult, profileResult] = await Promise.allSettled([
           fetchCloudState(uid),
           fetchProfile(uid),
         ]);
-        if (cloudResult.status === 'rejected') throw cloudResult.reason;
         if (request.signal.aborted) return;
+        // Profile data is independent of the list write. Preserve edits made
+        // while loading and never let a late initial read replace a newer sync.
+        if (profileResult.status === 'fulfilled' && profileResult.value) {
+          const initialProfile = profileResult.value as Record<string, unknown>;
+          setProfile((current) => ({ ...initialProfile, ...current }));
+        }
+        if (writing.current !== startingWrite) return;
+        if (cloudResult.status === 'rejected') throw cloudResult.reason;
         const cloud = cloudResult.value || {};
-        const profileResultValue =
-          profileResult.status === 'fulfilled' ? profileResult.value || {} : {};
-        const result = await synchronize(uid, local, request.signal, cloud as Snapshot);
+        // An edit may arrive during either the initial read or the subsequent
+        // write. Preserve the remote changes as well as any newer local edits.
+        const sent = readySnapshot.current || local;
+        const result = await synchronize(uid, sent, request.signal, cloud as Snapshot);
         if (request.signal.aborted || !result) return;
-        apply({ ...result.state, profile: profileResultValue });
+        apply(afterWrite(sent, readySnapshot.current, result.state));
         setNotices(result.notices);
-        hydrated.current = true;
-        setHydrationReady(true);
         setStatus('synced');
       } catch {
         if (request.signal.aborted) return;
@@ -249,11 +304,10 @@ export function UserDataProvider({ children }: { children?: ReactNode }) {
         return;
       }
       setStatus('syncing');
-      const before = JSON.stringify(checkpoint(state));
       const result = await synchronize(uid, next, identity.signal);
       if (identity.signal.aborted || !result) return;
-      if (result.merged && before === JSON.stringify(checkpoint(latest.current || {}))) {
-        apply(result.state);
+      if (result.merged) {
+        apply(afterWrite(state, latest.current, result.state));
         setNotices(result.notices);
       }
       setStatus('synced');
@@ -295,10 +349,8 @@ export function UserDataProvider({ children }: { children?: ReactNode }) {
       const local = latest.current || snapshot();
       const result = await synchronize(uid, local, identity.signal, (cloud || {}) as Snapshot);
       if (identity.signal.aborted || !result) return;
-      if (JSON.stringify(checkpoint(local)) === JSON.stringify(checkpoint(latest.current || {}))) {
-        apply(result.state);
-        setNotices(result.notices);
-      }
+      apply(afterWrite(local, latest.current, result.state));
+      setNotices(result.notices);
       setStatus('synced');
     } catch (error) {
       if (identity.signal.aborted) return;

@@ -1,7 +1,7 @@
 import type { PointerEvent as ReactPointerEvent, ReactElement } from 'react';
 import { asDesign, type DesignView } from './designView';
 import type { DesignLayer } from '../../services/designStudio';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useLanguage } from '../../context/LanguageContext';
 import { getCustomProductType } from '../../data/customization';
 import {
@@ -400,7 +400,9 @@ export default function ProductionDesignEditor({
     onChange?.(studio);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- intentional dependency scope
   }, [studio]);
-  useEffect(() => {
+  // Synchronize jersey fields before the viewer becomes interactive. The proof
+  // provides layer data, but the viewer owns the currently selected side.
+  useLayoutEffect(() => {
     const current = normalizeStudio(value || studio, design);
     const synced = current.layers.map((layer) => {
       if (layer.label === 'Team name')
@@ -442,7 +444,12 @@ export default function ProductionDesignEditor({
       ).layers.at(-1);
       if (logoLayer) synced.push(logoLayer);
     }
-    setHistory((old) => pushHistory(old, normalizeStudio({ ...current, layers: synced }, design)));
+    setHistory((old) =>
+      pushHistory(
+        old,
+        normalizeStudio({ ...current, layers: synced, activeView: old.present.activeView }, design),
+      ),
+    );
     // eslint-disable-next-line react-hooks/exhaustive-deps -- intentional dependency scope
   }, [
     design.teamName,

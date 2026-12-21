@@ -1,5 +1,5 @@
 import type { FormEvent, ReactElement } from 'react';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { useLanguage } from '../../context/LanguageContext';
 import { cancelReturnRequest, createReturnRequest, listMyReturns } from '../../services/returns';
@@ -12,6 +12,21 @@ const ACTIVE_STATUSES = new Set([
   'received',
   'refund_pending',
 ]);
+
+const requestId = (request: Record<string, unknown>) =>
+  typeof request.id === 'string' ? request.id.trim() : '';
+
+function ReturnDate({ value, lang }: { value: unknown; lang: string }): ReactElement | null {
+  const createdAt = typeof value === 'string' ? Date.parse(value) : NaN;
+  if (!Number.isFinite(createdAt)) return null;
+  return (
+    <small>
+      {new Intl.DateTimeFormat(lang === 'ar' ? 'ar-LY' : 'en-US', { dateStyle: 'medium' }).format(
+        createdAt,
+      )}
+    </small>
+  );
+}
 
 function withinWindow(order: Record<string, unknown>): boolean {
   const delivered =
@@ -73,6 +88,8 @@ export default function ReturnsSection({
       orders.filter(
         (order) =>
           order.source === 'cloud' &&
+          typeof order.orderNumber === 'string' &&
+          order.orderNumber.trim().length > 0 &&
           order.orderStatus === 'delivered' &&
           withinWindow(order) &&
           returnableItems(order).length > 0 &&
@@ -112,19 +129,15 @@ export default function ReturnsSection({
   useEffect(() => {
     void load();
   }, [load]);
-  useEffect(() => {
-    if (!order) return;
-    setSelectedOrder(String(order.orderNumber || ''));
-    setSelected((current) => {
-      const next: Record<string, { checked: boolean; quantity: number }> = {};
-      for (const item of returnableItems(order)) {
-        const variantId = String(item.variantId || '');
-        next[variantId] = current[variantId] || { checked: false, quantity: 1 };
-      }
-      return next;
-    });
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- intentional dependency scope
-  }, [order?.orderNumber]);
+
+  // A refresh can switch deliveries even when both contain the same variant.
+  const orderNumber = order ? String(order.orderNumber) : '';
+  useLayoutEffect(() => {
+    setSelectedOrder(orderNumber);
+    setSelected({});
+    setReason('');
+    setDetails('');
+  }, [orderNumber]);
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -156,7 +169,7 @@ export default function ReturnsSection({
     setState((current) => ({ ...current, busy: 'create', message: '' }));
     try {
       await createReturnRequest({
-        orderNumber: String(order.orderNumber || ''),
+        orderNumber,
         reason,
         details,
         items: items as Array<Record<string, unknown>>,
@@ -182,11 +195,12 @@ export default function ReturnsSection({
     }
   };
 
-  const cancel = async (request: Record<string, unknown>) => {
-    setState((current) => ({ ...current, busy: String(request.id || ''), message: '' }));
+  const cancel = async (returnId: string) => {
+    if (!returnId) return;
+    setState((current) => ({ ...current, busy: returnId, message: '' }));
     try {
       await cancelReturnRequest({
-        returnId: String(request.id || ''),
+        returnId,
         note: pick({ en: 'Cancelled by customer.', ar: 'ألغاه العميل.' }),
       });
       await load();
@@ -244,11 +258,7 @@ export default function ReturnsSection({
               <p>
                 {String(request.order_number || '')} · {String(request.reason || '')}
               </p>
-              <small>
-                {new Intl.DateTimeFormat(lang === 'ar' ? 'ar-LY' : 'en-US', {
-                  dateStyle: 'medium',
-                }).format(new Date(String(request.created_at || Date.now())))}
-              </small>
+              <ReturnDate value={request.created_at} lang={lang} />
               {request.refund_amount != null ? (
                 <strong>${Number(request.refund_amount).toFixed(2)} USD</strong>
               ) : null}
@@ -256,9 +266,9 @@ export default function ReturnsSection({
                 <button
                   type="button"
                   className="link-btn"
-                  disabled={state.busy === String(request.id || '')}
+                  disabled={!requestId(request) || state.busy === requestId(request)}
                   onClick={() => {
-                    void cancel(request);
+                    void cancel(requestId(request));
                   }}
                 >
                   {pick({ en: 'Cancel request', ar: 'إلغاء الطلب' })}
@@ -281,10 +291,7 @@ export default function ReturnsSection({
           <h3>{pick({ en: 'Start a return', ar: 'ابدأ طلب إرجاع' })}</h3>
           <label>
             <span>{pick({ en: 'Delivered order', ar: 'الطلب الذي تم تسليمه' })}</span>
-            <select
-              value={String(order?.orderNumber || '')}
-              onChange={(event) => setSelectedOrder(event.target.value)}
-            >
+            <select value={orderNumber} onChange={(event) => setSelectedOrder(event.target.value)}>
               {eligibleOrders.map((item) => (
                 <option key={String(item.orderNumber)} value={String(item.orderNumber || '')}>
                   {String(item.orderNumber || '')}

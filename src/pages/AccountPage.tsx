@@ -260,6 +260,9 @@ function AccountSession(): ReactElement {
     legacy: false,
     hasLegacy: false,
   });
+  // Retry the same page, including its current/legacy history and high-water mark.
+  const retryQuery = useRef<HistoryQuery>({});
+  const historyPending = ['loading', 'retrying'].includes(ordersState.state);
   const loadOrders = async (query: HistoryQuery = {}) => {
     const currentId = ++loadId.current;
     if (!auth.user?.id) return;
@@ -270,6 +273,7 @@ function AccountSession(): ReactElement {
     const ordersResult = await getMyOrders(String(auth.user.id), query);
     if (currentId !== loadId.current) return;
     const { total, page, snapshot, legacy, hasLegacy } = ordersResult;
+    retryQuery.current = ordersResult.state === 'partial' ? { page, snapshot, legacy } : query;
     setPagination({ total, page, snapshot, legacy, hasLegacy });
     setOrdersState({
       state: String(ordersResult.state || 'error'),
@@ -1029,6 +1033,7 @@ function AccountSession(): ReactElement {
                     {pagination.hasLegacy && (
                       <button
                         className="btn-secondary"
+                        disabled={historyPending}
                         onClick={() => void loadOrders({ legacy: !pagination.legacy })}
                       >
                         {pagination.legacy
@@ -1040,7 +1045,7 @@ function AccountSession(): ReactElement {
                       <>
                         <button
                           className="btn-secondary"
-                          disabled={pagination.page === 1}
+                          disabled={historyPending || pagination.page === 1}
                           onClick={() =>
                             void loadOrders({ ...pagination, page: pagination.page - 1 })
                           }
@@ -1052,7 +1057,7 @@ function AccountSession(): ReactElement {
                         </bdi>
                         <button
                           className="btn-secondary"
-                          disabled={pagination.page * 20 >= pagination.total}
+                          disabled={historyPending || pagination.page * 20 >= pagination.total}
                           onClick={() =>
                             void loadOrders({ ...pagination, page: pagination.page + 1 })
                           }
@@ -1066,7 +1071,7 @@ function AccountSession(): ReactElement {
                     pick={pickLoose}
                     ordersState={ordersState}
                     loadOrders={() => {
-                      void loadOrders();
+                      void loadOrders(retryQuery.current);
                     }}
                   />
                 </LazyAccountSection>

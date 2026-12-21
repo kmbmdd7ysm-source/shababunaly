@@ -3,7 +3,7 @@ import { afterEach, beforeEach, test, vi, expect } from 'vitest';
 import { MemoryRouter, Route, Routes, useParams } from 'react-router-dom';
 import { LanguageProvider } from '../../src/context/LanguageContext';
 import { STORAGE_KEYS } from '../../src/config';
-import { readPrivateSession } from '../../src/services/privateSession';
+import * as privateSession from '../../src/services/privateSession';
 import { rememberCheckout } from '../../src/services/checkoutRecovery';
 import OrderTrackingPage from '../../src/pages/OrderTrackingPage';
 
@@ -12,6 +12,7 @@ vi.mock('../../src/context/AuthContext', () => ({ useAuth: () => identity }));
 const number = 'SHB-20261220-0000552';
 const email = 'order@example.invalid';
 const request = vi.fn();
+const { readPrivateSession } = privateSession;
 beforeEach(() => {
   identity.user = null;
   identity.loading = false;
@@ -169,6 +170,32 @@ test('owner change immediately clears loaded history, guest contact details and 
   expect(screen.queryByText(/Verified order/)).toBeNull();
   expect(await readPrivateSession('shababuna-order-access:' + lookupNumber)).toBeNull();
 });
+test('a guest lookup finishing private storage after sign-in cannot redirect the new account', async () => {
+  const saved = Promise.withResolvers();
+  const write = vi.spyOn(privateSession, 'savePrivateSession').mockReturnValueOnce(saved.promise);
+  request
+    .mockResolvedValueOnce(
+      Response.json({ order: { order_number: number }, accessToken: 'guest-link' }),
+    )
+    .mockResolvedValueOnce(Response.json({ ok: true, status: 'confirmed' }))
+    .mockResolvedValueOnce(Response.json({ orders: [] }));
+  const { rerender } = render(tracking());
+  fireEvent.change(screen.getByLabelText('Email'), { target: { value: email } });
+  fireEvent.change(screen.getByLabelText('Order number'), { target: { value: number } });
+  fireEvent.click(screen.getByText('Track Order'));
+  await waitFor(() =>
+    expect(write).toHaveBeenCalledWith('shababuna-order-access:' + number, 'guest-link'),
+  );
+  identity.user = { id: 'new-owner' };
+  rerender(tracking());
+  await screen.findByText('No orders yet.');
+  await act(async () => saved.resolve());
+  expect(screen.getByLabelText('Order number')).toHaveValue('');
+  expect(screen.getByLabelText('Email')).toHaveValue('');
+  expect(screen.queryByText(/Verified order/)).toBeNull();
+  expect(request).toHaveBeenCalledTimes(3);
+});
+
 test('stale account history cannot replace current account data', async () => {
   const saved = (id, reference) =>
     Response.json({ orders: [{ user_id: id, order_number: reference, order_items: [] }] });
@@ -190,4 +217,29 @@ test('stale account history cannot replace current account data', async () => {
   await act(async () => reply(saved('first', 'PRIVATE-A')));
   expect(screen.queryByText('PRIVATE-A')).toBeNull();
   expect(screen.getByText('OWNER-B')).toBeVisible();
+});
+
+test('tracking warns on missing history and keeps the retry status visible while refreshing known orders', async () => {
+  const block = Promise.withResolvers();
+  identity.user = { id: 'buyer' };
+  request
+    .mockResolvedValueOnce(Response.json({ orders: [], unavailable: 2 }))
+    .mockResolvedValueOnce(
+      Response.json({
+        orders: [{ id: 'entry', user_id: 'buyer', order_number: number, order_items: [] }],
+        unavailable: 1,
+      }),
+    )
+    .mockImplementationOnce(() => block.promise);
+  render(tracking());
+  fireEvent.click(await screen.findByText('Retry'));
+  await screen.findByText(number);
+  fireEvent.click(screen.getByText('Retry'));
+  expect(screen.getByText('Retrying…')).toBeDisabled();
+  expect(screen.getByText(number)).toBeVisible();
+  await act(async () => block.resolve(Response.json({ orders: [], unavailable: 2 })));
+  await screen.findByText('Retry');
+  expect(screen.queryByText('No orders yet.')).toBeNull();
+  expect(screen.queryByText('Start shopping')).toBeNull();
+  expect(request).toHaveBeenCalledTimes(3);
 });

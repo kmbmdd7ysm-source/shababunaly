@@ -9,6 +9,11 @@ import Avatar from '../../src/components/common/Avatar';
 import ShippingQuote from '../../src/components/account/ShippingQuote';
 import SpecialRequestsSection from '../../src/components/account/SpecialRequestsSection';
 import OrganizationWorkspace from '../../src/components/account/OrganizationWorkspace';
+import ReturnsSection from '../../src/components/account/ReturnsSection';
+import OrderCard from '../../src/components/account/OrderCard';
+import OrderShipments from '../../src/components/account/OrderShipments';
+import AddressesSection from '../../src/components/account/AddressesSection';
+import { STORAGE_KEYS } from '../../src/config';
 
 // The payment configuration is read at module import. No provider is contacted.
 const boundary = vi.hoisted(() => {
@@ -830,4 +835,578 @@ it('keeps a buyer decision editable after a non-Error reply from the quote servi
     p_decision: 'changes_requested',
   });
   expect(button('Request Changes')).toBeEnabled();
+});
+
+function deliveredOrder(orderNumber, variantId, name) {
+  return {
+    orderNumber,
+    source: 'cloud',
+    orderStatus: 'delivered',
+    deliveredAt: new Date(Date.now() - 86_400_000).toISOString(),
+    items: [{ variantId, name, quantity: 2 }],
+  };
+}
+
+it('excludes unnumbered deliveries and permits a return only against an eligible order', async () => {
+  boundary.rows.return_requests = [
+    {
+      id: 'previous',
+      order_number: 'SHB-41',
+      return_number: 'R-41',
+      created_at: '2026-02-14T09:00:00Z',
+    },
+    {
+      order_number: 'SHB-42',
+      return_number: 'R-42',
+      status: 'under_review',
+      created_at: '2026-02-15T09:00:00Z',
+    },
+  ];
+  const orders = [
+    deliveredOrder(null, 'legacy', 'Warmup shirt'),
+    deliveredOrder('SHB-41', 'team-blue', 'Blue jersey'),
+    deliveredOrder('SHB-42', 'team-red', 'Red jersey'),
+  ];
+  render(load(<ReturnsSection orders={orders} />));
+  const select = await screen.findByLabelText('Delivered order');
+  expect(screen.getByText('R-41').closest('article')).toHaveTextContent('Unknown');
+  expect(button('Cancel request')).toBeDisabled();
+  expect(screen.queryByRole('option', { name: 'SHB-42' })).toBeNull();
+  expect(select).toHaveValue('SHB-41');
+  expect(within(select).getAllByRole('option')).toHaveLength(1);
+  expect(boundary.client.rpc).not.toHaveBeenCalled();
+  change(label('Reason'), 'Wrong size');
+  expect(screen.queryByText('Warmup shirt')).toBeNull();
+  expect(label('Quantity')).toBeDisabled();
+  fireEvent.click(screen.getByRole('checkbox', { name: /Blue jersey/ }));
+  change(label('Quantity'), '2');
+  boundary.client.rpc.mockResolvedValueOnce({ error: new Error('order_under_review') });
+  click('Submit Return Request');
+  await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('order_under_review'));
+  expect(boundary.client.rpc).toHaveBeenCalledOnce();
+  expect(boundary.client.rpc).toHaveBeenCalledWith('create_return_request', {
+    p_order_number: 'SHB-41',
+    p_reason: 'Wrong size',
+    p_details: '',
+    p_items: [{ variantId: 'team-blue', sku: 'team-blue', name: 'Blue jersey', quantity: 2 }],
+  });
+  expect(label('Quantity')).toHaveValue(2);
+  expect(button('Submit Return Request')).toBeEnabled();
+});
+
+it('keeps a return without an ID locked while another cancellation is in progress', async () => {
+  const pending = Promise.withResolvers();
+  boundary.client.rpc.mockReturnValueOnce(pending.promise);
+  boundary.rows.return_requests = [
+    { return_number: 'R-old', status: 'requested' },
+    { id: 'return-4', return_number: 'R-4', status: 'requested' },
+  ];
+  render(load(<ReturnsSection />));
+  await screen.findByText('R-4');
+  const cancel = (ref) =>
+    within(screen.getByText(ref).closest('article')).getByRole('button', {
+      name: 'Cancel request',
+    });
+  expect(cancel('R-old')).toBeDisabled();
+  fireEvent.click(cancel('R-4'));
+  await waitFor(() => expect(boundary.client.rpc).toHaveBeenCalledOnce());
+  expect(cancel('R-old')).toBeDisabled();
+  await userEvent.click(cancel('R-old'));
+  await act(async () => {
+    pending.resolve({ error: new Error('Already reviewed') });
+  });
+  expect(cancel('R-4')).toBeEnabled();
+  expect(cancel('R-old')).toBeDisabled();
+  expect(boundary.client.rpc.mock.calls).toEqual([
+    [
+      'customer_cancel_return_request',
+      { p_return_id: 'return-4', p_note: 'Cancelled by customer.' },
+    ],
+  ]);
+});
+
+it('rechecks eligibility when fresh return history replaces an incomplete response', async () => {
+  boundary.rows.return_requests = { count: 1 };
+  render(load(<ReturnsSection orders={[deliveredOrder('SHB-27', 'plain', 'Away shorts')]} />));
+  expect(await screen.findByLabelText('Delivered order')).toHaveValue('SHB-27');
+  boundary.rows.return_requests = [
+    {
+      id: 'req-27',
+      order_number: 'SHB-27',
+      status: 'requested',
+      return_number: 'R-27',
+      created_at: '2026-02-10T12:00:00Z',
+    },
+  ];
+  click('Refresh');
+  expect(await screen.findByText('R-27')).toBeVisible();
+  expect(screen.getByText(/No delivered retail order/)).toBeVisible();
+  expect(screen.queryByRole('button', { name: 'Submit Return Request' })).toBeNull();
+  expect(button('Cancel request')).toBeEnabled();
+  expect(boundary.client.rpc).not.toHaveBeenCalled();
+});
+
+it('localizes a single parcel and avoids displaying a missing tracking number', () => {
+  const updatedAt = '2026-04-17T14:30:00.000Z';
+  const parcel = { status: 'IN_TRANSIT', carrier: 'Dispatch', trackingNumber: null, updatedAt };
+  const view = (lang) => (
+    <dl>
+      <OrderShipments lang={lang} shipment={parcel} />
+    </dl>
+  );
+  const page = render(view('ar'));
+  expect(screen.getByText('حالة الشحن').nextElementSibling).toHaveTextContent('الشحنة في الطريق');
+  expect(screen.queryByText('رقم تتبع الشحنة')).toBeNull();
+  page.rerender(view('en'));
+  const details = screen.getByText('Shipping status').nextElementSibling;
+  expect(details).toHaveTextContent('In Transit · Dispatch');
+  expect(details.querySelector('time')).toHaveAttribute('datetime', updatedAt);
+  expect(details.querySelector('time').textContent).toBe(new Date(updatedAt).toLocaleString('en'));
+  expect(screen.queryByText('Tracking number')).toBeNull();
+});
+
+it.each(['success', 'error'])(
+  'ignores a previous owner’s late saved design %s after a session change',
+  async (outcome) => {
+    boundary.client = null;
+    const previous = Promise.withResolvers();
+    const requests = [];
+    post.mockImplementation(async (path, options) => {
+      if (path.startsWith('/api/customer-orders?')) return Response.json({ orders: [] });
+      if (path !== '/api/customer-designs') {
+        unexpected.push(path);
+        throw new Error('Unexpected account request');
+      }
+      const owner = options.headers['X-Shababuna-Account'];
+      requests.push(owner);
+      if (owner === 'buyer') return previous.promise;
+      return Response.json({
+        ok: true,
+        designs: [{ id: 'kit/current', name: 'New uniform', version: 2 }],
+      });
+    });
+    const account = () => load(<AccountPage />, '/account?section=saved');
+    const page = render(account());
+    await waitFor(() => expect(requests).toEqual(['buyer']));
+    boundary.auth.user = { id: 'coach', email: 'coach@example.invalid', user_metadata: {} };
+    page.rerender(account());
+    const link = await screen.findByRole('link', { name: 'New uniform · Version 2' });
+    expect(link).toHaveAttribute('href', '/customize/advanced?design=kit%2Fcurrent');
+    await act(async () => {
+      if (outcome === 'success')
+        previous.resolve(
+          Response.json({ ok: true, designs: [{ id: 'old', name: 'Private jersey' }] }),
+        );
+      else previous.reject(new Error('unavailable'));
+    });
+    expect(requests).toEqual(['buyer', 'coach']);
+    expect(link).toBeVisible();
+    expect(screen.queryByText(/Private jersey/)).toBeNull();
+    expect(screen.queryByRole('alert')).toBeNull();
+  },
+);
+
+it('does not load designs, orders or addresses until a session has an owner ID', async () => {
+  boundary.auth.user = { email, user_metadata: {} };
+  render(load(<AccountPage />, '/account?section=saved'));
+  expect(await screen.findByRole('heading', { name: 'Saved activity' })).toBeVisible();
+  expect(screen.queryByRole('button', { name: 'Delete draft' })).toBeNull();
+  click('Addresses');
+  expect(await screen.findByText('No saved addresses')).toBeVisible();
+  expect(boundary.client.from).not.toHaveBeenCalled();
+  expect(post).not.toHaveBeenCalled();
+});
+
+it('keeps individual buyers out of team documents from a bookmarked workspace', async () => {
+  render(load(<AccountPage />, '/account?section=workspace'));
+  const apply = await screen.findByRole('link', { name: 'Apply for organization access' });
+  expect(apply).toHaveAttribute('href', '/teams-wholesale#team-quote');
+  expect(screen.queryByRole('button', { name: 'Submit Reorder' })).toBeNull();
+  expect(boundary.client.rpc).not.toHaveBeenCalled();
+});
+
+it('opens a bookmarked returns panel without offering a claim on an empty account', async () => {
+  render(load(<AccountPage />, '/account?section=returns'));
+  expect(
+    await screen.findByText('No delivered retail order is currently eligible for return.'),
+  ).toBeVisible();
+  expect(screen.queryByRole('button', { name: 'Submit return request' })).toBeNull();
+  expect(boundary.client.from).toHaveBeenCalledWith('return_requests');
+});
+
+it('offers sourcing from the bookmarked requests panel when no quotes are pending', async () => {
+  render(load(<AccountPage />, '/account?section=special-requests'));
+  expect(await screen.findByText('You have no special requests yet.')).toBeVisible();
+  expect(screen.getByRole('link', { name: 'New request' })).toHaveAttribute(
+    'href',
+    '/special-request',
+  );
+  expect(boundary.client.from).toHaveBeenCalledWith('special_requests');
+});
+
+it('disables mutations for an incomplete address without blocking another address', async () => {
+  const incomplete = {
+    label: 'Court',
+    first_name: 'Nadia',
+    address_line_1: 'Court 4',
+    country: 'LY',
+  };
+  const valid = { id: 'office-17', label: 'Office', first_name: 'Nadia A', country: 'LY' };
+  post
+    .mockResolvedValueOnce(Response.json({ addresses: [incomplete, valid] }))
+    .mockResolvedValueOnce(
+      Response.json({ addresses: [incomplete, { ...valid, is_default: true }] }),
+    );
+  const confirm = vi.fn(() => true);
+  vi.stubGlobal('confirm', confirm);
+  render(load(<AddressesSection userId="buyer" pick={(value) => value.en} language="en" />));
+  const unavailable = within((await screen.findByText('Court')).closest('article'));
+  for (const name of ['Edit', 'Set default', 'Delete']) {
+    const action = unavailable.getByRole('button', { name });
+    expect(action).toBeDisabled();
+    await userEvent.click(action);
+  }
+  expect(post).toHaveBeenCalledOnce();
+  expect(confirm).not.toHaveBeenCalled();
+  expect(label('First name')).toHaveValue('');
+  const office = within(screen.getByText('Office').closest('article'));
+  fireEvent.click(office.getByRole('button', { name: 'Edit' }));
+  expect(label('First name')).toHaveValue('Nadia A');
+  fireEvent.click(office.getByRole('button', { name: 'Set default' }));
+  expect(await screen.findByText('Office · Default')).toBeVisible();
+  expect(post).toHaveBeenCalledTimes(2);
+  expect(JSON.parse(post.mock.calls[1][1].body)).toEqual({ action: 'default', id: 'office-17' });
+  expect(label('First name')).toHaveValue('Nadia A');
+});
+
+it('keeps unnumbered project documents separate from usable proof and reorder sources', async () => {
+  const pdf = captureDownloads();
+  await workspace({
+    quote_requests: [
+      { status: 'under_review', request_data: { teamName: 'Junior squad' } },
+      {
+        id: 'ref-2',
+        quote_number: 'QT-2',
+        status: 'quote_sent',
+        total: 90,
+        request_data: { teamName: 'Senior squad' },
+      },
+    ],
+    custom_designs: [{ status: 'draft', product_type: 'Warmup jersey' }],
+  });
+  click(/Quotes/);
+  const pending = within(screen.getByText('Under review', { selector: 'p' }).closest('article'));
+  fireEvent.click(pending.getByRole('button', { name: 'Download Quote PDF' }));
+  const draftText = await pdf('quote-.pdf');
+  expect(draftText).toContain('Organization: Junior squad');
+  expect(draftText).toContain('Total: Under review');
+  expect(draftText).not.toMatch(/undefined|Senior squad|QT-2/);
+  click(/Documents/);
+  const documents = label('Reference document');
+  expect(documents).toHaveValue('');
+  expect(documents).toBeInvalid();
+  change(label('Amount'), '15');
+  await userEvent.upload(
+    label('Proof image or PDF'),
+    new File(['proof'], 'transfer.pdf', { type: 'application/pdf' }),
+  );
+  expect(button('Upload Proof')).toBeDisabled();
+  await userEvent.click(button('Upload Proof'));
+  expect(post).not.toHaveBeenCalled();
+  change(documents, 'ref-2');
+  expect(documents).toHaveDisplayValue('QT-2');
+  expect(documents).toBeValid();
+  expect(button('Upload Proof')).toBeEnabled();
+  click(/Reorders/);
+  expect(button('Submit Reorder')).toBeDisabled();
+  change(label('Source'), 'quote:ref-2');
+  expect(label('Source')).toHaveDisplayValue('QT-2');
+  expect(button('Submit Reorder')).toBeEnabled();
+  expect(boundary.client.rpc).not.toHaveBeenCalled();
+});
+
+it('disables decisions on designs and quotes that lack an ID and sends only the selected valid decision', async () => {
+  await workspace({
+    custom_designs: [{ name: 'Junior kit', status: 'proof_ready' }],
+    quote_requests: [
+      { id: '   ', status: 'awaiting_approval', quote_number: 'QT-import' },
+      { id: 'senior-3', status: 'awaiting_approval', quote_number: 'QT-current' },
+    ],
+  });
+  for (const name of ['Approve Proof', 'Request Changes']) {
+    expect(button(name)).toBeDisabled();
+    await userEvent.click(button(name));
+  }
+  click(/Quotes/);
+  const legacy = within(screen.getByText('QT-import').closest('article'));
+  for (const name of ['Accept Quote', 'Request Changes']) {
+    const action = legacy.getByRole('button', { name });
+    expect(action).toBeDisabled();
+    await userEvent.click(action);
+  }
+  expect(boundary.client.rpc).not.toHaveBeenCalled();
+  const current = within(screen.getByText('QT-current').closest('article'));
+  change(current.getByPlaceholderText('Optional note'), 'Keep the blue trim');
+  fireEvent.click(current.getByRole('button', { name: 'Accept Quote' }));
+  await waitFor(() => expect(boundary.client.rpc).toHaveBeenCalledOnce());
+  expect(boundary.client.rpc).toHaveBeenCalledWith('customer_respond_to_quote', {
+    p_quote_id: 'senior-3',
+    p_decision: 'accepted',
+    p_note: 'Keep the blue trim',
+  });
+  await screen.findByRole('button', { name: 'Refresh' });
+});
+
+it('requires a public quote number for both payment methods while leaving a valid deposit payable', async () => {
+  const deposit = {
+    status: 'deposit_required',
+    amount_due_now: 18,
+    request_data: { customerEmail: email },
+  };
+  const number = 'QT-20261220-123456';
+  await workspace({
+    quote_requests: [
+      { ...deposit, id: 'internal-41' },
+      { ...deposit, id: 'internal-42', quote_number: number },
+    ],
+  });
+  click(/Quotes/);
+  const incomplete = within(screen.getByText('internal-41').closest('article'));
+  for (const name of ['Pay by Card', 'Libyan Bank Card']) {
+    const action = incomplete.getByRole('button', { name });
+    expect(action).toBeDisabled();
+    await userEvent.click(action);
+  }
+  expect(post).not.toHaveBeenCalled();
+  post.mockResolvedValueOnce(Response.json({ error: 'provider_unavailable' }, { status: 503 }));
+  const current = within(screen.getByText(number).closest('article'));
+  fireEvent.click(current.getByRole('button', { name: 'Pay by Card' }));
+  expect(await current.findByRole('status')).toHaveTextContent(
+    'payment method is temporarily unavailable',
+  );
+  expect(post).toHaveBeenCalledOnce();
+  const [path, options] = post.mock.calls[0];
+  expect(path).toBe('/api/create-quote-session');
+  expect(JSON.parse(options.body)).toEqual({
+    quoteNumber: number,
+    customerEmail: email,
+    paymentMethod: 'online_card',
+  });
+  expect(incomplete.queryByRole('status')).toBeNull();
+});
+
+it.each([true, false])(
+  'blocks a missing contract ID even with the signer and consent supplied (external %s)',
+  async (external) => {
+    vi.stubEnv('VITE_SIGNATURE_PROVIDER', external ? 'test' : '');
+    boundary.auth.session = { access_token: 'fixture' };
+    await workspace({
+      organization_contracts: [
+        {
+          contract_number: 'CN-16',
+          title: 'Tournament terms',
+          status: 'sent',
+          signature_mode: external ? 'external_required' : 'internal',
+        },
+      ],
+    });
+    click(/Documents/);
+    change(screen.getByPlaceholderText('Authorized signer name'), 'Alex Sami');
+    if (!external)
+      change(screen.getByPlaceholderText('Type your full legal name as signature'), 'Alex Sami');
+    fireEvent.click(screen.getByRole('checkbox'));
+    const action = button(external ? 'Open Verified Signature' : 'Record Acceptance');
+    expect(action).toBeDisabled();
+    await userEvent.click(action);
+    expect(post).not.toHaveBeenCalled();
+    expect(screen.queryByText(/Internal acceptance recorded/)).toBeNull();
+  },
+);
+
+it.each(['en', 'ar'])(
+  'omits missing and invalid order and return dates while preserving localized valid dates (%s)',
+  async (lang) => {
+    localStorage.setItem(STORAGE_KEYS.language, lang);
+    const createdAt = '2026-03-15T09:00:00Z';
+    const dates = [undefined, 'bad date', createdAt];
+    boundary.rows.return_requests = dates.map((date, index) => ({
+      id: 'return-' + index,
+      return_number: 'R-' + index,
+      status: 'closed',
+      created_at: date,
+    }));
+    render(
+      load(
+        <>
+          {dates.map((date, index) => (
+            <OrderCard key={index} order={{ orderNumber: 'ORDER-' + index, createdAt: date }} />
+          ))}
+          <ReturnsSection />
+        </>,
+      ),
+    );
+    await screen.findByText('R-2');
+    for (const index of [0, 1]) {
+      expect(
+        screen
+          .getByText('ORDER-' + index)
+          .closest('article')
+          .querySelector('time'),
+      ).toBeNull();
+      expect(
+        screen
+          .getByText('R-' + index)
+          .closest('article')
+          .querySelector('small'),
+      ).toBeNull();
+    }
+    const orderDate = screen.getByText('ORDER-2').closest('article').querySelector('time');
+    expect(orderDate).toHaveAttribute('datetime', createdAt);
+    expect(orderDate.textContent).toBe(
+      new Intl.DateTimeFormat(lang, { dateStyle: 'medium' }).format(new Date(createdAt)),
+    );
+    const returnDate = screen.getByText('R-2').closest('article').querySelector('small');
+    expect(returnDate.textContent).toBe(
+      new Intl.DateTimeFormat(lang === 'ar' ? 'ar-LY' : 'en-US', { dateStyle: 'medium' }).format(
+        new Date(createdAt),
+      ),
+    );
+  },
+);
+
+it('handles unavailable account features and requires confirmation before clearing password changes', async () => {
+  boundary.rows.privacy_export_requests = { count: 0 };
+  boundary.auth.updatePassword = vi
+    .fn()
+    .mockResolvedValueOnce(undefined)
+    .mockResolvedValueOnce({ data: { user: { id: 'buyer' } } });
+  render(load(<AccountPage />, '/account?section=security'));
+  fireEvent.click(await screen.findByRole('button', { name: 'Add authenticator' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent('MFA unavailable');
+  expect(screen.queryByText('Scan and verify')).toBeNull();
+  const password = label('New password');
+  change(password, 'replacement-for-test');
+  click('Update password');
+  await screen.findByText('Something went wrong. Please try again.');
+  expect(password).toHaveValue('replacement-for-test');
+  expect(screen.queryByText('Password changed.')).toBeNull();
+  click('Update password');
+  await screen.findByText('Password changed.');
+  expect(password).toHaveValue('');
+  expect(boundary.auth.updatePassword).toHaveBeenCalledTimes(2);
+  click('Request data export');
+  await screen.findByText('Privacy export requested.');
+  expect(boundary.client.rpc).toHaveBeenCalledWith('request_my_privacy_export');
+  expect(screen.queryByRole('button', { name: 'Download' })).toBeNull();
+  expect(
+    boundary.client.from.mock.calls.filter(([table]) => table === 'privacy_export_requests'),
+  ).toHaveLength(2);
+});
+
+it('renders Arabic export dates while an incomplete authenticator list is unavailable', async () => {
+  localStorage.setItem(STORAGE_KEYS.language, 'ar');
+  const created = '2026-12-09T12:30:00Z';
+  boundary.auth.listMfaFactors = vi.fn().mockResolvedValue({ aal: { currentLevel: 'aal2' } });
+  boundary.rows.privacy_export_requests = [
+    { id: 'export-2', status: 'pending', created_at: created },
+  ];
+  render(load(<AccountPage />, '/account?section=security'));
+  const row = (await screen.findByText('pending')).closest('li');
+  expect(row.querySelector('time').textContent).toBe(new Date(created).toLocaleDateString('ar-LY'));
+  expect(screen.getByText('AAL2')).toBeVisible();
+  expect(button('إضافة تطبيق مصادقة')).toBeEnabled();
+  expect(screen.queryByRole('button', { name: 'تحميل' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'إزالة' })).toBeNull();
+});
+
+it('retains an unnamed authenticator after a failed change and refreshes the list only on confirmation', async () => {
+  boundary.auth.listMfaFactors = vi
+    .fn()
+    .mockResolvedValueOnce({ factors: [{ id: 'factor-a' }] })
+    .mockResolvedValueOnce({ factors: [] });
+  boundary.auth.unenrollMfaFactor = vi
+    .fn()
+    .mockRejectedValueOnce(new Error())
+    .mockResolvedValueOnce({});
+  vi.stubGlobal(
+    'confirm',
+    vi.fn(() => true),
+  );
+  render(load(<AccountPage />, '/account?section=security'));
+  const factor = await screen.findByText('Authenticator');
+  expect(factor.closest('article')).not.toHaveTextContent('undefined');
+  click('Remove');
+  expect(await screen.findByRole('alert')).toHaveTextContent('Error');
+  expect(factor).toBeVisible();
+  expect(boundary.auth.listMfaFactors).toHaveBeenCalledOnce();
+  click('Remove');
+  await waitFor(() => expect(screen.queryByRole('button', { name: 'Remove' })).toBeNull());
+  expect(boundary.auth.unenrollMfaFactor).toHaveBeenLastCalledWith('factor-a');
+  expect(boundary.auth.listMfaFactors).toHaveBeenCalledTimes(2);
+  expect(screen.queryByRole('alert')).toBeNull();
+});
+
+it('opens the selected team store even when another active listing has no destination', async () => {
+  boundary.auth.user.user_metadata = { account_type: 'organization' };
+  boundary.rows.team_locker_stores = [
+    { id: 'old', name: 'Legacy team', status: 'active' },
+    { id: 'current', name: 'Junior team', status: 'active', slug: 'junior team' },
+  ];
+  render(
+    load(
+      <>
+        <OrganizationWorkspace />
+        <CurrentRoute />
+      </>,
+    ),
+  );
+  await screen.findByRole('button', { name: 'Refresh' });
+  click(/Team Locker/);
+  const card = (name) => within(screen.getByRole('heading', { name }).closest('article'));
+  const current = card('Junior team').getByRole('link', { name: /Open Store/ });
+  expect(current).toHaveAttribute('href', '/team-locker/junior%20team');
+  const otherLinks = card('Legacy team')
+    .queryAllByRole('link')
+    .map((link) => link.getAttribute('href'));
+  expect(otherLinks).not.toContain(current.getAttribute('href'));
+  expect(otherLinks.join(' ')).not.toMatch(/undefined|null/);
+  fireEvent.click(current);
+  expect(await screen.findByText('/team-locker/junior%20team')).toBeVisible();
+  expect(post).not.toHaveBeenCalled();
+});
+
+it('allows another authenticator setup attempt when the provider returns no useful message', async () => {
+  boundary.auth.listMfaFactors = vi
+    .fn()
+    .mockRejectedValueOnce(new Error())
+    .mockResolvedValueOnce({
+      factors: [{ id: 'device-a', friendly_name: 'Travel phone', status: 'verified' }],
+    });
+  boundary.auth.enrollMfaTotp = vi
+    .fn()
+    .mockRejectedValueOnce({ message: null })
+    .mockResolvedValueOnce({ id: 'device-a' });
+  boundary.auth.verifyMfaTotp = vi
+    .fn()
+    .mockRejectedValueOnce(new Error())
+    .mockResolvedValueOnce({});
+  render(load(<AccountPage />, '/account?section=security'));
+  expect(await screen.findByRole('alert')).toHaveTextContent('Error');
+  click('Add authenticator');
+  await waitFor(() => expect(button('Add authenticator')).toBeEnabled());
+  expect(screen.queryByText('Scan and verify')).toBeNull();
+  click('Add authenticator');
+  const code = await screen.findByLabelText('Six-digit code');
+  expect(screen.queryByRole('alert')).toBeNull();
+  change(code, '123456');
+  click('Verify and enable');
+  expect(await screen.findByRole('alert')).toHaveTextContent('Error');
+  expect(screen.queryByText('Travel phone')).toBeNull();
+  expect(button('Verify and enable')).toBeEnabled();
+  change(code, '654321');
+  click('Verify and enable');
+  expect(await screen.findByText('Travel phone')).toBeVisible();
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(boundary.auth.verifyMfaTotp).toHaveBeenLastCalledWith('device-a', '654321');
+  expect(boundary.auth.listMfaFactors).toHaveBeenCalledTimes(2);
 });

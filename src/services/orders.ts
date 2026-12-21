@@ -24,6 +24,9 @@ function storageAvailable() {
 }
 
 export function normalizeOrder(order: Row = {}): Row {
+  // Only a locally created draft can use the device clock. An invented update
+  // time on an old delivery would reopen its return window on every reload.
+  const draftTime = order.source === 'cloud' ? null : new Date().toISOString();
   const shippingSummary = (order.shippingSummary ||
     order.shipping_summary ||
     order.shipping ||
@@ -181,8 +184,8 @@ export function normalizeOrder(order: Row = {}): Row {
         order.customer_email ||
         (order.customer as Row | undefined)?.email,
     ),
-    createdAt: order.createdAt || order.created_at || new Date().toISOString(),
-    updatedAt: order.updatedAt || order.updated_at || new Date().toISOString(),
+    createdAt: order.createdAt || order.created_at || draftTime,
+    updatedAt: order.updatedAt || order.updated_at || draftTime,
     currency,
     displayCurrency,
     subtotal: Math.max(0, safeNumber(order.subtotal)),

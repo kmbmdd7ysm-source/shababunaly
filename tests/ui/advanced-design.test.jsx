@@ -275,6 +275,8 @@ it('debounces legacy artwork edits and recovers after autosave fails', async () 
 });
 it('creates a comment-only expiring link and handles a refusal without claiming success', async () => {
   api.user = club;
+  const writeText = vi.fn().mockResolvedValue(undefined);
+  vi.stubGlobal('navigator', Object.create(navigator, { clipboard: { value: { writeText } } }));
   api.rpc
     .mockResolvedValueOnce({ error: new Error('denied') })
     .mockResolvedValueOnce({ data: { token: 'sample/link' } });
@@ -285,6 +287,9 @@ it('creates a comment-only expiring link and handles a refusal without claiming 
   expect(screen.queryByLabelText('Secure design share link')).toBeNull();
   click('Secure Share Link');
   await screen.findByText(/Secure design link copied/);
+  expect(writeText).toHaveBeenCalledExactlyOnceWith(
+    window.location.origin + '/design-share/sample%2Flink',
+  );
   expect(api.rpc).toHaveBeenLastCalledWith('create_design_share_link', {
     p_design_id: 'legacy-1',
     p_permissions: 'comment',

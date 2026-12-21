@@ -46,12 +46,20 @@ type QuickAddSheetProps = {
   onClose: () => void;
 };
 
+function positivePrice(value: unknown): number | null {
+  const amount = typeof value === 'string' ? Number(value) : value;
+  return typeof amount === 'number' && Number.isFinite(amount) && amount > 0 ? amount : null;
+}
+
 export default function QuickAddSheet({
   product: productInput,
   open,
   onClose,
 }: QuickAddSheetProps): ReactElement | null {
   const product = productInput as ProductLike;
+  const basePrice = positivePrice(product.price);
+  const quoteOnly = product.quoteOnly === true;
+  const visible = open && !quoteOnly && basePrice !== null;
   const { pick } = useLanguage();
   const { addItem } = useCart();
   const titleId = useId();
@@ -94,7 +102,7 @@ export default function QuickAddSheet({
   const confirmationTimer = useRef<number | undefined>(undefined);
 
   useEffect(() => {
-    if (!open) return undefined;
+    if (!visible) return undefined;
     setColor(String(colors[0]?.key || ''));
     setStatus('idle');
     const unlock = lockDocumentScroll();
@@ -108,23 +116,24 @@ export default function QuickAddSheet({
       document.removeEventListener('keydown', onKey);
       unlock();
     };
-  }, [open, onClose, colors]);
+  }, [visible, onClose, colors]);
 
   useEffect(() => {
     if (!sizes.includes(size)) setSize(String(sizes[0] || ''));
   }, [sizes, size]);
 
-  if (!open || product.quoteOnly === true || Number(product.price ?? 0) <= 0) return null;
+  if (!visible) return null;
 
   const selected =
     variants.find(
       (variant) => String(variant.color || '') === color && String(variant.size || '') === size,
     ) || null;
-  const unitPrice = Number(selected?.unitPrice ?? product.price ?? 0);
+  const unitPrice = positivePrice(selected?.unitPrice ?? basePrice);
+  const canAdd = selected !== null && unitPrice !== null && status === 'idle';
   const image = colors.find((entry) => entry.key === color)?.image || product.image || '';
 
   const commit = () => {
-    if (!selected || status !== 'idle' || !Number.isFinite(unitPrice) || unitPrice <= 0) return;
+    if (!canAdd) return;
     setStatus('adding');
     addItem({
       key: cartKey('product', String(product.id || ''), `${color}-${size}-retail`),
@@ -251,11 +260,11 @@ export default function QuickAddSheet({
         )}
 
         <div className="gw-quick-sheet-foot" aria-live="polite">
-          <Price amount={unitPrice} size="sm" />
+          {unitPrice !== null && <Price amount={unitPrice} size="sm" />}
           <button
             type="button"
             className="gw-btn gw-btn--primary"
-            disabled={!selected || status !== 'idle'}
+            disabled={!canAdd}
             onClick={commit}
           >
             {status === 'adding'

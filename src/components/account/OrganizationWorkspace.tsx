@@ -27,6 +27,10 @@ type StatusLabel = { en: string; ar: string };
 type PickFn = (value: LocaleValue) => string;
 type Row = Record<string, unknown>;
 
+function identifier(value: unknown): string {
+  return typeof value === 'string' ? value.trim() : '';
+}
+
 function asRecord(value: unknown): Row {
   return value && typeof value === 'object' && !Array.isArray(value) ? (value as Row) : {};
 }
@@ -482,12 +486,14 @@ function DesignWorkspaceCard({
   const proofUrls = Array.isArray(proofData.urls)
     ? (proofData.urls as unknown[]).filter((url) => /^https:\/\//i.test(String(url || '')))
     : [];
+  const designId = identifier(item.id);
   const actionable = item.status === 'proof_ready';
   const respond = async (decision: string) => {
+    if (!designId) return;
     setBusy(decision);
     setFailed(false);
     try {
-      await respondToDesign({ designId: String(item.id || ''), decision, note });
+      await respondToDesign({ designId, decision, note });
       await onSaved();
     } catch {
       setFailed(true);
@@ -566,7 +572,7 @@ function DesignWorkspaceCard({
               <button
                 type="button"
                 className="btn-primary compact"
-                disabled={Boolean(busy)}
+                disabled={Boolean(busy) || !designId}
                 onClick={() => {
                   void respond('approved');
                 }}
@@ -578,7 +584,7 @@ function DesignWorkspaceCard({
               <button
                 type="button"
                 className="btn-secondary compact"
-                disabled={Boolean(busy)}
+                disabled={Boolean(busy) || !designId}
                 onClick={() => {
                   void respond('changes_requested');
                 }}
@@ -628,6 +634,8 @@ function QuoteWorkspaceRow({
   const [busy, setBusy] = useState('');
   const [message, setMessage] = useState('');
   const requestData = asRecord(item.request_data);
+  const quoteId = identifier(item.id);
+  const quoteNumber = identifier(item.quote_number);
   const currency = String(item.currency || 'USD');
   const amount = (value: number) =>
     currency === 'USD' ? `$${value.toFixed(2)}` : `${value.toFixed(2)} ${currency}`;
@@ -639,10 +647,11 @@ function QuoteWorkspaceRow({
   const libyanCardConfigured = isPaymentMethodConfigured('libyan_bank_card');
   const customerEmail = String(requestData.customerEmail || requestData.email || '');
   const respond = async (decision: string) => {
+    if (!quoteId) return;
     setBusy(decision);
     setMessage('');
     try {
-      await respondToQuote({ quoteId: String(item.id || ''), decision, note });
+      await respondToQuote({ quoteId, decision, note });
       await onSaved();
     } catch (error: unknown) {
       setMessage(errorMessage(error));
@@ -651,11 +660,12 @@ function QuoteWorkspaceRow({
     }
   };
   const pay = async (paymentMethod: string) => {
+    if (!quoteNumber) return;
     setBusy(paymentMethod);
     setMessage('');
     try {
       await startQuotePayment({
-        quoteNumber: String(item.quote_number || ''),
+        quoteNumber,
         customerEmail,
         paymentMethod,
       });
@@ -758,7 +768,7 @@ function QuoteWorkspaceRow({
                 <button
                   type="button"
                   className="btn-primary compact"
-                  disabled={Boolean(busy)}
+                  disabled={Boolean(busy) || !quoteId}
                   onClick={() => {
                     void respond('accepted');
                   }}
@@ -768,7 +778,7 @@ function QuoteWorkspaceRow({
                 <button
                   type="button"
                   className="btn-secondary compact"
-                  disabled={Boolean(busy)}
+                  disabled={Boolean(busy) || !quoteId}
                   onClick={() => {
                     void respond('changes_requested');
                   }}
@@ -784,7 +794,7 @@ function QuoteWorkspaceRow({
                 <button
                   type="button"
                   className="btn-primary compact"
-                  disabled={Boolean(busy)}
+                  disabled={Boolean(busy) || !quoteNumber}
                   onClick={() => {
                     void pay('online_card');
                   }}
@@ -796,7 +806,7 @@ function QuoteWorkspaceRow({
                 <button
                   type="button"
                   className="btn-secondary compact"
-                  disabled={Boolean(busy)}
+                  disabled={Boolean(busy) || !quoteNumber}
                   onClick={() => {
                     void pay('libyan_bank_card');
                   }}
@@ -861,7 +871,7 @@ function EnterpriseDocuments({
   onSaved: () => void | Promise<void>;
 }): ReactElement {
   const [entityType, setEntityType] = useState('quote');
-  const [entityId, setEntityId] = useState(String(quotes[0]?.id || ''));
+  const [entityId, setEntityId] = useState(identifier(quotes[0]?.id));
   const [amount, setAmount] = useState('');
   const [reference, setReference] = useState('');
   const [file, setFile] = useState<File | null>(null);
@@ -872,12 +882,13 @@ function EnterpriseDocuments({
   const proofs = rows.filter((row) => row.document_kind === 'payment_proof');
   const entityOptions = entityType === 'invoice' ? invoices : quotes;
   useEffect(() => {
-    if (!entityOptions.some((row) => String(row.id || '') === entityId)) {
-      setEntityId(String(entityOptions[0]?.id || ''));
+    if (!entityOptions.some((row) => identifier(row.id) === entityId)) {
+      setEntityId(identifier(entityOptions[0]?.id));
     }
   }, [entityId, entityOptions]);
   const upload = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (!entityId) return;
     setBusy('proof');
     setMessage('');
     try {
@@ -945,7 +956,7 @@ function EnterpriseDocuments({
             >
               <option value="">—</option>
               {entityOptions.map((row) => (
-                <option key={String(row.id)} value={String(row.id || '')}>
+                <option key={String(row.id)} value={identifier(row.id)}>
                   {String(row.quote_number || row.invoice_number || row.id || '')}
                 </option>
               ))}
@@ -1070,10 +1081,12 @@ function ContractWorkspaceCard({
   const [consent, setConsent] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
+  const contractId = identifier(contract.id);
   const signable = ['sent', 'viewed', 'changes_requested'].includes(String(contract.status || ''));
   const externalProviderConfigured = Boolean(import.meta.env.VITE_SIGNATURE_PROVIDER);
   const externalRequired = contract.signature_mode === 'external_required';
   const sign = async () => {
+    if (!contractId) return;
     setBusy(true);
     setMessage('');
     try {
@@ -1083,7 +1096,7 @@ function ContractWorkspaceCard({
       ) {
         await startExternalContractSignature({
           ...(accessToken ? { accessToken } : {}),
-          contractId: String(contract.id || ''),
+          contractId,
           signerName: name,
           signerEmail: String(authUser.email || ''),
         });
@@ -1091,7 +1104,7 @@ function ContractWorkspaceCard({
       }
       await signOrganizationContract({
         ...(accessToken ? { accessToken } : {}),
-        contractId: String(contract.id || ''),
+        contractId,
         signerName: name,
         signerEmail: String(authUser.email || ''),
         signatureValue: signature,
@@ -1171,6 +1184,7 @@ function ContractWorkspaceCard({
               className="btn-primary compact"
               disabled={
                 busy ||
+                !contractId ||
                 !consent ||
                 name.trim().length < 2 ||
                 (!externalRequired && signature.trim().length < 2) ||
@@ -1431,12 +1445,12 @@ function ReorderWorkspace({
   const sources = [
     ...quotes.map((row) => ({
       kind: 'quote',
-      id: String(row.id || ''),
+      id: identifier(row.id),
       label: String(row.quote_number || row.id || ''),
     })),
     ...designs.map((row) => ({
       kind: 'design',
-      id: String(row.id || ''),
+      id: identifier(row.id),
       label: String(row.name || row.id || ''),
     })),
   ];
