@@ -18,6 +18,23 @@ type ApiRes = {
 };
 
 const MAX_BODY_BYTES = 128_000;
+const orderBalances = new Set([
+  'unpaid',
+  'partially_paid',
+  'paid',
+  'partially_refunded',
+  'refunded',
+]);
+const legacyBalances = new Set([
+  'pending',
+  'shipping_quote_pending',
+  'partially_paid',
+  'paid',
+  'failed',
+  'partially_refunded',
+  'refunded',
+  'cancelled',
+]);
 const clean = (value: unknown, max = 500): string =>
   String(value ?? '')
     .trim()
@@ -71,6 +88,9 @@ async function applyEvent(event: Record<string, unknown>, payloadHash: string) {
       : { ...common, p_order_number: event.orderNumber, p_event_status: event.eventStatus };
   const response = await fetch(`${url}/rest/v1/rpc/${rpc}`, {
     method: 'POST',
+    redirect: 'error',
+    signal: AbortSignal.timeout(15000),
+    cache: 'no-store',
     headers: {
       Accept: 'application/json',
       'Content-Type': 'application/json',
@@ -81,14 +101,28 @@ async function applyEvent(event: Record<string, unknown>, payloadHash: string) {
   });
   const text = await response.text();
   if (!response.ok)
-    throw Object.assign(new Error(`payment_event_rejected:${text.slice(0, 300)}`), {
+    throw Object.assign(new Error('payment_event_rejected'), {
       status: response.status >= 500 ? 502 : 409,
     });
-  try {
-    return JSON.parse(text) as Record<string, unknown>;
-  } catch {
-    return {};
-  }
+  const record: unknown = JSON.parse(text);
+  if (!record || typeof record !== 'object' || Array.isArray(record))
+    throw new Error('payment_event_unconfirmed');
+  return record as Record<string, unknown>;
+}
+
+// Failed retries can leave the previous deposit in place. Never count that
+// balance as a new payment without a corresponding successful provider event.
+export function paymentMetric(kind: unknown, eventStatus: unknown, balance: string) {
+  if (kind === 'refund')
+    return eventStatus === 'refunded' && ['refunded', 'partially_refunded'].includes(balance)
+      ? 'refund_completed'
+      : null;
+  if (kind !== 'payment') return null;
+  if (eventStatus === 'failed') return 'payment_failed';
+  if (eventStatus !== 'succeeded') return null;
+  if (balance === 'paid') return 'purchase_completed';
+  if (balance === 'partially_paid') return 'deposit_paid';
+  return null;
 }
 
 export default async function handler(req: ApiReq, res: ApiRes) {
@@ -104,11 +138,10 @@ export default async function handler(req: ApiReq, res: ApiRes) {
       error && typeof error === 'object' && 'status' in error
         ? Number((error as { status?: unknown }).status || 400)
         : 400;
-    const message =
-      error && typeof error === 'object' && 'message' in error
-        ? (error as { message?: unknown }).message
-        : error;
-    return json(res, status, { ok: false, error: clean(message, 120) });
+    return json(res, status, {
+      ok: false,
+      error: status === 413 ? 'request_too_large' : 'invalid_request_body',
+    });
   }
   const providerHeader = req.headers?.['x-payment-provider'];
   const providerQuery = req.query?.provider;
@@ -181,7 +214,11 @@ export default async function handler(req: ApiReq, res: ApiRes) {
           status: event.eventStatus,
           payloadHash,
         });
-        if (typeof result.duplicate !== 'boolean' || typeof result.paymentStatus !== 'string')
+        if (
+          typeof result.duplicate !== 'boolean' ||
+          typeof result.paymentStatus !== 'string' ||
+          !orderBalances.has(result.paymentStatus.toLowerCase())
+        )
           throw new Error('invalid_response');
         return json(res, 200, {
           ok: true,
@@ -203,26 +240,21 @@ export default async function handler(req: ApiReq, res: ApiRes) {
     }
     const result = await applyEvent(event, payloadHash);
     const reference = String(event.quoteNumber || event.orderNumber || '');
-    const status = String(
-      result?.payment_status || result?.paymentStatus || event.eventStatus || '',
-    ).toLowerCase();
-    const eventName =
-      event.kind === 'refund'
-        ? 'refund_completed'
-        : status === 'paid'
-          ? 'purchase_completed'
-          : status === 'partially_paid'
-            ? 'deposit_paid'
-            : 'payment_recovered';
-    await recordBusinessEvent(eventName, {
-      entityType: event.quoteNumber ? 'quote' : 'order',
-      entityReference: reference,
-      valueUsd: event.amount,
-      currency: String(event.currency || 'USD'),
-      channel: String(event.provider || provider),
-      sourceEventId: event.eventId,
-      properties: { payment_status: status, transaction_id: event.transactionId },
-    });
+    const balance = result.payment_status ?? result.paymentStatus;
+    if (typeof balance !== 'string' || !legacyBalances.has(balance.toLowerCase()))
+      throw new Error('payment_event_unconfirmed');
+    const status = balance.toLowerCase();
+    const eventName = paymentMetric(event.kind, event.eventStatus, status);
+    if (eventName)
+      await recordBusinessEvent(eventName, {
+        entityType: event.quoteNumber ? 'quote' : 'order',
+        entityReference: reference,
+        valueUsd: event.amount,
+        currency: String(event.currency || 'USD'),
+        channel: String(event.provider || provider),
+        sourceEventId: event.eventId,
+        properties: { payment_status: status, transaction_id: event.transactionId },
+      });
     return json(res, 200, {
       ok: true,
       eventKind: event.kind,
@@ -235,10 +267,15 @@ export default async function handler(req: ApiReq, res: ApiRes) {
       error && typeof error === 'object' && 'status' in error
         ? Number((error as { status?: unknown }).status || 502)
         : 502;
+    const allowed = [
+      'trusted_order_store_not_connected',
+      'payment_event_rejected',
+      'quote_refund_requires_staff_workflow',
+    ];
     const message =
-      error && typeof error === 'object' && 'message' in error
-        ? (error as { message?: unknown }).message
-        : error;
-    return json(res, status, { ok: false, error: clean(message, 500) });
+      error instanceof Error && allowed.includes(error.message)
+        ? error.message
+        : 'payment_event_unconfirmed';
+    return json(res, status, { ok: false, error: message });
   }
 }

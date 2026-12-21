@@ -1,3 +1,4 @@
+import PrivateArtwork, { usePrivateTransfer } from '../components/custom/PrivateArtwork';
 import { useCatalog } from '../context/CatalogContext';
 import { Link } from 'react-router-dom';
 import type { ChangeEvent, FormEvent, ReactElement } from 'react';
@@ -48,6 +49,8 @@ const NO_SIZE_BREAKDOWN = new Set(['basketball', 'hoop-padding', 'team-bag', 'sl
 export default function CustomizePage(): ReactElement {
   const { pick, lang } = useLanguage();
   const { capabilities } = useCatalog();
+  const transfer = usePrivateTransfer();
+  const [preparing, setPreparing] = useState(false);
   const [productType, setProductType] = useState('game-jersey');
   const [bodyColor, setBodyColor] = useState('#0b0b0b');
   const [trimColor, setTrimColor] = useState('#ffffff');
@@ -124,6 +127,7 @@ export default function CustomizePage(): ReactElement {
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (busy || preparing) return;
     setStatus('');
     setBusy(true);
     try {
@@ -144,6 +148,7 @@ export default function CustomizePage(): ReactElement {
       }
       const result = (await submitPublicQuote({
         files: logoFile && capabilities.artwork ? [logoFile] : [],
+        ...(logoFile && capabilities.artwork ? { upload: transfer.start() } : {}),
         payload: {
           formType: 'custom_design_quote',
           customerName: contact.name,
@@ -211,14 +216,16 @@ export default function CustomizePage(): ReactElement {
                 ar: `تم استلام الطلب ${reference} مع كامل تفاصيل التخصيص. سيتواصل معك فريقنا لإكمال الإنتاج.`,
               }),
       );
-    } catch {
+    } catch (error) {
       setStatus(
-        pick({
-          en: 'We could not submit the request. Check the details and try again.',
-          ar: 'تعذر إرسال الطلب. تحقق من البيانات وحاول مرة أخرى.',
-        }),
+        transfer.failure(error) ||
+          pick({
+            en: 'We could not submit the request. Check the details and try again.',
+            ar: 'تعذر إرسال الطلب. تحقق من البيانات وحاول مرة أخرى.',
+          }),
       );
     } finally {
+      transfer.finish();
       setBusy(false);
     }
   };
@@ -245,8 +252,8 @@ export default function CustomizePage(): ReactElement {
             <h1>{pick({ en: 'Make it yours.', ar: 'خليه لفريقك.' })}</h1>
             <span>
               {pick({
-                en: 'Choose the product. Set the identity. Send one complete request and we finish production with you.',
-                ar: 'اختر المنتج وحدد الهوية، ثم أرسل طلبًا واحدًا متكاملاً ونحن نكمل معك الإنتاج.',
+                en: 'Choose a product, add your team colors and request a quote.',
+                ar: 'اختر المنتج وأضف ألوان فريقك واطلب عرض سعر.',
               })}
             </span>
           </div>
@@ -349,35 +356,50 @@ export default function CustomizePage(): ReactElement {
                   onChange={(e) => setTeamName(e.target.value.toUpperCase())}
                 />
               </label>
-              <label className="cx-upload">
-                <span>{pick({ en: 'Team logo', ar: 'شعار الفريق' })}</span>
-                <div className="cx-upload-control">
-                  <Icon name="upload" size={22} />
-                  <div>
-                    <strong>
-                      {logoName || pick({ en: 'Upload team logo', ar: 'ارفع شعار الفريق' })}
-                    </strong>
-                    <small>
-                      {capabilities.inbox && !capabilities.artwork
-                        ? pick({
-                            en: 'Local preview only. File uploads are closed.',
-                            ar: 'معاينة على جهازك بس. رفع الملفات متوقف.',
-                          })
-                        : pick({
-                            en: 'PNG / JPG / WEBP · optional · securely scanned',
-                            ar: 'PNG / JPG / WEBP · اختياري · يُفحص بأمان',
-                          })}
-                    </small>
+              {capabilities.artwork ? (
+                <PrivateArtwork
+                  label={pick({ en: 'Team logo', ar: 'شعار الفريق' })}
+                  files={logoFile ? [logoFile] : []}
+                  busy={busy}
+                  onPreparing={setPreparing}
+                  onChange={([logo], preview) => {
+                    setLogoFile(logo ?? null);
+                    setLogoName(logo?.name ?? '');
+                    setLogoPreview(preview?.url ?? '');
+                    setStatus('');
+                  }}
+                />
+              ) : (
+                <label className="cx-upload">
+                  <span>{pick({ en: 'Team logo', ar: 'شعار الفريق' })}</span>
+                  <div className="cx-upload-control">
+                    <Icon name="upload" size={22} />
+                    <div>
+                      <strong>
+                        {logoName || pick({ en: 'Upload team logo', ar: 'ارفع شعار الفريق' })}
+                      </strong>
+                      <small>
+                        {capabilities.inbox && !capabilities.artwork
+                          ? pick({
+                              en: 'Local preview only. File uploads are closed.',
+                              ar: 'معاينة على جهازك بس. رفع الملفات متوقف.',
+                            })
+                          : pick({
+                              en: 'PNG / JPG / WEBP · optional · securely scanned',
+                              ar: 'PNG / JPG / WEBP · اختياري · يُفحص بأمان',
+                            })}
+                      </small>
+                    </div>
+                    <b>{pick({ en: 'Browse', ar: 'اختيار' })}</b>
+                    <input
+                      className="cx-upload-input"
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp"
+                      onChange={logoChange}
+                    />
                   </div>
-                  <b>{pick({ en: 'Browse', ar: 'اختيار' })}</b>
-                  <input
-                    className="cx-upload-input"
-                    type="file"
-                    accept="image/png,image/jpeg,image/webp"
-                    onChange={logoChange}
-                  />
-                </div>
-              </label>
+                </label>
+              )}
               {productType === 'game-jersey' || productType === 'game-set' ? (
                 <div className="cx-two">
                   <label className="cx-field">
@@ -570,7 +592,8 @@ export default function CustomizePage(): ReactElement {
                 language={lang}
                 optionalWhenUnconfigured
               />
-              <button type="submit" className="btn-primary block" disabled={busy}>
+              {transfer.status}
+              <button type="submit" className="btn-primary block" disabled={busy || preparing}>
                 {busy
                   ? pick({ en: 'Sending complete request…', ar: 'جارٍ إرسال الطلب الكامل…' })
                   : pick({ en: 'Send complete request', ar: 'إرسال الطلب الكامل' })}

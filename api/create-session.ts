@@ -1,3 +1,4 @@
+import { configured, identity, store } from './_store.js';
 import { getPaymentAdapter } from './payments/registry.js';
 import { guardPublicPost } from './_request-security.js';
 
@@ -72,6 +73,9 @@ async function loadTrustedOrder({
   const response = await fetch(
     `${supabaseUrl}/rest/v1/orders?select=${select}&${filters}&limit=1`,
     {
+      redirect: 'error',
+      signal: AbortSignal.timeout(15000),
+      cache: 'no-store',
       headers: {
         Accept: 'application/json',
         apikey: serviceRole,
@@ -116,6 +120,63 @@ export default async function handler(req: ApiReq, res: ApiRes) {
     return json(res, 400, { error: 'invalid_checkout_request' });
   const adapter = getPaymentAdapter(method);
   if (!adapter?.configured()) return json(res, 503, { error: 'payment_provider_not_connected' });
+  if (configured()) {
+    // Never start a legacy checkout for an order owned by Center Vision.
+    const caps = adapter.capabilities();
+    if (
+      process.env.SHABABUNA_PROVIDER_READY !== 'true' ||
+      process.env.SHABABUNA_PAYMENT_CALLBACKS_ENABLED !== 'true' ||
+      !caps.checkout ||
+      !caps.webhook ||
+      !caps.refund ||
+      !caps.retrieve
+    )
+      return json(res, 503, { error: 'payment_provider_not_connected' });
+    try {
+      const { principal } = identity(req, body);
+      const base = { number: orderNumber, method, principal };
+      const payment = await store('provider-intent', base);
+      const site = new URL(process.env.SITE_URL || 'https://shababunaly.vercel.app');
+      if (
+        site.protocol !== 'https:' ||
+        payment.number !== orderNumber ||
+        typeof payment.key !== 'string' ||
+        !Number.isSafeInteger(payment.amount) ||
+        Number(payment.amount) <= 0 ||
+        !['LYD', 'USD'].includes(String(payment.currency))
+      )
+        return json(res, 409, { error: 'order_not_payable' });
+      const next = await adapter.createSession({
+        trustedOrder: {
+          orderNumber,
+          customerEmail: payment.customerEmail,
+          currency: payment.currency,
+          amountMinor: payment.amount,
+          amount: Number(payment.amount) / 100,
+          paymentPlan: payment.plan,
+          amountPaid: Number(payment.paid) / 100,
+        },
+        idempotencyKey: payment.key,
+        successUrl: site.origin + '/checkout/success?order=' + encodeURIComponent(orderNumber),
+        cancelUrl: site.origin + '/checkout/cancelled?order=' + encodeURIComponent(orderNumber),
+      });
+      const url = new URL(String(next.url));
+      if (!next.providerSessionId || url.protocol !== 'https:' || url.username || url.password)
+        throw new Error('invalid_session');
+      const bound = await store('provider-intent', {
+        ...base,
+        expectedMinor: payment.amount,
+        expectedPaid: payment.paid,
+        transaction: next.providerSessionId,
+      });
+      if (bound.bound !== true) throw new Error('unverified_session');
+      return json(res, 200, { url: url.href, orderNumber });
+    } catch (error) {
+      return json(res, error instanceof Error && error.message === 'order_conflict' ? 409 : 503, {
+        error: 'payment_session_unavailable',
+      });
+    }
+  }
   let order: Record<string, unknown>;
   try {
     order = await loadTrustedOrder({ orderNumber, idempotencyKey });
@@ -136,7 +197,8 @@ export default async function handler(req: ApiReq, res: ApiRes) {
     order.shipping_quote_required === true ||
     (order.shipping_quote_expires_at &&
       new Date(String(order.shipping_quote_expires_at)).getTime() <= Date.now()) ||
-    (order.payment_expires_at && new Date(String(order.payment_expires_at)).getTime() <= Date.now()) ||
+    (order.payment_expires_at &&
+      new Date(String(order.payment_expires_at)).getTime() <= Date.now()) ||
     order.currency !== 'USD' ||
     !Number.isFinite(due) ||
     due <= 0 ||

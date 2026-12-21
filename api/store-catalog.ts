@@ -1,3 +1,4 @@
+import { getPaymentAdapter } from './payments/registry.js';
 import { artworkReady } from './_store-artwork.js';
 import { products } from './_store-products.js';
 import { applyApiHeaders } from './_request-security.js';
@@ -10,12 +11,27 @@ export default async function handler(req: Request, res: Response) {
   try {
     const reference = products.flatMap((p) => p.skus);
     const { variants, policy, capabilities, site } = await store('catalog', { reference });
+    const onlineMethods =
+      object(capabilities).onlinePayment === true &&
+      process.env.SHABABUNA_PROVIDER_READY === 'true' &&
+      process.env.SHABABUNA_PAYMENT_CALLBACKS_ENABLED === 'true'
+        ? ['online_card', 'libyan_bank_card'].filter((method) => {
+            const caps = getPaymentAdapter(method)?.capabilities();
+            return caps?.checkout && caps.webhook && caps.retrieve && caps.refund;
+          })
+        : [];
     if (!Array.isArray(variants)) throw new Error('invalid_catalog');
     return res.status(200).json({
       ok: true,
       variants,
       policy,
-      capabilities: { ...object(capabilities), artwork: artworkReady(), inbox: true },
+      capabilities: {
+        ...object(capabilities),
+        onlinePayment: onlineMethods.length > 0,
+        onlineMethods,
+        artwork: artworkReady(),
+        inbox: true,
+      },
       site,
     });
   } catch {

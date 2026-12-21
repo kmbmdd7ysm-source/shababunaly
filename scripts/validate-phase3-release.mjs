@@ -230,7 +230,9 @@ record(
 );
 record(
   'a11y:skip-link-logical-position',
-  /#skip-link[\s\S]{0,260}inset-inline-start:\s*50%/.test(miscCss),
+  /#skip-link\s*\{[^}]*inset-inline-start:\s*12px;[^}]*max-inline-size:\s*calc\(100% - 24px\)/.test(
+    miscCss,
+  ) && /#skip-link:focus\s*\{[^}]*transform:\s*none/.test(miscCss),
 );
 record(
   'responsive:viewport-meta',

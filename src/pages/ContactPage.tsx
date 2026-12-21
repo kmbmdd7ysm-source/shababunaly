@@ -7,7 +7,6 @@ import Seo from '../components/common/Seo';
 import PublicPageHeader from '../components/content/PublicPageHeader';
 import '../styles/domain-content.css';
 import '../styles/composition.css';
-import Breadcrumbs from '../components/common/Breadcrumbs';
 import { sendFormspree } from '../services/formspree';
 import TurnstileWidget from '../components/security/TurnstileWidget';
 import CountrySelect from '../components/common/CountrySelect';
@@ -82,11 +81,7 @@ export default function ContactPage(): ReactElement {
           ar: 'طلبات الأفراد والتصميم الخاص وتجهيز الأندية والجملة ومعدات كرة السلة.',
         })}
         trail={[{ label: pick({ en: 'Contact', ar: 'تواصل' }) }]}
-        figure={{ value: types.length, label: pick({ en: 'routes', ar: 'مسارات' }) }}
       />
-      <div className="container">
-        <Breadcrumbs items={[{ label: pick({ en: 'Contact', ar: 'تواصل معنا' }) }]} />
-      </div>
       <section className="gw-contact gw-contact-desk">
         <div className="gw-contact-inner">
           <div className="contact-form-wrap">
@@ -101,35 +96,47 @@ export default function ContactPage(): ReactElement {
                 </p>
               </div>
             ) : (
-              <form className="contact-form" onSubmit={(e) => { void submit(e); }} noValidate>
+              <form
+                className="contact-form"
+                onSubmit={(e) => {
+                  void submit(e);
+                }}
+                noValidate
+              >
                 <label className="field" data-field="type">
-                  <span className="field__label">{pick({ en: 'Inquiry type', ar: 'نوع الاستفسار' })}</span>
+                  <span className="field__label">
+                    {pick({ en: 'Inquiry type', ar: 'نوع الاستفسار' })}
+                  </span>
                   <div className="field__control field__control--select">
                     <select value={form.type} onChange={set('type')}>
-                    {types.map(([key, label]) => (
-                      <option key={String(key)} value={String(key)}>
-                        {pick(label as { en: string; ar: string })}
-                      </option>
-                    ))}
+                      {types.map(([key, label]) => (
+                        <option key={String(key)} value={String(key)}>
+                          {pick(label as { en: string; ar: string })}
+                        </option>
+                      ))}
                     </select>
                   </div>
                 </label>
                 <div className="field-row">
                   <label className="field" data-field="name">
-                    <span className="field__label">{pick({ en: 'Full name', ar: 'الاسم الكامل' })}</span>
+                    <span className="field__label">
+                      {pick({ en: 'Full name', ar: 'الاسم الكامل' })}
+                    </span>
                     <div className="field__control">
                       <input value={form.name} onChange={set('name')} autoComplete="name" />
                     </div>
                     {errors.name && <span className="form-error">{errors.name}</span>}
                   </label>
                   <label className="field" data-field="email">
-                    <span className="field__label">{pick({ en: 'Email', ar: 'البريد الإلكتروني' })}</span>
+                    <span className="field__label">
+                      {pick({ en: 'Email', ar: 'البريد الإلكتروني' })}
+                    </span>
                     <div className="field__control field__control--latin">
                       <input
-                      type="email"
-                      value={form.email}
-                      onChange={set('email')}
-                      autoComplete="email"
+                        type="email"
+                        value={form.email}
+                        onChange={set('email')}
+                        autoComplete="email"
                       />
                     </div>
                     {errors.email && <span className="form-error">{errors.email}</span>}
@@ -137,7 +144,9 @@ export default function ContactPage(): ReactElement {
                 </div>
                 <div className="field-row">
                   <label className="field" data-field="phone">
-                    <span className="field__label">{pick({ en: 'Phone / WhatsApp', ar: 'الهاتف / واتساب' })}</span>
+                    <span className="field__label">
+                      {pick({ en: 'Phone / WhatsApp', ar: 'الهاتف / واتساب' })}
+                    </span>
                     <div className="field__control field__control--latin">
                       <input value={form.phone} onChange={set('phone')} autoComplete="tel" />
                     </div>
@@ -153,21 +162,27 @@ export default function ContactPage(): ReactElement {
                   </label>
                 </div>
                 <label className="field" data-field="organization">
-                  <span className="field__label">{pick({ en: 'Organization', ar: 'المؤسسة' })}</span>
+                  <span className="field__label">
+                    {pick({ en: 'Organization', ar: 'المؤسسة' })}
+                  </span>
                   <div className="field__control">
                     <input value={form.organization} onChange={set('organization')} />
                   </div>
                 </label>
                 {form.type === 'order' && (
                   <label className="field" data-field="order-number">
-                    <span className="field__label">{pick({ en: 'Order number', ar: 'رقم الطلب' })}</span>
+                    <span className="field__label">
+                      {pick({ en: 'Order number', ar: 'رقم الطلب' })}
+                    </span>
                     <div className="field__control field__control--latin">
                       <input value={form.orderNumber} onChange={set('orderNumber')} />
                     </div>
                   </label>
                 )}
                 <label className="field" data-field="message">
-                  <span className="field__label">{pick({ en: 'How can we help?', ar: 'كيف يمكننا مساعدتك؟' })}</span>
+                  <span className="field__label">
+                    {pick({ en: 'How can we help?', ar: 'كيف يمكننا مساعدتك؟' })}
+                  </span>
                   <div className="field__control field__control--textarea">
                     <textarea rows={7} value={form.message} onChange={set('message')} />
                   </div>
@@ -187,7 +202,11 @@ export default function ContactPage(): ReactElement {
                   </span>
                 </label>
                 {errors.consent && <span className="form-error">{errors.consent}</span>}
-                <TurnstileWidget onToken={setTurnstileToken} language={lang} optionalWhenUnconfigured />
+                <TurnstileWidget
+                  onToken={setTurnstileToken}
+                  language={lang}
+                  optionalWhenUnconfigured
+                />
                 {errors.captcha && <span className="form-error">{errors.captcha}</span>}
                 {status === 'error' && (
                   <div className="notice notice--info">

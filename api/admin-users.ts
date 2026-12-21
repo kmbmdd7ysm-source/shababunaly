@@ -38,6 +38,9 @@ async function supabaseAuth(
   if (!base || !serviceKey)
     throw Object.assign(new Error('supabase_not_configured'), { status: 503 });
   const init: RequestInit = {
+    redirect: 'error',
+    signal: AbortSignal.timeout(15000),
+    cache: 'no-store',
     method,
     headers: {
       Accept: 'application/json',

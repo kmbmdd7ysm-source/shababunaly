@@ -1,0 +1,102 @@
+.sh-private {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  color: inherit;
+  text-align: start;
+}
+.sh-private .sh-private-drop {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  padding: 14px;
+  gap: 12px;
+  min-height: 70px;
+  height: auto;
+  border: 1px dashed rgb(128 128 128 / 85%);
+  cursor: pointer;
+  border-radius: 10px;
+  text-align: start;
+  white-space: normal;
+  color: inherit;
+  background: transparent;
+}
+.sh-private .sh-private-drop.is-over {
+  background: rgb(126 126 126 / 12%);
+}
+.sh-private [hidden] {
+  display: none !important;
+}
+.sh-private small,
+.sh-private strong {
+  display: block;
+  line-height: 1.5;
+}
+.sh-private small {
+  font-size: 13px;
+}
+.sh-private-item,
+.sh-private-progress {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  font-size: 14px;
+}
+.sh-private-item bdi {
+  flex: 1;
+  min-width: 75px;
+  overflow-wrap: anywhere;
+}
+.sh-private .sh-private-item .sh-private-thumb {
+  width: 48px;
+  height: 48px;
+  object-fit: contain;
+  border-radius: 6px;
+  background: rgb(126 126 126 / 8%);
+}
+.sh-private-item > div {
+  display: flex;
+  gap: 12px;
+  justify-content: flex-end;
+  flex: 1 0 auto;
+}
+.sh-private-item button,
+.sh-private-progress button,
+.sh-private .sh-private-camera {
+  font: inherit;
+  color: inherit;
+  text-decoration: underline;
+  min-height: 44px;
+  padding: 4px;
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+.sh-private .sh-private-camera {
+  display: none;
+}
+.sh-private-progress progress {
+  max-width: 100%;
+  accent-color: currentcolor;
+}
+@media (pointer: coarse) {
+  .sh-private .sh-private-camera {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+    cursor: pointer;
+  }
+  .sh-private .sh-private-camera:focus-within {
+    outline: 2px solid currentcolor;
+  }
+  .sh-private .sh-private-camera input {
+    position: absolute;
+    inset: 0;
+    opacity: 0;
+    cursor: pointer;
+    width: 100%;
+  }
+}

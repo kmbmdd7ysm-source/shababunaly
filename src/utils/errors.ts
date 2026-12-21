@@ -87,7 +87,10 @@ export function mapError(error: unknown): {
     code = 'email_exists';
   else if (text.includes('signup is disabled') || text.includes('signups not allowed'))
     code = 'signup_disabled';
-  else if (text.includes('database error saving new user') || text.includes('error saving new user'))
+  else if (
+    text.includes('database error saving new user') ||
+    text.includes('error saving new user')
+  )
     code = 'signup_database';
   else if (
     text.includes('error sending confirmation') ||
@@ -109,7 +112,12 @@ export function mapError(error: unknown): {
     text.includes('temporarily unavailable')
   )
     code = 'auth_network';
-  else if (text.includes('password should be') || text.includes('weak password'))
+  else if (
+    text.includes('password should be') ||
+    text.includes('weak password') ||
+    text.includes('stronger password') ||
+    text.includes('weak_password')
+  )
     code = 'weak_password';
   else if (text.includes('rate limit') || text.includes('too many requests')) code = 'rate_limit';
   else if (text.includes('email not confirmed')) code = 'auth_unverified';
@@ -124,7 +132,10 @@ export function mapError(error: unknown): {
   else if (!globalThis.navigator?.onLine) code = 'offline';
   const mapped = MAP[code] || MAP.generic;
   if (!mapped) {
-    return { code: 'generic', message: { en: 'Something went wrong. Please try again.', ar: 'حدث خطأ ما. حاول مرة أخرى.' } };
+    return {
+      code: 'generic',
+      message: { en: 'Something went wrong. Please try again.', ar: 'حدث خطأ ما. حاول مرة أخرى.' },
+    };
   }
   const result: { code: string; message: LangPair; debug?: string } = {
     code,

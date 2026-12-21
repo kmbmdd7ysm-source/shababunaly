@@ -48,9 +48,21 @@ export default function SecuritySection({
 
   const change = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (busy) return;
+    setMsg('');
     setBusy(true);
     try {
-      if (typeof auth.updatePassword === 'function') await auth.updatePassword(password);
+      const result = await auth.updatePassword?.(password);
+      if (!result || typeof result !== 'object') throw new Error('password_update_unconfirmed');
+      if ('error' in result && result.error) throw result.error;
+      if (
+        !('data' in result) ||
+        !result.data ||
+        typeof result.data !== 'object' ||
+        !('user' in result.data) ||
+        !result.data.user
+      )
+        throw new Error('password_update_unconfirmed');
       setPassword('');
       setMsg(pick({ en: 'Password changed.', ar: 'تم تغيير كلمة المرور.' }));
     } catch (error) {
@@ -66,11 +78,7 @@ export default function SecuritySection({
     try {
       if (typeof auth.deleteAccount === 'function') await auth.deleteAccount();
     } catch (error: unknown) {
-      const message =
-        error && typeof error === 'object' && 'message' in error
-          ? String((error as { message?: unknown }).message || '')
-          : String(error || '');
-      setMsg(message);
+      setMsg(errorText(error, lang));
     }
   };
 
@@ -95,6 +103,7 @@ export default function SecuritySection({
       >
         <h2>{pick({ en: 'Change password', ar: 'تغيير كلمة المرور' })}</h2>
         <input
+          aria-label={pick({ en: 'New password', ar: 'كلمة المرور الجديدة' })}
           type="password"
           minLength={8}
           autoComplete="new-password"

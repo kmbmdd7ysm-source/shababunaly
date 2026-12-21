@@ -1,3 +1,5 @@
+import PrivateArtwork, { usePrivateTransfer } from '../components/custom/PrivateArtwork';
+import { useCatalog } from '../context/CatalogContext';
 import type { FormEvent, ReactElement } from 'react';
 import { useCallback, useState } from 'react';
 import { Link } from 'react-router-dom';
@@ -75,6 +77,10 @@ type SpecialRequestForm = {
 export default function SpecialRequestPage(): ReactElement {
   const { pick, lang } = useLanguage();
   const auth = useAuth();
+  const { capabilities } = useCatalog();
+  const transfer = usePrivateTransfer();
+  const [preparing, setPreparing] = useState(false);
+
   const metadata = (auth.user?.user_metadata || {}) as Record<string, unknown>;
   const [form, setForm] = useState<SpecialRequestForm>(() => ({
     ...initial,
@@ -92,6 +98,7 @@ export default function SpecialRequestPage(): ReactElement {
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (busy || preparing) return;
     setBusy(true);
     setError('');
     setResult(null);
@@ -119,6 +126,7 @@ export default function SpecialRequestPage(): ReactElement {
           locale: lang,
         },
         productImage,
+        ...(productImage && capabilities.artwork ? { upload: transfer.start() } : {}),
         additionalFiles: [],
         turnstileToken: token,
         accessToken: String(auth.session?.access_token || ''),
@@ -136,14 +144,16 @@ export default function SpecialRequestPage(): ReactElement {
       const code = failure instanceof Error ? failure.message : '';
       const messageMap = messages as Record<string, { en: string; ar: string }>;
       setError(
-        pick(
-          messageMap[code] || {
-            en: 'The request could not be submitted safely. Review the fields and try again.',
-            ar: 'تعذر إرسال الطلب بأمان. راجع البيانات وحاول مرة أخرى.',
-          },
-        ),
+        transfer.failure(failure) ||
+          pick(
+            messageMap[code] || {
+              en: 'The request could not be submitted safely. Review the fields and try again.',
+              ar: 'تعذر إرسال الطلب بأمان. راجع البيانات وحاول مرة أخرى.',
+            },
+          ),
       );
     } finally {
+      transfer.finish();
       setBusy(false);
     }
   };
@@ -173,8 +183,8 @@ export default function SpecialRequestPage(): ReactElement {
             <p className="gw-spec">{pick({ en: 'How it works', ar: 'كيف يعمل' })}</p>
             <h2 className="gw-request-rail-title">
               {pick({
-                en: 'A verified quote, not a blind checkout',
-                ar: 'عرض موثق، وليس دفعًا عشوائيًا',
+                en: 'Request a price',
+                ar: 'اطلب عرض سعر',
               })}
             </h2>
             <ol className="gw-request-steps">
@@ -320,23 +330,36 @@ export default function SpecialRequestPage(): ReactElement {
                   />
                 </div>
               </label>
-              <label className="custom-upload">
-                <span className="field__label">
-                  {pick({ en: 'Product image', ar: 'صورة المنتج' })}
-                </span>
-                <input
-                  type="file"
-                  accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp"
-                  onChange={(e) => setProductImage(e.target.files?.[0] || null)}
+              {capabilities.artwork ? (
+                <PrivateArtwork
+                  label={pick({ en: 'Product image', ar: 'صورة المنتج' })}
+                  files={productImage ? [productImage] : []}
+                  busy={busy}
+                  onPreparing={setPreparing}
+                  onChange={([photo]) => {
+                    setProductImage(photo ?? null);
+                    setError('');
+                  }}
                 />
-                <small>
-                  {productImage?.name ||
-                    pick({
-                      en: 'JPG, PNG or WebP · max 2 MB',
-                      ar: 'JPG أو PNG أو WebP · بحد أقصى 2 ميجابايت',
-                    })}
-                </small>
-              </label>
+              ) : (
+                <label className="custom-upload">
+                  <span className="field__label">
+                    {pick({ en: 'Product image', ar: 'صورة المنتج' })}
+                  </span>
+                  <input
+                    type="file"
+                    accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp"
+                    onChange={(e) => setProductImage(e.target.files?.[0] || null)}
+                  />
+                  <small>
+                    {productImage?.name ||
+                      pick({
+                        en: 'JPG, PNG or WebP · max 2 MB',
+                        ar: 'JPG أو PNG أو WebP · بحد أقصى 2 ميجابايت',
+                      })}
+                  </small>
+                </label>
+              )}
             </fieldset>
             <div className="field-row">
               <label className="field" data-field="quantity">
@@ -394,7 +417,8 @@ export default function SpecialRequestPage(): ReactElement {
               </span>
             </label>
             <TurnstileWidget onToken={onToken} language={lang} optionalWhenUnconfigured />
-            <button className="btn-primary block" disabled={busy || !form.consent}>
+            {transfer.status}
+            <button className="btn-primary block" disabled={busy || preparing || !form.consent}>
               {busy
                 ? pick({ en: 'Submitting securely…', ar: 'جاري الإرسال بأمان…' })
                 : pick({ en: 'Submit Special Request', ar: 'إرسال الطلب الخاص' })}

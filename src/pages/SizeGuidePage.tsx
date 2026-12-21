@@ -32,7 +32,6 @@ export default function SizeGuidePage(): ReactElement {
         figure={{ value: sizeGuides.length, label: pick({ en: 'guides', ar: 'أدلة' }) }}
       />
       <ContentGuide
-        meta={pick(sizeUnitNote)}
         aside={pick(sizeUnitNote)}
         chapters={sizeGuides.map((guide) => ({
           id: `size-${guide.key}`,

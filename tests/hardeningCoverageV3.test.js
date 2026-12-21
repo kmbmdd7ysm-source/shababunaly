@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createHmac } from 'node:crypto';
+import { createHash, createHmac } from 'node:crypto';
 import { recordBusinessEvent, sanitizeProperties } from '../api/_business-events.ts';
 import malwareWorker, { malwareWorkerInternals } from '../api/malware-scan-worker.ts';
 import mediaWorker, { mediaWorkerInternals } from '../api/media-scan-worker.ts';
@@ -160,7 +160,7 @@ test('malware internals cover download, scanner forms, delete and expiry failure
     original_name: 'x y.bin',
     detected_mime: '',
     byte_size: 4,
-    sha256: 'a'.repeat(64),
+    sha256: createHash('sha256').update('safe').digest('hex'),
     scan_attempts: 4,
   };
   globalThis.fetch = async (url, init = {}) => {
@@ -248,7 +248,7 @@ test('worker handlers cover retry exhaustion, null rows and top-level failures',
   res = response();
   await malwareWorker({ method: 'POST', headers: { authorization: 'Bearer cron-secret' } }, res);
   assert.equal(res.statusCode, 503);
-  assert.equal(res.body.error, 'top-level');
+  assert.equal(res.body.error, 'scan_worker_unavailable');
 
   const media = {
     id: 'm',
@@ -257,7 +257,7 @@ test('worker handlers cover retry exhaustion, null rows and top-level failures',
     original_name: 'm',
     mime_type: '',
     byte_size: null,
-    sha256: 'b'.repeat(64),
+    sha256: createHash('sha256').update('safe').digest('hex'),
     scan_attempts: 4,
     metadata: null,
   };
@@ -314,7 +314,7 @@ test('media internals cover object defaults, storage errors, timeout and provide
     original_name: 'm x',
     mime_type: '',
     byte_size: 4,
-    sha256: 'b'.repeat(64),
+    sha256: createHash('sha256').update('safe').digest('hex'),
   };
   assert.match(mediaWorkerInternals.objectUrl(row), /media-quarantine\/a%20b/);
   assert.equal(mediaWorkerInternals.storageHeaders().apikey, 'service');
@@ -572,7 +572,12 @@ test('closes remaining business, readiness, provider and small utility branches'
 
 test('closes all malware worker defensive branches without publishing unsafe files', async () => {
   configureDb();
-  const bare = { id: 'bare', byte_size: 1, sha256: 'x', scan_attempts: 0 };
+  const bare = {
+    id: 'bare',
+    byte_size: 1,
+    sha256: createHash('sha256').update('x').digest('hex'),
+    scan_attempts: 0,
+  };
   globalThis.fetch = async () => new Response('x');
   assert.equal((await malwareWorkerInternals.downloadQuarantinedFile(bare)).length, 1);
   globalThis.fetch = async () => emptyResponse();
@@ -616,7 +621,13 @@ test('closes all malware worker defensive branches without publishing unsafe fil
   assert.equal(res.body.expiryFailed, 1);
   assert.equal(res.body.processed, 0);
   assert.ok(patchCount >= 1);
-  const noRef = { id: 'noref', storage_path: 'x', byte_size: 4, sha256: 'z', scan_attempts: 0 };
+  const noRef = {
+    id: 'noref',
+    storage_path: 'x',
+    byte_size: 4,
+    sha256: createHash('sha256').update('safe').digest('hex'),
+    scan_attempts: 0,
+  };
   globalThis.fetch = async (url, init = {}) => {
     const s = String(url),
       m = init.method || 'GET';
@@ -884,7 +895,7 @@ test('closes final design-share, worker and preflight branch aliases', async () 
     storage_bucket: 'b',
     original_name: 'x',
     byte_size: 4,
-    sha256: 'a'.repeat(64),
+    sha256: createHash('sha256').update('safe').digest('hex'),
     scan_attempts: 0,
   };
   globalThis.fetch = async (url, init = {}) => {
@@ -969,7 +980,7 @@ test('closes final design-share, worker and preflight branch aliases', async () 
   };
   res = response();
   await mediaWorker({ method: 'POST', headers: { authorization: 'Bearer cron-secret' } }, res);
-  assert.equal(res.body.error, 'outer-string');
+  assert.equal(res.body.error, 'scan_worker_unavailable');
 
   assert.equal(readRasterDimensions(null), null);
   assert.equal(readRasterDimensions('data:image/png;base64,A'), null);

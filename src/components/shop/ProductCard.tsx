@@ -67,7 +67,8 @@ export default function ProductCard({
   const [sheetOpen, setSheetOpen] = useState(false);
   const [addState, setAddState] = useState<'idle' | 'adding' | 'added'>('idle');
 
-  const ordering = capabilities.cart && p.legacyLha !== true;
+  const stockPending = capabilities.cart && (p.displayOnly === true || p.legacyLha === true);
+  const ordering = capabilities.cart && !stockPending;
   const availability = resolveAvailabilityState(p, { countryCode });
   const comingSoon = availability === 'COMING_SOON';
   const reservationAvailable = p.reservationAvailable === true;
@@ -138,27 +139,29 @@ export default function ProductCard({
     }, 140);
   };
 
-  const primaryBadge = p.displayOnly
-    ? pick({ en: 'Preview', ar: 'للعرض' })
-    : comingSoon
-      ? availabilityCopy.label
-      : soldOut
-        ? availabilityCopy.label
-        : !ordering && reservationAvailable
-          ? pick({ en: 'Preview', ar: 'للعرض' })
-          : reservationAvailable
-            ? pick({ en: 'Available by reservation', ar: 'متوفر بالحجز' })
-            : availability === 'READY_TO_SHIP'
-              ? availabilityCopy.label
-              : p.newArrival
-                ? pick({ en: 'New', ar: 'جديد' })
-                : p.bestSeller
-                  ? pick({ en: 'Popular', ar: 'رائج' })
-                  : onSale
-                    ? pick({ en: 'Sale', ar: 'تخفيض' })
-                    : low
-                      ? pick({ en: 'Limited', ar: 'كمية محدودة' })
-                      : null;
+  const primaryBadge = comingSoon
+    ? null
+    : stockPending
+      ? pick({ en: 'Stock pending', ar: 'بانتظار التوفر' })
+      : p.displayOnly
+        ? pick({ en: 'Preview', ar: 'للعرض' })
+        : soldOut
+          ? availabilityCopy.label
+          : !ordering && reservationAvailable
+            ? pick({ en: 'Preview', ar: 'للعرض' })
+            : reservationAvailable
+              ? pick({ en: 'Available by reservation', ar: 'متوفر بالحجز' })
+              : availability === 'READY_TO_SHIP'
+                ? availabilityCopy.label
+                : p.newArrival
+                  ? pick({ en: 'New', ar: 'جديد' })
+                  : p.bestSeller
+                    ? pick({ en: 'Popular', ar: 'رائج' })
+                    : onSale
+                      ? pick({ en: 'Sale', ar: 'تخفيض' })
+                      : low
+                        ? pick({ en: 'Limited', ar: 'كمية محدودة' })
+                        : null;
 
   const actionLabel = reservationAvailable
     ? action.type === 'choose-options'

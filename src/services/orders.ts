@@ -141,6 +141,9 @@ export function normalizeOrder(order: Row = {}): Row {
       }))
     : [];
   return {
+    bank: order.bank,
+    transfer_receipts: order.transfer_receipts,
+    gift: order.gift,
     schemaVersion: SCHEMA_VERSION,
     id: order.id || newId(),
     idempotencyKey: clean(order.idempotencyKey || order.idempotency_key || newId()),
@@ -431,6 +434,10 @@ export async function createOrder(input: unknown, options: Row = {}): Promise<Ro
       idempotencyKey: candidate.idempotencyKey,
       accountId: inputRow.userId || null,
       policyVersion: inputRow.policyVersion,
+      channelRevision: inputRow.channelRevision,
+      giftCode: inputRow.giftCode,
+      giftExpectedDebit: inputRow.giftExpectedDebit,
+      giftExpectedDiscount: inputRow.giftExpectedDiscount,
       guestContext: inputRow.guestContext,
       currency: candidate.currency,
       paymentMethod: candidate.paymentMethod,

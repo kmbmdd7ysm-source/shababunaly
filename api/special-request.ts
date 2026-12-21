@@ -1,3 +1,4 @@
+import { saveArtwork } from './_store-artwork.js';
 import { configured } from './_store.js';
 import { saveInquiry } from './_store-inquiry.js';
 import { randomUUID } from 'node:crypto';
@@ -174,26 +175,19 @@ export default async function handler(req: ApiReq, res: ApiRes) {
     const idempotencyKey = /^[0-9a-f-]{36}$/i.test(clean(body.idempotencyKey, 36))
       ? clean(body.idempotencyKey, 36)
       : randomUUID();
-    const persist = async (reference?: string) => {
-      const request = await saveInquiry({
-        ...payload,
-        requestType: 'special_request',
-        idempotencyKey,
-        reference,
-        attachments: files.length
-          ? JSON.stringify(
-              files.map((f) => ({ sha256: f.sha256, role: f.role, state: 'quarantined' })),
-            )
-          : undefined,
-      });
+    if (configured()) {
+      const attachments = await saveArtwork(body.files, idempotencyKey);
+      const request = await saveInquiry(
+        {
+          ...payload,
+          requestType: 'special_request',
+          idempotencyKey,
+        },
+        attachments,
+      );
       return res
         .status(201)
         .json({ ok: true, request, filesReceived: files.length, notification: 'queued' });
-    };
-    if (configured()) {
-      if (!files.length) return await persist();
-      if (!isMalwareScannerConfigured())
-        return res.status(503).json({ ok: false, error: 'secure_file_scanning_unavailable' });
     }
     const fallbackNumber = `WEB-SR-${new Date().toISOString().slice(0, 10).replace(/-/g, '')}-${idempotencyKey.replace(/-/g, '').slice(0, 8).toUpperCase()}`;
 
@@ -220,7 +214,6 @@ export default async function handler(req: ApiReq, res: ApiRes) {
       if (!requestRow?.id) throw new Error('special_request_create_failed');
       const uploaded = [];
       for (const file of files) uploaded.push(await uploadFile(String(requestRow.id), file));
-      if (configured()) return await persist(String(requestRow.id));
       const emailResult = await sendInternalFormNotification(
         {
           form_type: 'special_request',
@@ -289,6 +282,7 @@ export default async function handler(req: ApiReq, res: ApiRes) {
       200,
     );
     const clientErrors = new Set([
+      'invalid_artwork',
       'too_many_files',
       'unsupported_file_type',
       'invalid_file_encoding',

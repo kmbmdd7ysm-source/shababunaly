@@ -1,4 +1,4 @@
-import { addReservationProduct } from './support/reservation.js';
+import { addReadyProduct, addReservationProduct } from './support/reservation.js';
 import { test, expect } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { createHmac } from 'node:crypto';
@@ -73,6 +73,9 @@ async function chooseCountry(page, name) {
 }
 async function fillAddress(page, country = 'Libya') {
   await page.getByRole('textbox', { name: 'Email', exact: true }).fill('checkout@example.com');
+  await page
+    .locator('input[autocomplete=tel]')
+    .fill(country === 'Libya' ? '+218911234567' : '+12125551234');
   await page.getByLabel(/First name/i).fill('Checkout');
   await page.getByLabel(/Last name/i).fill('Tester');
   await chooseCountry(page, country);
@@ -101,8 +104,12 @@ async function mockOrder(page, capture, overrides = {}) {
       json: {
         ok: true,
         orderNumber: number,
-        orderStatus: 'awaiting_payment',
-        paymentStatus: 'pending',
+        orderStatus: entry.shippingQuoteRequired
+          ? 'awaiting_shipping_quote'
+          : entry.paymentMethod === 'cash'
+            ? 'received'
+            : 'confirmed',
+        paymentStatus: entry.shippingQuoteRequired ? 'shipping_quote_pending' : 'unpaid',
         method: entry.paymentMethod,
         plan: entry.paymentPlan,
         quote: entry.shippingQuoteRequired,
@@ -130,7 +137,7 @@ async function mockOrder(page, capture, overrides = {}) {
       body: JSON.stringify({
         ok: true,
         source: 'e2e-mock',
-        notification: 'delivered',
+        notification: 'queued',
         order: {
           order_number: `SHB-20260802-${String(capture.length).padStart(7, '0')}`,
           order_items: body.items.map((line) => ({
@@ -147,12 +154,12 @@ async function mockOrder(page, capture, overrides = {}) {
           remaining_balance: Math.max(0, total - due),
           payment_method: body.paymentMethod,
           payment_plan: plan,
-          payment_status: capturedOrder.shippingQuoteRequired
-            ? 'shipping_quote_pending'
-            : 'pending',
+          payment_status: capturedOrder.shippingQuoteRequired ? 'shipping_quote_pending' : 'unpaid',
           order_status: capturedOrder.shippingQuoteRequired
             ? 'awaiting_shipping_quote'
-            : 'awaiting_payment',
+            : body.paymentMethod === 'cash'
+              ? 'received'
+              : 'confirmed',
           shipping_quote_required: capturedOrder.shippingQuoteRequired,
           delivery_profile: capturedOrder.deliveryProfile,
           ...overrides,
@@ -229,6 +236,10 @@ test.describe('isolated browser contract workflows with mocked provider boundari
       await page.getByRole('textbox', { name: 'Email', exact: true }).fill(email);
       const signupPasswords = page.locator('input[autocomplete="new-password"]');
       await signupPasswords.first().fill(password);
+      await signupPasswords.last().fill(password + '-mismatch');
+      await page.getByRole('button', { name: 'Create Account' }).click();
+      await expect(page.locator('#account-error-summary')).toHaveText('Passwords do not match.');
+      await expect(signupPasswords.last()).toBeFocused();
       await signupPasswords.last().fill(password);
       await page.getByRole('button', { name: 'Create Account' }).click();
       await expect(page.getByText('Verify your email')).toBeVisible();
@@ -295,20 +306,43 @@ test.describe('isolated browser contract workflows with mocked provider boundari
     }
   });
 
+  test('Libya ready stock submits cash on delivery and shows an unpaid receipt', async ({
+    page,
+  }) => {
+    const captured = [];
+    await mockOrder(page, captured);
+    await addReadyProduct(page);
+    await fillAddress(page, 'Libya');
+    await expect(page.getByRole('radio', { name: /Cash on Delivery/i })).toBeChecked();
+    await expect(page.locator('[value=cash_deposit],input[name=cash-plan]')).toHaveCount(0);
+    await page.getByRole('button', { name: /Confirm Order/i }).click();
+    await expect(page.getByRole('heading', { name: 'Order received' })).toBeVisible();
+    await expect(
+      page.getByText('Pay the outstanding balance when your order arrives.'),
+    ).toBeVisible();
+    expect(captured).toHaveLength(1);
+    expect(captured[0]).toMatchObject({
+      paymentMethod: 'cash',
+      paymentPlan: 'full',
+      shippingQuoteRequired: false,
+    });
+  });
+
   for (const plan of ['half', 'full'])
-    test(`Libya cash ${plan === 'half' ? '50%' : '100%'} saves the trusted payment plan`, async ({
+    test(`Libya cash reservation ${plan === 'half' ? '50%' : '100%'} saves the trusted payment plan`, async ({
       page,
     }) => {
       const captured = [];
       await mockOrder(page, captured);
       await addReservationProduct(page);
       await fillAddress(page, 'Libya');
-      await page.locator('input[name="payment"][value="cash"]').check();
+      await expect(page.locator('input[name=payment][value=cash]')).toHaveCount(0);
+      await page.locator('input[name="payment"][value="cash_deposit"]').check();
       await page.locator(`input[name="cash-plan"][value="${plan}"]`).check();
       await page.getByRole('button', { name: /Confirm Order/i }).click();
       await expect(page.getByRole('heading', { name: 'Order received' })).toBeVisible();
       expect(captured).toHaveLength(1);
-      expect(captured[0].paymentMethod).toBe('cash');
+      expect(captured[0].paymentMethod).toBe('cash_deposit');
       expect(captured[0].paymentPlan).toBe(plan);
       const reference = 'SHB-20260802-0000001';
       const sealed = await page.evaluate(() => sessionStorage.getItem('shababuna-return:guest'));
@@ -339,14 +373,14 @@ test.describe('isolated browser contract workflows with mocked provider boundari
     await expect(
       page.locator('input[value=online_card],input[value=libyan_bank_card]'),
     ).toHaveCount(0);
-    await page.locator('input[name=payment][value=cash]').check();
+    await page.locator('input[name=payment][value=cash_deposit]').check();
     await page.getByRole('button', { name: /Confirm Order/i }).click();
     await expect(page.getByRole('alert').filter({ hasText: /Your bag is saved/ })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Order received' })).toHaveCount(0);
     expect(captured).toHaveLength(1);
     expect(sessions).toEqual([]);
     await page.reload();
-    await expect(page.locator('input[name=payment][value=cash]')).toBeVisible();
+    await expect(page.locator('input[name=payment][value=cash_deposit]')).toBeVisible();
   });
 
   test('international checkout accepts address requirements and creates a shipping-quote order when no live rate exists', async ({
@@ -356,8 +390,8 @@ test.describe('isolated browser contract workflows with mocked provider boundari
     await mockOrder(page, captured);
     await addReservationProduct(page);
     await fillAddress(page, 'United States');
-    await expect(page.getByRole('radio', { name: /Cash in Libya/i })).toHaveCount(0);
-    await page.getByRole('button', { name: /Place Pending Shipping Order|Pay/i }).click();
+    await expect(page.locator('input[name=payment]')).toHaveCount(0);
+    await page.getByRole('button', { name: /Request a shipping quote/i }).click();
     await expect(page.getByRole('heading', { name: 'Order received' })).toBeVisible();
     expect(captured[0].shippingQuoteRequired).toBe(true);
     expect(captured[0].paymentPlan).toBe('pending_shipping_quote');
@@ -367,7 +401,14 @@ test.describe('isolated browser contract workflows with mocked provider boundari
     page,
   }) => {
     await page.goto('/teams-wholesale');
-    await expect(page.getByRole('heading', { name: 'Build your program.' })).toBeVisible();
+    await expect(
+      page.getByRole('heading', { level: 1, name: 'Outfit your team.', exact: true }),
+    ).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Start a team request' })).toHaveAttribute(
+      'href',
+      '#team-quote',
+    );
+    await expect(page.locator('#team-quote')).toBeVisible();
     await page.goto('/operations');
     await expect(page).toHaveURL(/\/account/);
     await page.goto('/team-locker/private-team');

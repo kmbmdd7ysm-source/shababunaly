@@ -1,3 +1,4 @@
+import BagOptions from '../components/shop/BagOptions';
 import type { ReactElement } from 'react';
 import { Link } from 'react-router-dom';
 import { useLanguage } from '../context/LanguageContext';
@@ -198,6 +199,7 @@ export default function CartPage(): ReactElement {
                             </div>
                           ) : null}
                           <CartReview item={item} />
+                          <BagOptions item={item} />
                           <div className="gw-line-controls">
                             {item.type === 'product' ? (
                               <QuantitySelector
@@ -285,8 +287,7 @@ export default function CartPage(): ReactElement {
                   <span>{pick({ en: 'Products total', ar: 'إجمالي المنتجات' })}</span>
                   <span>{format(subtotal, lang)}</span>
                 </p>
-                {capabilities.checkout &&
-                (capabilities.cod || capabilities.internationalQuote) &&
+                {(capabilities.checkout || capabilities.internationalQuote) &&
                 !items.some((i) => i.unavailable) ? (
                   <Link to="/checkout" className="gw-btn gw-btn--primary cc-cart-summary__checkout">
                     {cartCopy.checkout}

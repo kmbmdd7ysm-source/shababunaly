@@ -8,19 +8,30 @@ const clean = (value: unknown, max = 1000): string =>
     .trim()
     .slice(0, max);
 type ApiReq = { method?: string; headers?: Record<string, string | string[] | undefined> };
-type ApiRes = { setHeader: (n: string, v: string) => void; status: (c: number) => { json: (b: unknown) => unknown } };
+type ApiRes = {
+  setHeader: (n: string, v: string) => void;
+  status: (c: number) => { json: (b: unknown) => unknown };
+};
 const json = (res: ApiRes, status: number, body: unknown) => res.status(status).json(body);
 const authorized = (req: ApiReq) =>
   Boolean(process.env.CRON_SECRET) &&
   clean(req.headers?.authorization, 800) === `Bearer ${clean(process.env.CRON_SECRET, 500)}`;
 
 async function fetchRows(table: string, userId: string, foreign = 'user_id') {
-  try {
-    return await supabaseAdminRequest(
-      `/rest/v1/${table}?select=*&${foreign}=eq.${encodeURIComponent(userId)}&limit=1000`,
+  const sort =
+    table === 'organization_members'
+      ? 'organization_id'
+      : table === 'user_state'
+        ? 'user_id'
+        : 'id';
+  const rows: unknown[] = [];
+  for (;;) {
+    const page = await supabaseAdminRequest(
+      `/rest/v1/${table}?select=*&${foreign}=eq.${encodeURIComponent(userId)}&order=${sort}.asc&offset=${rows.length}&limit=1000`,
     );
-  } catch {
-    return [];
+    if (!Array.isArray(page)) throw new Error('privacy_export_source_failed');
+    rows.push(...page);
+    if (page.length < 1000) return rows;
   }
 }
 
@@ -31,6 +42,9 @@ async function upload(bucket: string, path: string, bytes: string | Uint8Array |
     `${base}/storage/v1/object/${encodeURIComponent(bucket)}/${encodedPath}`,
     {
       method: 'POST',
+      redirect: 'error',
+      signal: AbortSignal.timeout(15000),
+      cache: 'no-store',
       headers: {
         apikey: serviceKey,
         Authorization: `Bearer ${serviceKey}`,
@@ -106,16 +120,20 @@ export default async function handler(req: ApiReq, res: ApiRes) {
     let ready = 0;
     let failed = 0;
 
-    for (const request of (Array.isArray(requests) ? requests : []) as Array<Record<string, unknown>>) {
+    if (!Array.isArray(requests)) throw new Error('invalid_export_queue');
+    for (const request of requests) {
+      const userId = String(request.user_id || '');
+      const pathFilter = `/rest/v1/privacy_export_requests?id=eq.${encodeURIComponent(request.id)}&user_id=eq.${encodeURIComponent(userId)}`;
+      const claim = await supabaseAdminRequest(`${pathFilter}&status=eq.requested&select=id`, {
+        method: 'PATCH',
+        headers: { Prefer: 'return=representation' },
+        body: JSON.stringify({ status: 'processing', updated_at: new Date().toISOString() }),
+      });
+      // An overlapping run may have claimed this request after the queue read.
+      if (Array.isArray(claim) && claim.length === 0) continue;
+      if (!Array.isArray(claim) || claim[0]?.id !== request.id) throw new Error('claim_failed');
+      const processing = `${pathFilter}&status=eq.processing`;
       try {
-        const now = new Date().toISOString();
-        await supabaseAdminRequest(`/rest/v1/privacy_export_requests?id=eq.${request.id}`, {
-          method: 'PATCH',
-          headers: { Prefer: 'return=minimal' },
-          body: JSON.stringify({ status: 'processing', updated_at: now }),
-        });
-
-        const userId = String(request.user_id || '');
         const data = await buildExport(userId);
         const bytes = Buffer.from(JSON.stringify(data, null, 2));
         const assetId = randomUUID();
@@ -142,25 +160,29 @@ export default async function handler(req: ApiReq, res: ApiRes) {
           }),
         });
 
-        await supabaseAdminRequest(`/rest/v1/privacy_export_requests?id=eq.${request.id}`, {
+        if (!Array.isArray(assets) || assets[0]?.id !== assetId)
+          throw new Error('privacy_export_asset_missing');
+        const updated = await supabaseAdminRequest(`${processing}&select=id`, {
           method: 'PATCH',
-          headers: { Prefer: 'return=minimal' },
+          headers: { Prefer: 'return=representation' },
           body: JSON.stringify({
             status: 'ready',
-            export_asset_id: (Array.isArray(assets) ? (assets[0] as Record<string, unknown> | undefined)?.id : undefined) || assetId,
+            export_asset_id: assetId,
             expires_at: new Date(Date.now() + 7 * 86_400_000).toISOString(),
             error_message: null,
             updated_at: new Date().toISOString(),
           }),
         });
+        if (!Array.isArray(updated) || updated[0]?.id !== request.id)
+          throw new Error('privacy_export_confirmation_missing');
         ready += 1;
-      } catch (error: unknown) {
-        await supabaseAdminRequest(`/rest/v1/privacy_export_requests?id=eq.${request.id}`, {
+      } catch {
+        await supabaseAdminRequest(processing, {
           method: 'PATCH',
           headers: { Prefer: 'return=minimal' },
           body: JSON.stringify({
             status: 'failed',
-            error_message: clean((error && typeof error === 'object' && 'message' in error ? (error as { message?: unknown }).message : error) || error, 1000),
+            error_message: 'privacy_export_failed',
             updated_at: new Date().toISOString(),
           }),
         });
@@ -168,8 +190,13 @@ export default async function handler(req: ApiReq, res: ApiRes) {
       }
     }
 
-    return json(res, 200, { ok: true, processed: (Array.isArray(requests) ? requests : []).length, ready, failed });
-  } catch (error: unknown) {
-    return json(res, 503, { ok: false, error: clean((error && typeof error === 'object' && 'message' in error ? (error as { message?: unknown }).message : error) || error, 200) });
+    return json(res, 200, {
+      ok: true,
+      processed: ready + failed,
+      ready,
+      failed,
+    });
+  } catch {
+    return json(res, 503, { ok: false, error: 'privacy_queue_unavailable' });
   }
 }

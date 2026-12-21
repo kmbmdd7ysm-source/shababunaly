@@ -138,6 +138,7 @@ async function providerRequest({
     };
     if (idempotencyKey) headers['Idempotency-Key'] = idempotencyKey;
     const init: RequestInit = {
+      redirect: 'error',
       method,
       headers,
       signal: controller.signal,

@@ -1,3 +1,4 @@
+import { accountPrincipal, configured, store } from './_store.js';
 import crypto from 'node:crypto';
 import { applyApiHeaders, guardPublicPost } from './_request-security.js';
 import { deleteBlobJson, readBlobJson, writeBlobJson } from './_blob-store.js';
@@ -77,6 +78,7 @@ function safeMetadata(input: unknown): Record<string, unknown> {
     fullName: clean(source.fullName || source.full_name || source.display_name || source.name, 120),
     phone: clean(source.phone, 40),
     account_type: accountType,
+    ...(source.registration_notice === true ? { registration_notice: true } : {}),
     organization_name:
       accountType === 'organization'
         ? clean(source.organization_name || source.organizationName, 160)
@@ -86,6 +88,18 @@ function safeMetadata(input: unknown): Record<string, unknown> {
         ? organizationType
         : '',
   };
+}
+
+// Consent is persisted with the native account. A later sign-in retries a lost
+// response. The central record is idempotent and contains no credentials or email.
+async function registerNotice(account: Account) {
+  if (account.metadata?.registration_notice !== true || !configured()) return;
+  try {
+    await store('registration', { principal: accountPrincipal(account.id), consent: true });
+  } catch {
+    // An optional notification outage must never prevent sign-in.
+    return;
+  }
 }
 
 async function loadAccountByEmail(email: string): Promise<Account | null> {
@@ -205,6 +219,7 @@ export default async function handler(req: ApiReq, res: ApiRes) {
         throw error;
       }
       setSessionCookie(res, account);
+      await registerNotice(account);
       return res.status(201).json({ ok: true, data: sessionPayload(account) });
     }
 
@@ -217,6 +232,7 @@ export default async function handler(req: ApiReq, res: ApiRes) {
         return invalidCredentials(res);
       }
       setSessionCookie(res, account);
+      await registerNotice(account);
       return res.status(200).json({ ok: true, data: sessionPayload(account) });
     }
 

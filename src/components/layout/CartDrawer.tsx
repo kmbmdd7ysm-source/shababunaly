@@ -249,8 +249,7 @@ export default function CartDrawer(): ReactElement | null {
                 className="btn-primary block"
                 disabled={
                   items.some((item) => item.unavailable) ||
-                  !capabilities.checkout ||
-                  !(capabilities.cod || capabilities.internationalQuote)
+                  !(capabilities.checkout || capabilities.internationalQuote)
                 }
                 onClick={() => {
                   closeDrawer();

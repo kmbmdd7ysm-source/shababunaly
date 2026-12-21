@@ -1,3 +1,4 @@
+import { readQuarantinedBytes, scanError, scanVerdict } from './malware-scan-worker.js';
 import { getSupabaseAdminConfig, supabaseAdminRequest } from './_supabase-admin.js';
 import { applyApiHeaders } from './_request-security.js';
 
@@ -13,10 +14,16 @@ const clean = (value: unknown, max = 1000): string =>
     .trim()
     .slice(0, max);
 const json = (res: ApiRes, status: number, body: unknown) => res.status(status).json(body);
-const errorText = (error: unknown, max = 1000): string => clean(error instanceof Error ? error.message : error, max);
-const securityEvent = (severity: string, eventType: string, message: string, context: Record<string, unknown> = {}) =>
+const errorText = (error: unknown, max = 1000): string => scanError(error).slice(0, max);
+const securityEvent = (
+  severity: string,
+  eventType: string,
+  message: string,
+  context: Record<string, unknown> = {},
+) =>
   supabaseAdminRequest('/rest/v1/security_events', {
     method: 'POST',
+    redirect: 'error',
     headers: { Prefer: 'return=minimal' },
     body: JSON.stringify({
       severity,
@@ -43,16 +50,20 @@ const storageHeaders = (): Record<string, string> => {
   return { apikey: serviceKey, Authorization: `Bearer ${serviceKey}` };
 };
 async function download(row: Record<string, unknown>) {
-  const response = await fetch(objectUrl(row), { headers: storageHeaders(), cache: 'no-store' });
+  const response = await fetch(objectUrl(row), {
+    headers: storageHeaders(),
+    cache: 'no-store',
+    redirect: 'error',
+    signal: AbortSignal.timeout(15000),
+  });
   if (!response.ok) throw new Error(`storage_download_failed:${response.status}`);
-  const bytes = new Uint8Array(await response.arrayBuffer());
-  if (row.byte_size != null && bytes.byteLength !== Number(row.byte_size))
-    throw new Error('stored_file_size_mismatch');
-  return bytes;
+  return readQuarantinedBytes(response, row, true);
 }
 async function remove(row: Record<string, unknown>) {
   const response = await fetch(objectUrl(row), {
     method: 'DELETE',
+    redirect: 'error',
+    signal: AbortSignal.timeout(15000),
     headers: storageHeaders(),
     cache: 'no-store',
   });
@@ -94,22 +105,18 @@ async function scan(row: Record<string, unknown>, bytes: Buffer | Uint8Array) {
         'X-File-SHA256': clean(row.sha256, 64),
       },
       body: bytes as BodyInit,
+      redirect: 'error',
       signal: controller.signal,
       cache: 'no-store',
     });
     const data = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(`malware_scanner_rejected:${response.status}`);
-    const verdict = clean(
-      data.verdict || (data.clean === true ? 'clean' : data.infected === true ? 'infected' : ''),
-      40,
-    ).toLowerCase();
-    if (!['clean', 'infected'].includes(verdict))
-      throw new Error('malware_scanner_invalid_response');
+    const verdict = scanVerdict(data);
     const result = {
       verdict,
       provider: clean(data.provider || process.env.MALWARE_SCAN_PROVIDER || 'external', 120),
       reference: clean(data.reference || data.scanId || data.id, 240),
-      raw: data,
+      raw: { verdict },
     };
     clearTimeout(timeout);
     return result;
@@ -123,12 +130,14 @@ async function scan(row: Record<string, unknown>, bytes: Buffer | Uint8Array) {
 const update = (id: string, patch: Record<string, unknown>) =>
   supabaseAdminRequest(`/rest/v1/media_assets?id=eq.${encodeURIComponent(id)}`, {
     method: 'PATCH',
+    redirect: 'error',
     headers: { Prefer: 'return=minimal' },
     body: JSON.stringify(patch),
   });
 async function expire() {
   const rows = await supabaseAdminRequest(
     '/rest/v1/media_assets?select=*&scan_status=in.(quarantined,failed)&quarantine_expires_at=lte.now()&order=created_at.asc&limit=50',
+    { redirect: 'error' },
   );
   let expired = 0;
   let failed = 0;
@@ -164,6 +173,7 @@ export default async function handler(req: ApiReq, res: ApiRes) {
     const expiry = await expire();
     const rows = await supabaseAdminRequest(
       '/rest/v1/media_assets?select=*&scan_status=in.(quarantined,failed)&next_scan_at=lte.now()&scan_attempts=lt.5&order=created_at.asc&limit=10',
+      { redirect: 'error' },
     );
     let cleanCount = 0;
     let infectedCount = 0;
@@ -246,4 +256,3 @@ export const mediaWorkerInternals = Object.freeze({
   expire,
   errorText,
 });
-

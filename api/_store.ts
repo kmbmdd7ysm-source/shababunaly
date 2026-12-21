@@ -61,7 +61,18 @@ export function identity(req: Request, body: Row) {
   return { session: null, principal: 'guest:' + createHash('sha256').update(guest).digest('hex') };
 }
 export async function store(
-  path: 'checkout' | 'order' | 'history' | 'catalog' | 'inquiry' | 'provider-event',
+  path:
+    | 'registration'
+    | 'gift'
+    | 'bank-receipt'
+    | 'shipping-quote'
+    | 'checkout'
+    | 'order'
+    | 'history'
+    | 'catalog'
+    | 'inquiry'
+    | 'provider-event'
+    | 'provider-intent',
   body: Row,
 ): Promise<Row> {
   const secret = process.env.SHABABUNA_STORE_SECRET?.trim();
@@ -73,7 +84,7 @@ export async function store(
     body: JSON.stringify(body),
     cache: 'no-store',
     redirect: 'error',
-    signal: AbortSignal.timeout(18000),
+    signal: AbortSignal.timeout(path === 'registration' ? 3000 : 18000),
   });
   if (response.status === 404 && path === 'order') return { order: null };
   if (response.status === 409) throw new Error('order_conflict');

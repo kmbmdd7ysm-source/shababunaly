@@ -2,7 +2,8 @@
   position: relative;
   display: grid;
   align-items: end;
-  min-height: clamp(220px, 30svh, 360px);
+  min-height: clamp(154px, 23svh, 260px);
+  background: var(--sh-night);
   overflow: hidden;
   color: var(--sh-chalk);
 }
@@ -22,8 +23,8 @@
 .s2-shop-hero__shade {
   background: linear-gradient(
     to top,
-    color-mix(in srgb, var(--sh-night) 64%, transparent),
-    var(--sh-black-08) 110%
+    color-mix(in srgb, var(--sh-night) 78%, transparent),
+    var(--sh-black-22) 110%
   );
 }
 .s2-shop-hero__copy {
@@ -33,7 +34,7 @@
   max-width: 720px;
 }
 .s2-shop-hero h1 {
-  margin: 9px 0 14px;
+  margin: 6px 0 0;
   font-size: clamp(2rem, 4vw, 4.25rem);
   line-height: 0.9;
   letter-spacing: -0.065em;
@@ -50,7 +51,7 @@
 }
 
 .s2-plp-head {
-  padding: clamp(54px, 7vw, 96px) 0 30px;
+  padding: clamp(28px, 4vw, 60px) 0 26px;
   background: var(--sh-chalk);
 }
 .s2-plp-head .s2-container {
@@ -76,8 +77,11 @@
 
 .s2-category-banner {
   position: relative;
-  display: block;
-  min-height: clamp(280px, 34vw, 520px);
+  display: grid;
+  align-items: end;
+  min-height: clamp(158px, 24svh, 264px);
+  padding-block: 24px;
+  background: var(--sh-night);
   overflow: hidden;
   color: var(--sh-chalk);
 }
@@ -97,17 +101,19 @@
 .s2-category-banner__shade {
   background: linear-gradient(
     to top,
-    color-mix(in srgb, var(--sh-night) 50%, transparent),
-    transparent 55%
+    color-mix(in srgb, var(--sh-night) 82%, transparent),
+    var(--sh-black-22)
   );
 }
-.s2-category-banner strong {
-  position: absolute;
+.s2-category-banner .s2-container {
+  position: relative;
   z-index: 2;
-  inset-inline: var(--s2-gutter, 44px);
-  inset-block-end: 28px;
-  font-size: clamp(2rem, 4vw, 4.8rem);
-  letter-spacing: -0.045em;
+  width: 100%;
+  flex-wrap: wrap;
+  row-gap: 8px;
+}
+.s2-category-banner :is(.s2-plp-head__count, .s2-overline) {
+  color: inherit;
 }
 
 .s2-plp-toolbar-wrap {
@@ -210,6 +216,12 @@
   gap: 18px;
   overflow-x: auto;
   border-top: 1px solid var(--sh-black-06);
+}
+
+.s2-subcategory-row button {
+  flex: 0 0 auto;
+  min-inline-size: max-content;
+  scroll-snap-align: start;
 }
 
 .s2-ready-message {
@@ -403,13 +415,13 @@
 
 @media (max-width: 800px) {
   .s2-shop-hero {
-    min-height: 180px;
+    min-height: 144px;
   }
   .s2-shop-hero__copy {
     margin: 20px 18px;
   }
   .s2-plp-head {
-    padding-top: 42px;
+    padding-top: 26px;
   }
   .s2-plp-toolbar-wrap {
     top: 60px;
@@ -443,17 +455,9 @@
     overscroll-behavior-inline: contain;
     -webkit-overflow-scrolling: touch;
   }
-  .s2-subcategory-row button {
-    flex: 0 0 auto;
-    min-inline-size: max-content;
-    scroll-snap-align: start;
-  }
   .s2-category-banner {
-    min-height: 42svh;
-  }
-  .s2-category-banner strong {
-    inset-inline: 18px;
-    inset-block-end: 20px;
+    min-height: 156px;
+    padding-block: 20px;
   }
   .s2-plp {
     padding-top: 34px;

@@ -197,8 +197,11 @@ const orderApi = read('api/order-notification.ts');
 for (const source of [formApi, orderApi]) {
   has(source, 'guardPublicPost', 'public API security guard');
   has(source, 'formspree_not_configured', 'fail-closed Formspree configuration');
-  if (source.includes('https://formspree.io/f/'))
-    fail.push('Formspree runtime API still embeds a default endpoint');
+  for (const [literal] of source.matchAll(/https?:\/\/[^\s\x22\x27\x60]+/giu)) {
+    const endpoint = new URL(literal);
+    if (endpoint.hostname === 'formspree.io' && endpoint.pathname.startsWith('/f/'))
+      fail.push('Formspree runtime API still embeds a default endpoint');
+  }
 }
 
 has(orderApi, 'loadTrustedOrder', 'trusted order email notification');
@@ -208,7 +211,9 @@ for (const token of ['payment_expires_at', 'shipping_quote_expires_at', 'loadTru
   has(createSession, token, `payment session ${token}`);
 const checkout = read('src/pages/CheckoutPage.tsx');
 for (const token of [
-  'shippingRates',
+  'internationalRates: {}',
+  'capabilities.internationalQuote',
+  "shipping.status === 'quote_required'",
   'customOrder: stagedOrder',
   "deliveryProfile === 'international'",
 ])
@@ -239,8 +244,10 @@ if (
 if (hero.includes('YouTubeBackground') || /youtube|vimeo/i.test(hero))
   fail.push('Home hero must not embed third-party player chrome');
 const heroMediaMap = read('src/data/localHeroMedia.ts');
-if (/youtube(?:-nocookie)?\.com|vimeo\.com|i\.ytimg\.com/i.test(heroMediaMap))
-  fail.push('Hero video map must not use YouTube/Vimeo embeds or thumbnails');
+for (const [, asset] of heroMediaMap.matchAll(/['"`]([^'"`]+)['"`]/gu)) {
+  if (!/^\/media\/hero-videos\/[a-z-]+\.mp4$/u.test(asset))
+    fail.push('Hero video map may only use local MP4 renditions');
+}
 if (/\/media\/heroes\/|\/media\/official-brand\//u.test(heroMediaMap))
   fail.push('Hero video map still references legacy local fake-motion media');
 const filmUrls = [...heroMediaMap.matchAll(/\/media\/hero-videos\/[a-z-]+\.mp4/gmu)].map(

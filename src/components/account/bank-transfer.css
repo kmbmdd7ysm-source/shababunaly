@@ -1,0 +1,49 @@
+.sh-bank {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  margin: 24px 0;
+  overflow-wrap: anywhere;
+  padding: clamp(14px, 3vw, 24px);
+  border: 1px solid #8887;
+  border-radius: 14px;
+}
+.sh-bank h2 {
+  font-size: 1.3rem;
+  margin: 0;
+}
+.sh-bank dl div {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 6px;
+  padding-block: 8px;
+  border-block-end: 1px solid #8885;
+}
+.sh-bank dl dd {
+  margin: 0;
+  font-weight: 600;
+}
+.sh-bank p {
+  margin: 0;
+  white-space: pre-line;
+}
+.sh-bank form,
+.sh-bank label {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+.sh-bank input {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  background: transparent;
+  color: inherit;
+  border: 1px solid #8888;
+  border-radius: 6px;
+  padding: 10px;
+  font: inherit;
+  min-height: 44px;
+}

@@ -1,81 +1,176 @@
 import type { FormEvent, ReactElement } from 'react';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Seo from '../components/common/Seo';
 import TurnstileWidget from '../components/security/TurnstileWidget';
 import Icon from '../components/icons/Icon';
 import { useCommerce } from '../context/CommerceContext';
 import { useLanguage } from '../context/LanguageContext';
-import { sendFormspree } from '../services/formspree';
+import { useAuth } from '../context/AuthContext';
+import { giftRequest, type GiftOptions, type GiftStatus } from '../services/giftCards';
+import { GiftBalance, GiftFunding } from './GiftFunding';
 import '../styles/gift-cards.css';
 import '../styles/domain-forms.css';
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export default function GiftCardsPage(): ReactElement {
-  const { pick, lang } = useLanguage();
+  const { user } = useAuth();
   const { currency } = useCommerce();
-  const presets = useMemo(
-    () => (currency === 'LYD' ? [100, 200, 500, 1000] : [25, 50, 100, 200]),
-    [currency],
+  return (
+    <GiftBuilder
+      key={JSON.stringify([user?.id, currency])}
+      owner={user?.id ?? null}
+      email={user?.email ?? ''}
+      currency={currency}
+    />
   );
-  const [amount, setAmount] = useState(String(presets[1]));
+}
+function GiftBuilder({
+  owner,
+  email,
+  currency,
+}: {
+  owner: string | null;
+  email: string;
+  currency: string;
+}) {
+  const { pick, lang } = useLanguage();
+  const tr = (en: string, ar: string) => (lang === 'ar' ? ar : en);
+  const [options, setOptions] = useState<GiftOptions | null>(null);
+  const [amount, setAmount] = useState('');
+  const [reload, setReload] = useState(0);
+  const [self, setSelf] = useState(false);
   const [form, setForm] = useState({
     recipientName: '',
     recipientEmail: '',
     senderName: '',
-    senderEmail: '',
+    senderEmail: email,
     message: '',
     deliveryDate: '',
   });
   const [token, setToken] = useState('');
-  const [status, setStatus] = useState<'idle' | 'sending' | 'success' | 'error'>('idle');
+  const [attempt, setAttempt] = useState(0);
+  const [status, setStatus] = useState<'idle' | 'sending' | 'error'>('idle');
+  const [method, setMethod] = useState('cash');
+  const [failed, setFailed] = useState(false);
+  const [card, setCard] = useState<GiftStatus | null>(null);
+  const storage = 'shababuna:gift:reference:' + (owner || 'guest');
+  const last = useRef<{ details: string; operation: string } | null>(null);
+  const sending = useRef(false);
   useEffect(() => {
-    setAmount(String(presets[1]));
-  }, [presets]);
-  const numericAmount = Number(amount);
-  const validAmount =
-    Number.isFinite(numericAmount) &&
-    numericAmount > 0 &&
-    numericAmount <= (currency === 'LYD' ? 5000 : 1000);
+    let current = true;
+    setFailed(false);
+    void giftRequest<GiftOptions>({ action: 'options', currency })
+      .then((result) => {
+        if (!current) return;
+        if (!result.limit?.denominations?.length) throw new Error();
+        setOptions(result);
+        setAmount(
+          String((result.limit.denominations[1] ?? result.limit.denominations[0] ?? 0) / 100),
+        );
+      })
+      .catch(() => {
+        if (current) setFailed(true);
+      });
+    try {
+      const reference = sessionStorage.getItem(storage);
+      if (reference)
+        void giftRequest<GiftStatus>({ action: 'status', reference }, owner)
+          .then((value) => {
+            if (current) setCard(value);
+          })
+          .catch(() => {
+            if (current) setFailed(true);
+          });
+    } catch {
+      /* Storage is optional for active requests. */
+    }
+    return () => {
+      current = false;
+    };
+  }, [currency, owner, reload, storage]);
+  const presets = options?.limit.denominations.map((n) => n / 100) ?? [];
+  const minor = Math.round(Number(amount) * 100);
+  const validAmount = Boolean(
+    options?.issuing &&
+    /^\d+(?:\.\d{1,2})?$/.test(amount) &&
+    minor >= options.limit.min &&
+    minor <= options.limit.max &&
+    (options.custom || options.limit.denominations.includes(minor)),
+  );
   const valid =
     Boolean(token) &&
     validAmount &&
-    form.recipientName.trim().length >= 2 &&
-    EMAIL_RE.test(form.recipientEmail) &&
+    (self || (form.recipientName.trim().length >= 2 && EMAIL_RE.test(form.recipientEmail))) &&
     form.senderName.trim().length >= 2 &&
     EMAIL_RE.test(form.senderEmail);
-
   const update = (key: keyof typeof form, value: string) =>
     setForm((current) => ({ ...current, [key]: value }));
-
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (!valid || status === 'sending') return;
+    if (!valid || sending.current) return;
+    sending.current = true;
     setStatus('sending');
     try {
-      await sendFormspree(
+      const details = {
+        ...form,
+        ...(self ? { recipientName: form.senderName, recipientEmail: form.senderEmail } : {}),
+        amount: minor,
+        currency,
+        method,
+      };
+      const signature = JSON.stringify(details);
+      if (last.current?.details !== signature)
+        last.current = { details: signature, operation: crypto.randomUUID() };
+      const result = await giftRequest<GiftStatus>(
         {
+          action: 'request',
           formType: 'gift_card_request',
-          customerName: form.senderName.trim(),
-          customerEmail: form.senderEmail.trim(),
-          recipientName: form.recipientName.trim(),
-          recipientEmail: form.recipientEmail.trim(),
-          amount: numericAmount,
-          currency,
-          deliveryDate: form.deliveryDate || 'As soon as confirmed',
-          message: form.message.trim(),
-          language: lang,
           turnstileToken: token,
-          submittedAt: new Date().toISOString(),
+          details: { ...details, operation: last.current.operation },
         },
-        `Shababuna gift card · ${numericAmount} ${currency}`,
+        owner,
       );
-      setStatus('success');
+      if (
+        !/^GC-[A-F0-9]{16}$/.test(result.reference) ||
+        result.amount !== minor ||
+        result.currency !== currency
+      )
+        throw new Error();
+      setCard(result);
+      try {
+        sessionStorage.setItem(storage, result.reference);
+      } catch {
+        /* The reference remains visible. */
+      }
+      setStatus('idle');
     } catch {
       setStatus('error');
+      setToken('');
+      setAttempt((n) => n + 1);
+    } finally {
+      sending.current = false;
     }
   };
-
+  const reset = () => {
+    try {
+      sessionStorage.removeItem(storage);
+    } catch {
+      /* Optional on this device. */
+    }
+    last.current = null;
+    setToken('');
+    setCard(null);
+    setFailed(false);
+    setForm({
+      recipientName: '',
+      recipientEmail: '',
+      senderName: '',
+      senderEmail: email,
+      message: '',
+      deliveryDate: '',
+    });
+  };
   return (
     <>
       <Seo
@@ -93,220 +188,272 @@ export default function GiftCardsPage(): ReactElement {
             <b>{pick({ en: 'GIFT CARD', ar: 'بطاقة هدية' })}</b>
           </div>
           <div className="gc-hero__copy">
-            <p>{pick({ en: 'SHABABUNA GIFT CARDS', ar: 'بطاقات هدايا شبابنا' })}</p>
-            <h1>{pick({ en: 'Give them the game.', ar: 'أهديهم اللعبة.' })}</h1>
+            <h1>{pick({ en: 'Gift cards', ar: 'بطاقات الهدايا' })}</h1>
             <span>
               {pick({
-                en: 'Ask about gift card availability for a specific amount and date.',
-                ar: 'استفسر عن توفر بطاقة هدية بقيمة وتاريخ محددين.',
+                en: 'Choose an amount for yourself or someone else. Only verified payments activate cards.',
+                ar: 'اختر القيمة لك أو لشخص آخر. تُفعّل البطاقة بعد تأكيد الدفع.',
               })}
             </span>
           </div>
         </header>
 
-        <section className="gc-builder" aria-labelledby="gc-builder-title">
-          <div className="gc-builder__intro">
-            <p>01 / {pick({ en: 'Value', ar: 'القيمة' })}</p>
-            <h2 id="gc-builder-title">
-              {pick({ en: 'Choose an amount.', ar: 'اختر قيمة الهدية.' })}
-            </h2>
-            <div
-              className="gc-presets"
-              role="group"
-              aria-label={pick({ en: 'Gift card value', ar: 'قيمة بطاقة الهدية' })}
-            >
-              {presets.map((preset) => (
-                <button
-                  key={preset}
-                  type="button"
-                  className={Number(amount) === preset ? 'is-active' : ''}
-                  onClick={() => setAmount(String(preset))}
-                >
-                  {preset} {currency}
-                </button>
-              ))}
-            </div>
-            <label className="gc-custom-amount">
-              <span>{pick({ en: 'Custom amount', ar: 'قيمة مخصصة' })}</span>
-              <div>
-                <input
-                  inputMode="decimal"
-                  value={amount}
-                  onChange={(event) =>
-                    setAmount(event.target.value.replace(/[^0-9.]/g, '').slice(0, 8))
-                  }
-                />
-                <b>{currency}</b>
-              </div>
-              {!validAmount ? (
-                <small>
-                  {pick({
-                    en: 'Enter a valid gift-card value.',
-                    ar: 'أدخل قيمة صالحة لبطاقة الهدية.',
-                  })}
-                </small>
-              ) : null}
-            </label>
-            <div className="gc-trust">
-              <span>01</span>
-              <p>{pick({ en: 'Submit the gift-card request.', ar: 'أرسل طلب بطاقة الهدية.' })}</p>
-              <span>02</span>
-              <p>
-                {pick({
-                  en: 'Our team reviews availability.',
-                  ar: 'يراجع فريقنا إمكانية توفير البطاقة.',
-                })}
-              </p>
-              <span>03</span>
-              <p>
-                {pick({
-                  en: 'Wait for confirmation before making any payment.',
-                  ar: 'انتظر التأكيد قبل إجراء أي دفعة.',
-                })}
-              </p>
-            </div>
+        <div className="gc-tools">
+          <GiftBalance />
+          {failed && (
+            <p role="alert">
+              {tr('Could not refresh gift card details.', 'تعذر تحديث بيانات بطاقات الهدايا.')}{' '}
+              <button className="gc-retry" type="button" onClick={() => setReload((n) => n + 1)}>
+                {tr('Retry', 'إعادة المحاولة')}
+              </button>
+            </p>
+          )}
+        </div>
+        {card ? (
+          <div className="gc-issued">
+            <GiftFunding card={card} owner={owner} setCard={setCard} done={reset} />
           </div>
-
-          <form
-            className="gc-form"
-            onSubmit={(event) => {
-              void submit(event);
-            }}
-            noValidate
-          >
-            {status === 'success' ? (
-              <div className="gc-success" role="status">
-                <span>✓</span>
-                <h2>
-                  {pick({ en: 'Gift-card request received.', ar: 'تم استلام طلب بطاقة الهدية.' })}
+        ) : options?.issuing ? (
+          <>
+            {' '}
+            <section className="gc-builder" aria-labelledby="gc-builder-title">
+              <div className="gc-builder__intro">
+                <p>01 / {pick({ en: 'Value', ar: 'القيمة' })}</p>
+                <h2 id="gc-builder-title">
+                  {pick({ en: 'Choose an amount.', ar: 'اختر قيمة الهدية.' })}
                 </h2>
-                <p>
-                  {pick({
-                    en: 'We received your inquiry. No payment or gift balance has been issued.',
-                    ar: 'استلمنا استفسارك. لم تُخصم أي دفعة ولم يصدر رصيد هدية.',
-                  })}
-                </p>
-              </div>
-            ) : (
-              <>
-                <div className="gc-form__head">
-                  <p>02 / {pick({ en: 'Recipient', ar: 'المستلم' })}</p>
-                  <h2>{pick({ en: 'Make it personal.', ar: 'خلّيها شخصية.' })}</h2>
-                </div>
-                <div className="field-row">
-                  <label className="field gc-field" data-field="recipient-name">
-                    <span className="field__label">
-                      {pick({ en: 'Recipient name', ar: 'اسم المستلم' })}
-                    </span>
-                    <div className="field__control gc-field-control">
-                      <Icon name="user" size={20} />
-                      <input
-                        required
-                        value={form.recipientName}
-                        onChange={(e) => update('recipientName', e.target.value)}
-                        autoComplete="name"
-                      />
-                    </div>
-                  </label>
-                  <label className="field gc-field" data-field="recipient-email">
-                    <span className="field__label">
-                      {pick({ en: 'Recipient email', ar: 'بريد المستلم' })}
-                    </span>
-                    <div className="field__control field__control--latin gc-field-control">
-                      <Icon name="mail" size={20} />
-                      <input
-                        required
-                        type="email"
-                        value={form.recipientEmail}
-                        onChange={(e) => update('recipientEmail', e.target.value)}
-                        autoComplete="email"
-                      />
-                    </div>
-                  </label>
-                </div>
-                <div className="field-row">
-                  <label className="field gc-field" data-field="sender-name">
-                    <span className="field__label">{pick({ en: 'Your name', ar: 'اسمك' })}</span>
-                    <div className="field__control gc-field-control">
-                      <Icon name="user" size={20} />
-                      <input
-                        required
-                        value={form.senderName}
-                        onChange={(e) => update('senderName', e.target.value)}
-                        autoComplete="name"
-                      />
-                    </div>
-                  </label>
-                  <label className="field gc-field" data-field="sender-email">
-                    <span className="field__label">{pick({ en: 'Your email', ar: 'بريدك' })}</span>
-                    <div className="field__control field__control--latin gc-field-control">
-                      <Icon name="mail" size={20} />
-                      <input
-                        required
-                        type="email"
-                        value={form.senderEmail}
-                        onChange={(e) => update('senderEmail', e.target.value)}
-                        autoComplete="email"
-                      />
-                    </div>
-                  </label>
-                </div>
-                <label className="field gc-field" data-field="delivery-date">
-                  <span className="field__label">
-                    {pick({ en: 'Delivery date (optional)', ar: 'تاريخ الإرسال (اختياري)' })}
-                  </span>
-                  <div className="field__control field__control--latin gc-field-control gc-field-control--date">
-                    <Icon name="calendar" size={20} />
-                    <input
-                      type="date"
-                      min={new Date().toISOString().slice(0, 10)}
-                      value={form.deliveryDate}
-                      onChange={(e) => update('deliveryDate', e.target.value)}
-                    />
-                  </div>
-                </label>
-                <label className="field gc-field" data-field="gift-message">
-                  <span className="field__label">
-                    {pick({ en: 'Gift message (optional)', ar: 'رسالة الهدية (اختياري)' })}
-                  </span>
-                  <div className="field__control field__control--textarea gc-field-control gc-field-control--textarea">
-                    <Icon name="message" size={20} />
-                    <textarea
-                      rows={4}
-                      maxLength={320}
-                      value={form.message}
-                      onChange={(e) => update('message', e.target.value)}
-                    />
-                  </div>
-                </label>
-                <TurnstileWidget onToken={setToken} language={lang} optionalWhenUnconfigured />
-                {status === 'error' ? (
-                  <p className="form-error" role="alert">
-                    {pick({
-                      en: 'The request could not be sent. Check the details and try again.',
-                      ar: 'تعذر إرسال الطلب. راجع البيانات وحاول مرة أخرى.',
-                    })}
-                  </p>
-                ) : null}
-                <button
-                  type="submit"
-                  className="gc-submit"
-                  disabled={!valid || status === 'sending'}
+                <div
+                  className="gc-presets"
+                  role="group"
+                  aria-label={pick({ en: 'Gift card value', ar: 'قيمة بطاقة الهدية' })}
                 >
-                  {status === 'sending'
-                    ? pick({ en: 'Sending…', ar: 'جارٍ الإرسال…' })
-                    : pick({ en: 'Request gift card', ar: 'اطلب بطاقة الهدية' })}
-                </button>
-                <p className="gc-form__note">
-                  {pick({
-                    en: 'This is an availability inquiry. No payment or gift balance is created.',
-                    ar: 'هذا استفسار عن توفر البطاقة. لا يتم الدفع أو إصدار أي رصيد.',
-                  })}
-                </p>
-              </>
-            )}
-          </form>
-        </section>
+                  {presets.map((preset) => (
+                    <button
+                      key={preset}
+                      aria-pressed={Number(amount) === preset}
+                      type="button"
+                      className={Number(amount) === preset ? 'is-active' : ''}
+                      onClick={() => setAmount(String(preset))}
+                    >
+                      {preset} {currency}
+                    </button>
+                  ))}
+                </div>
+                {options.custom && (
+                  <label className="gc-custom-amount">
+                    <span>{pick({ en: 'Custom amount', ar: 'قيمة مخصصة' })}</span>
+                    <div>
+                      <input
+                        inputMode="decimal"
+                        value={amount}
+                        onChange={(event) =>
+                          setAmount(event.target.value.replace(/[^0-9.]/g, '').slice(0, 10))
+                        }
+                      />
+                      <b>{currency}</b>
+                    </div>
+                    {!validAmount ? (
+                      <small>
+                        {pick({
+                          en: 'Enter a valid gift-card value.',
+                          ar: 'أدخل قيمة صالحة لبطاقة الهدية.',
+                        })}
+                      </small>
+                    ) : null}
+                  </label>
+                )}
+
+                <div className="gc-trust">
+                  <span>01</span>
+                  <p>
+                    {tr(
+                      'Pay in cash or use a listed transfer option.',
+                      'ادفع نقداً أو اختر التحويل المصرفي عند توفره.',
+                    )}
+                  </p>
+                  <span>02</span>
+                  <p>
+                    {tr(
+                      'Our team verifies payment and delivers the code privately.',
+                      'نتحقق من الدفع ونسلّم الرمز بشكل خاص.',
+                    )}
+                  </p>
+                  {options.basisPoints > 0 && options.redeeming && (
+                    <>
+                      <span>03</span>
+                      <p>
+                        <bdi>{options.basisPoints / 100}%</bdi>{' '}
+                        {tr(
+                          'off eligible retail items paid by gift card. Delivery fees are excluded.',
+                          'خصم على الجزء المدفوع بالبطاقة من منتجات التجزئة المؤهلة. لا يشمل التوصيل.',
+                        )}
+                      </p>
+                    </>
+                  )}
+                </div>
+              </div>
+              <form className="gc-form" onSubmit={(event) => void submit(event)}>
+                <fieldset disabled={status === 'sending'}>
+                  {' '}
+                  <div className="gc-form__head">
+                    <p>02 / {pick({ en: 'Recipient', ar: 'المستلم' })}</p>
+                    <h2>{pick({ en: 'Make it personal.', ar: 'خلّيها شخصية.' })}</h2>
+                  </div>
+                  <label className="gc-self">
+                    <input
+                      type="checkbox"
+                      checked={self}
+                      onChange={(e) => setSelf(e.target.checked)}
+                    />
+                    {tr('For myself', 'البطاقة لي')}
+                  </label>
+                  {!self && (
+                    <div className="field-row">
+                      <label className="field gc-field" data-field="recipient-name">
+                        <span className="field__label">
+                          {pick({ en: 'Recipient name', ar: 'اسم المستلم' })}
+                        </span>
+                        <div className="field__control gc-field-control">
+                          <Icon name="user" size={20} />
+                          <input
+                            required
+                            maxLength={120}
+                            value={form.recipientName}
+                            onChange={(e) => update('recipientName', e.target.value)}
+                            autoComplete="name"
+                          />
+                        </div>
+                      </label>
+                      <label className="field gc-field" data-field="recipient-email">
+                        <span className="field__label">
+                          {pick({ en: 'Recipient email', ar: 'بريد المستلم' })}
+                        </span>
+                        <div className="field__control field__control--latin gc-field-control">
+                          <Icon name="mail" size={20} />
+                          <input
+                            required
+                            type="email"
+                            value={form.recipientEmail}
+                            onChange={(e) => update('recipientEmail', e.target.value)}
+                            autoComplete="email"
+                          />
+                        </div>
+                      </label>
+                    </div>
+                  )}
+                  <div className="field-row">
+                    <label className="field gc-field" data-field="sender-name">
+                      <span className="field__label">{pick({ en: 'Your name', ar: 'اسمك' })}</span>
+                      <div className="field__control gc-field-control">
+                        <Icon name="user" size={20} />
+                        <input
+                          required
+                          maxLength={120}
+                          value={form.senderName}
+                          onChange={(e) => update('senderName', e.target.value)}
+                          autoComplete="name"
+                        />
+                      </div>
+                    </label>
+                    <label className="field gc-field" data-field="sender-email">
+                      <span className="field__label">
+                        {pick({ en: 'Your email', ar: 'بريدك' })}
+                      </span>
+                      <div className="field__control field__control--latin gc-field-control">
+                        <Icon name="mail" size={20} />
+                        <input
+                          required
+                          type="email"
+                          value={form.senderEmail}
+                          readOnly={Boolean(email)}
+                          onChange={(e) => update('senderEmail', e.target.value)}
+                          autoComplete="email"
+                        />
+                      </div>
+                    </label>
+                  </div>
+                  <label className="field gc-field" data-field="delivery-date">
+                    <span className="field__label">
+                      {pick({
+                        en: 'Preferred delivery date (optional)',
+                        ar: 'تاريخ الإرسال المفضّل (اختياري)',
+                      })}
+                    </span>
+                    <div className="field__control field__control--latin gc-field-control gc-field-control--date">
+                      <Icon name="calendar" size={20} />
+                      <input
+                        type="date"
+                        min={new Date().toISOString().slice(0, 10)}
+                        value={form.deliveryDate}
+                        onChange={(e) => update('deliveryDate', e.target.value)}
+                      />
+                    </div>
+                  </label>
+                  <label className="field gc-field" data-field="gift-message">
+                    <span className="field__label">
+                      {pick({ en: 'Gift message (optional)', ar: 'رسالة الهدية (اختياري)' })}
+                    </span>
+                    <div className="field__control field__control--textarea gc-field-control gc-field-control--textarea">
+                      <Icon name="message" size={20} />
+                      <textarea
+                        rows={3}
+                        maxLength={320}
+                        value={form.message}
+                        onChange={(e) => update('message', e.target.value)}
+                      />
+                    </div>
+                  </label>
+                  <label className="gc-method">
+                    {tr('Funding method', 'طريقة التمويل')}
+                    <select value={method} onChange={(e) => setMethod(e.target.value)}>
+                      <option value="cash">{tr('Cash', 'نقداً')}</option>
+                      {options.bankAvailable && (
+                        <option value="bank_transfer">{tr('Bank Transfer', 'حوالة مصرفية')}</option>
+                      )}
+                    </select>
+                  </label>
+                  <TurnstileWidget
+                    onToken={setToken}
+                    key={attempt}
+                    language={lang}
+                    optionalWhenUnconfigured
+                  />
+                  {status === 'error' ? (
+                    <p className="form-error" role="alert">
+                      {pick({
+                        en: 'The request could not be sent. Check the details and try again.',
+                        ar: 'تعذر إرسال الطلب. راجع البيانات وحاول مرة أخرى.',
+                      })}
+                    </p>
+                  ) : null}
+                  <button
+                    type="submit"
+                    className="gc-submit"
+                    disabled={!valid || status === 'sending'}
+                  >
+                    {status === 'sending'
+                      ? pick({ en: 'Sending…', ar: 'جارٍ الإرسال…' })
+                      : pick({ en: 'Request funding', ar: 'أرسل طلب التمويل' })}
+                  </button>
+                  <p className="gc-form__note">
+                    {tr(
+                      'Submitting this request does not charge you. Keep your reference for payment.',
+                      'لا تُخصم أي قيمة بمجرد الطلب. احتفظ بالمرجع للدفع.',
+                    )}
+                  </p>
+                </fieldset>
+              </form>
+            </section>
+          </>
+        ) : (
+          !failed && (
+            <p className="gc-tools" role="status">
+              {options
+                ? tr('New cards are temporarily unavailable.', 'إصدار بطاقات جديدة متوقف مؤقتاً.')
+                : tr('Loading options…', 'جارٍ تحميل الخيارات…')}
+            </p>
+          )
+        )}
       </div>
     </>
   );

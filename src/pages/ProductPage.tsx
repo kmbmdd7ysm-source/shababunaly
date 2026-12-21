@@ -161,9 +161,12 @@ export default function ProductPage(): ReactElement {
   const reservationAvailable = matchedVariant
     ? matchedVariant.availabilityState === 'preorder'
     : product.reservationAvailable === true;
-  const browsing = !capabilities.cart || product.legacyLha === true || product.displayOnly === true;
+  const stockPending =
+    capabilities.cart && (product.displayOnly === true || product.legacyLha === true);
+  const browsing = !capabilities.cart || stockPending;
   const comingSoon = product.comingSoon === true || product.status === 'coming_soon';
   const soldOut =
+    !stockPending &&
     product.displayOnly !== true &&
     product.quoteOnly !== true &&
     !comingSoon &&
@@ -288,8 +291,8 @@ export default function ProductPage(): ReactElement {
   const related = relatedProducts(product) as CatalogProduct[];
   const shippingCopy = reservationAvailable
     ? pick({
-        en: 'Order now by reservation. Size availability and delivery timing are confirmed by Shababuna.',
-        ar: 'اطلب الآن بالحجز. يؤكد شبابنا توفر المقاس وموعد التسليم.',
+        en: 'We’ll confirm your size and delivery date.',
+        ar: 'سنؤكد المقاس وموعد التسليم.',
       })
     : showReady
       ? pick({
@@ -307,8 +310,8 @@ export default function ProductPage(): ReactElement {
               ar: 'التوصيل المتوقع داخل ليبيا · 14–18 يومًا.',
             })
           : pick({
-              en: 'International delivery is confirmed after checkout.',
-              ar: 'يتم تأكيد الشحن الدولي بعد تسجيل الطلب.',
+              en: 'Request a shipping quote at checkout.',
+              ar: 'اطلب عرض سعر للشحن عند إتمام الطلب.',
             });
 
   const featureList = asFeatureList(product, lang);
@@ -362,10 +365,7 @@ export default function ProductPage(): ReactElement {
         type="product"
       />
 
-      <div
-        className="pdx-page"
-        data-compact={reservationAvailable && !isLha && !canUseAdvancedViewer ? 'true' : undefined}
-      >
+      <div className="pdx-page">
         <div className="pdx-breadcrumb">
           <Breadcrumbs items={crumbs} />
         </div>
@@ -418,7 +418,7 @@ export default function ProductPage(): ReactElement {
                     >
                       ›
                     </button>
-                    <span className="pdx-gallery-count">
+                    <span className="pdx-gallery-count" dir="ltr">
                       {activeImg + 1} / {gallery.length}
                     </span>
                   </>
@@ -435,6 +435,7 @@ export default function ProductPage(): ReactElement {
                       key={`${src}-${imageIndex}`}
                       type="button"
                       className={imageIndex === activeImg ? 'is-active' : ''}
+                      aria-pressed={imageIndex === activeImg}
                       onClick={() => setActiveImg(imageIndex)}
                       aria-label={pick({
                         en: `Show image ${imageIndex + 1}`,
@@ -486,8 +487,12 @@ export default function ProductPage(): ReactElement {
                       height="34"
                     />
                   </div>
-                  <h1 id="pdx-product-title">{shareTitle}</h1>
-                  {selectedColor ? (
+                  <h1 id="pdx-product-title">
+                    <bdi>{shareTitle}</bdi>
+                  </h1>
+                  {selectedColor &&
+                  (!purchasable || (colors.length === 1 && reservationAvailable)) &&
+                  selectedColor.key !== 'listed-colorway' ? (
                     <p className="pdx-color-name">
                       {pick(selectedColor.name || { en: selectedColor.key, ar: selectedColor.key })}
                     </p>
@@ -517,17 +522,19 @@ export default function ProductPage(): ReactElement {
               <div className="pdx-status-row">
                 {browsing && !soldOut && !quoteOnly && !comingSoon ? (
                   <span role="status">
-                    {pick({
-                      en: 'Preview only. Ordering is currently closed.',
-                      ar: 'للعرض فقط. الطلبات متوقفة حالياً.',
-                    })}
+                    {stockPending
+                      ? pick({ en: 'Awaiting stock confirmation', ar: 'بانتظار تأكيد المخزون' })
+                      : pick({
+                          en: 'Preview only. Ordering is currently closed.',
+                          ar: 'للعرض فقط. الطلبات متوقفة حالياً.',
+                        })}
                   </span>
                 ) : !browsing && reservationAvailable ? (
                   <span className="pdx-ready">
                     <i className="ready-dot" />
                     {pick({ en: 'Available by reservation', ar: 'متوفر بالحجز' })}
                   </span>
-                ) : showReady ? (
+                ) : showReady && !soldOut && !comingSoon && !quoteOnly ? (
                   <span className="pdx-ready">
                     <i className="ready-dot" />
                     {pick({ en: 'Verified stock in Libya', ar: 'مخزون موثق داخل ليبيا' })}
@@ -541,21 +548,11 @@ export default function ProductPage(): ReactElement {
                 ) : null}
               </div>
 
-              <p className="pdx-description">
-                {product.editorialDescription === true
-                  ? pick(product.description as { en?: string; ar?: string })
-                  : browsing && reservationAvailable
-                    ? pick({
-                        en: 'Explore this basketball shoe and save it to your favourites.',
-                        ar: 'تعرّف على حذاء كرة السلة واحفظه في المفضلة.',
-                      })
-                    : reservationAvailable
-                      ? pick({
-                          en: `${String(product.brand || '')} basketball product available by reservation through Shababuna.`,
-                          ar: `منتج كرة سلة من ${String(product.brand || '')} متوفر بالحجز عبر شبابنا.`,
-                        })
-                      : pick(product.description as { en?: string; ar?: string })}
-              </p>
+              {product.description ? (
+                <p className="pdx-description">
+                  {pick(product.description as { en?: string; ar?: string })}
+                </p>
+              ) : null}
             </div>
 
             {purchasable && Boolean(product.wholesaleAvailable) ? (
@@ -706,12 +703,6 @@ export default function ProductPage(): ReactElement {
 
             {quoteOnly && !comingSoon ? (
               <div className="pdx-quote">
-                <p>
-                  {pick({
-                    en: 'Request the final price to place this order.',
-                    ar: 'اطلب السعر النهائي لتسجيل الطلب.',
-                  })}
-                </p>
                 <Link
                   to={`/teams-wholesale?product=${encodeURIComponent(String(product.slug || ''))}#team-quote`}
                   className="pdx-add"
@@ -742,12 +733,14 @@ export default function ProductPage(): ReactElement {
                   onClick={() => wishlist.toggle(product.id)}
                 >
                   <Icon name="heart" size={20} />{' '}
-                  {pick({ en: 'Save for later', ar: 'احفظه لاحقاً' })}
+                  {wishlist.has(product.id)
+                    ? pick({ en: 'Remove from favorites', ar: 'إزالة من المفضلة' })
+                    : pick({ en: 'Save for later', ar: 'احفظه لاحقاً' })}
                 </button>
               </div>
             ) : null}
 
-            {!comingSoon ? (
+            {purchasable ? (
               <div className="pdx-delivery">
                 <strong>
                   {reservationAvailable

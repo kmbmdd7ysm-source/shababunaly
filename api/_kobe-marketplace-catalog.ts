@@ -38,7 +38,23 @@ export type MarketplaceCatalogItem = {
   alt: { en: string; ar: string };
 };
 
-const SHOE_SIZES = ['7', '7.5', '8', '8.5', '9', '9.5', '10', '10.5', '11', '11.5', '12', '12.5', '13', '14', '15'];
+const SHOE_SIZES = [
+  '7',
+  '7.5',
+  '8',
+  '8.5',
+  '9',
+  '9.5',
+  '10',
+  '10.5',
+  '11',
+  '11.5',
+  '12',
+  '12.5',
+  '13',
+  '14',
+  '15',
+];
 const SOURCE_COLOR = {
   key: 'marketplace-listed',
   name: { en: 'Marketplace listed colorway', ar: 'لون الإصدار المعروض في السوق' },
@@ -69,8 +85,7 @@ const STOCKX_QUERY: Record<number, string> = {
   12: 'Kobe A.D.',
 };
 
-const BOT_UA =
-  'Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)';
+const BOT_UA = 'Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)';
 
 const GOAT_ALGOLIA_APP_ID = '2FWOTDVM2O';
 // GOAT's search-only key is public client configuration; if it changes, HTML scraping remains the fallback.
@@ -114,15 +129,19 @@ const normalizeTitle = (value: string): string =>
     .trim();
 
 const normalizeImage = (value: string): string => {
-  const raw = decode(value).replace(/^["']|["']$/g, '').trim();
+  const raw = decode(value)
+    .replace(/^["']|["']$/g, '')
+    .trim();
   if (!raw) return '';
   const candidate = raw.startsWith('//') ? `https:${raw}` : raw;
   try {
     const url = new URL(candidate);
     if (url.protocol !== 'https:') return '';
     const host = url.hostname.toLowerCase();
-    if (host !== 'image.goat.com' && host !== 'images.stockx.com' && !host.endsWith('.stockx.com')) return '';
-    if (host === 'image.goat.com' && !url.searchParams.has('width')) url.searchParams.set('width', '1200');
+    if (host !== 'image.goat.com' && host !== 'images.stockx.com' && !host.endsWith('.stockx.com'))
+      return '';
+    if (host === 'image.goat.com' && !url.searchParams.has('width'))
+      url.searchParams.set('width', '1200');
     return url.toString();
   } catch {
     return '';
@@ -133,8 +152,8 @@ const isSeriesTitle = (title: string, series: number): boolean => {
   const value = title.toLowerCase().replace(/[.\-_/]+/g, ' ');
   if (!value.includes('kobe')) return false;
   if (series === 12) return /\bkobe\s+(?:a\s*d|ad|a d|nxt|exodus)\b/i.test(value);
-  return new RegExp(`\\bkobe\\s*(?:x|${series})\\b`, 'i').test(value) ||
-    (series === 10 && /\bkobe\s*x\b/i.test(value));
+  if (series === 10 && /\bkobe\s*x\b/i.test(value)) return true;
+  return new RegExp(`\\bkobe\\s*${series}\\b`, 'i').test(value);
 };
 
 const pickNearby = (chunk: string, patterns: RegExp[]): string => {
@@ -145,16 +164,42 @@ const pickNearby = (chunk: string, patterns: RegExp[]): string => {
   return '';
 };
 
+// A listing can contain adjacent cards with different colors and style IDs.
+// Prefer the current card's metadata over the first match in the page window.
+const goatListing = (html: string, index: number): string => {
+  const before = html.slice(Math.max(0, index - 2200), index);
+  const after = html.slice(index, index + 3600);
+  const card = Array.from(before.matchAll(/<\/?(?:article|li)\b[^>]*>/gi)).at(-1);
+  if (card && !card[0].startsWith('</')) {
+    return before.slice(card.index) + after.split(/<\/?(?:article|li)\b/i, 1)[0];
+  }
+  // Without a card wrapper, retain sibling image and SKU fields until
+  // the next product link. Never take the previous anchor's metadata.
+  const link = before.match(/<a\b[^>]*$/i);
+  if (link) {
+    return link[0] + after.split(/<a\b[^>]*\bhref\s*=\s*["'][^"']*\/sneakers\//i, 1)[0];
+  }
+  // Embedded product lists may consist of adjacent JSON objects.
+  const prefix = before.split(/}\s*,\s*{/).at(-1) ?? '';
+  return prefix + after.split(/}\s*,\s*{/, 1)[0];
+};
+
 const extractGoat = (htmlInput: string, series: number): MarketplaceCatalogItem[] => {
   const html = decode(htmlInput);
   const urls = new Map<string, { title: string; image: string; sku: string }>();
-  const linkPattern = /(?:https?:\/\/www\.goat\.com)?\/sneakers\/([a-z0-9][a-z0-9-]{2,})(?=["'\\?#<\s]|$)/gi;
+  const linkPattern =
+    /(?:https?:\/\/www\.goat\.com)?\/sneakers\/([a-z0-9][a-z0-9-]{2,})(?=["'\\?#<\s]|$)/gi;
 
   for (const match of html.matchAll(linkPattern)) {
     const slug = String(match[1] || '');
-    if (!slug || slug.startsWith('silhouette-') || ['sneakers', 'brand', 'collections'].includes(slug)) continue;
+    if (
+      !slug ||
+      slug.startsWith('silhouette-') ||
+      ['sneakers', 'brand', 'collections'].includes(slug)
+    )
+      continue;
     const index = match.index || 0;
-    const chunk = html.slice(Math.max(0, index - 2200), Math.min(html.length, index + 3600));
+    const chunk = goatListing(html, index);
 
     let title = pickNearby(chunk, [
       /"name"\s*:\s*"([^"]*Kobe[^"]*)"/i,
@@ -163,7 +208,12 @@ const extractGoat = (htmlInput: string, series: number): MarketplaceCatalogItem[
       /aria-label=["']([^"']*Kobe[^"']*)["']/i,
     ]);
     if (!title) {
-      const anchor = chunk.match(new RegExp(`<a[^>]+href=["'][^"']*\\/sneakers\\/${slug}[^"']*["'][^>]*>([\\s\\S]{0,900}?)<\\/a>`, 'i'));
+      const anchor = chunk.match(
+        new RegExp(
+          `<a[^>]+href=["'][^"']*\\/sneakers\\/${slug}[^"']*["'][^>]*>([\\s\\S]{0,900}?)<\\/a>`,
+          'i',
+        ),
+      );
       title = anchor?.[1] ? plain(anchor[1]) : '';
     }
     title = normalizeTitle(title);
@@ -222,12 +272,11 @@ const extractStockX = (htmlInput: string, series: number): MarketplaceCatalogIte
         /alt=["']([^"']*Kobe[^"']*)["']/i,
       ]),
     );
-    const modelHint = pickNearby(chunk, [
-      /"(?:model|modelName)"\s*:\s*"([^"]+)"/i,
-    ]);
-    const modelMatches = series === 12
-      ? /\bkobe\s*(?:a\s*d|ad)\b/i.test(modelHint)
-      : new RegExp(`\\bkobe\\s*${series}\\b`, 'i').test(modelHint);
+    const modelHint = pickNearby(chunk, [/"(?:model|modelName)"\s*:\s*"([^"]+)"/i]);
+    const modelMatches =
+      series === 12
+        ? /\bkobe\s*(?:a\s*d|ad)\b/i.test(modelHint)
+        : new RegExp(`\\bkobe\\s*${series}\\b`, 'i').test(modelHint);
     if (!isSeriesTitle(title, series) && !modelMatches) continue;
 
     const imageRaw = pickNearby(chunk, [
@@ -314,7 +363,9 @@ const toCatalogItem = ({
     sourceSku,
     kobeSeries: seriesLabel,
     tags: ['Kobe', 'Nike Kobe', 'Nike', marketplace, seriesLabel, title],
-    keywords: ['Kobe', 'basketball shoes', 'Nike', marketplace, seriesLabel, sourceSku].filter(Boolean),
+    keywords: ['Kobe', 'basketball shoes', 'Nike', marketplace, seriesLabel, sourceSku].filter(
+      Boolean,
+    ),
     alt: {
       en: `${title} — ${marketplace} product image`,
       ar: `${title} — صورة المنتج من ${marketplace}`,
@@ -378,10 +429,11 @@ const fetchGoatAlgoliaPage = async (
 };
 
 const goatHitToCatalogItem = (
-  hit: GoatAlgoliaHit,
+  hit: GoatAlgoliaHit | null | undefined,
   series: number,
 ): MarketplaceCatalogItem | null => {
-  const title = normalizeTitle(String(hit.name || ''));
+  if (!hit || typeof hit.name !== 'string') return null;
+  const title = normalizeTitle(hit.name);
   if (!title || !isSeriesTitle(title, series)) return null;
   const brand = String(hit.brand_name || '').toLowerCase();
   if (brand && brand !== 'nike') return null;
@@ -410,7 +462,9 @@ const fetchGoatAlgoliaSeries = async (series: number): Promise<MarketplaceCatalo
   const remaining =
     pageCount > 1
       ? await Promise.all(
-          Array.from({ length: pageCount - 1 }, (_, index) => fetchGoatAlgoliaPage(series, index + 1)),
+          Array.from({ length: pageCount - 1 }, (_, index) =>
+            fetchGoatAlgoliaPage(series, index + 1),
+          ),
         )
       : [];
   const hits = [firstPage, ...remaining.filter(Boolean)].flatMap((page) =>
@@ -465,7 +519,9 @@ export const fetchHtml = async (url: string): Promise<string> => {
 const canonicalKey = (item: MarketplaceCatalogItem): string => {
   const sku = item.sourceSku.replace(/[^a-z0-9]/gi, '').toLowerCase();
   if (sku.length >= 6) return `sku:${sku}`;
-  return `name:${normalizeTitle(String(item.name.en || '')).toLowerCase().replace(/[^a-z0-9]+/g, '')}`;
+  return `name:${normalizeTitle(String(item.name.en || ''))
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '')}`;
 };
 
 export const mergeMarketplaceItems = (
@@ -480,9 +536,16 @@ export const mergeMarketplaceItems = (
       merged.set(key, item);
       continue;
     }
-    const marketplaces = Array.from(new Set([...current.sourceMarketplaces, ...item.sourceMarketplaces]));
+    const marketplaces = Array.from(
+      new Set([...current.sourceMarketplaces, ...item.sourceMarketplaces]),
+    );
     // Prefer GOAT as the visual source because GOAT product pages generally expose richer multi-angle galleries.
-    const preferred = current.sourceMarketplace === 'GOAT' ? current : item.sourceMarketplace === 'GOAT' ? item : current;
+    const preferred =
+      current.sourceMarketplace === 'GOAT'
+        ? current
+        : item.sourceMarketplace === 'GOAT'
+          ? item
+          : current;
     merged.set(key, { ...preferred, sourceMarketplaces: marketplaces });
   }
   return [...merged.values()];
@@ -502,8 +565,7 @@ export const scrapeGoatSeries = async (series: number): Promise<MarketplaceCatal
 const STOCKX_KOBE_LINE_URL =
   'https://stockx.com/brands/nike?category=sneakers&product-line=nike-kobe';
 
-const stockxPageUrl = (page: number): string =>
-  `${STOCKX_KOBE_LINE_URL}&page=${Math.max(1, page)}`;
+const stockxPageUrl = (page: number): string => `${STOCKX_KOBE_LINE_URL}&page=${Math.max(1, page)}`;
 
 export const scrapeStockXCatalogAll = async (): Promise<MarketplaceCatalogItem[]> => {
   const collected: MarketplaceCatalogItem[] = [];

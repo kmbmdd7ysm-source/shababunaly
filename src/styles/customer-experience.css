@@ -93,12 +93,20 @@
 }
 .pdx-main {
   display: grid !important;
-  grid-template-columns: minmax(0, 1.65fr) minmax(340px, 0.72fr) !important;
+  grid-template-columns: minmax(0, 1.25fr) minmax(378px, 1fr) !important;
+  max-inline-size: 1560px;
+  margin-inline: auto;
   gap: 0 !important;
   align-items: start !important;
 }
 .pdx-media {
   background: #fff !important;
+}
+@media (min-width: 981px) and (min-height: 650px) {
+  .pdx-media {
+    position: sticky;
+    inset-block-start: calc(var(--header-h, 72px) + 8px);
+  }
 }
 .pdx-media-grid {
   display: grid !important;
@@ -122,13 +130,9 @@
   background: #fff !important;
 }
 .pdx-buy {
-  position: sticky !important;
-  top: var(--header-h, 72px) !important;
-  align-self: start !important;
-  padding: clamp(28px, 4vw, 58px) !important;
-  background: #fff !important;
-  max-height: calc(100vh - var(--header-h, 72px)) !important;
-  overflow: auto !important;
+  align-self: start;
+  padding: clamp(18px, 2.6vw, 40px);
+  background: #fff;
 }
 .pdx-brand {
   font-size: 0.76rem !important;
@@ -408,8 +412,8 @@
 .cx-jersey-stage {
   position: sticky;
   top: 0;
-  height: 100vh;
-  min-height: 680px;
+  height: clamp(420px, 68svh, 740px);
+  min-height: 0;
   overflow: hidden;
   background: radial-gradient(circle at 50% 42%, #fff 0, #f2f2ef 58%, #e7e7e3 100%);
 }
@@ -893,7 +897,7 @@
 
 /* Product detail — clean retail purchase composition */
 .pdx-breadcrumb {
-  padding: calc(var(--header-h, 72px) + 22px) max(20px, 4vw) 20px;
+  padding: 12px max(20px, 4vw);
   background: #fff;
   border-block-end: 1px solid #eee;
 }
@@ -1027,6 +1031,9 @@
   padding: 22px 0;
   border-block-start: 1px solid #e7e7e3;
 }
+.pdx-unavailable strong {
+  display: block;
+}
 .pdx-secondary {
   display: inline-flex;
   align-items: center;
@@ -1108,12 +1115,12 @@
   color: #111;
 }
 .tw-hero {
-  min-height: 72vh;
-  padding: clamp(130px, 15vw, 220px) max(20px, 6vw) 70px;
+  min-height: clamp(350px, 50svh, 580px);
+  padding: clamp(26px, 3.6vw, 64px) max(20px, 5vw);
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(340px, 0.72fr);
-  gap: clamp(40px, 8vw, 120px);
-  align-items: end;
+  gap: clamp(24px, 5vw, 76px);
+  align-items: center;
   background: #0c0c0c;
   color: #fff;
 }
@@ -1124,14 +1131,21 @@
   margin: 10px 0 24px;
   text-transform: none;
 }
-.tw-hero-copy > p:last-child {
+.tw-hero-copy > span {
+  display: block;
+  margin-block-end: 20px;
   max-width: 50ch;
   color: #c4c4c4;
   line-height: 1.6;
 }
+.tw-hero .tw-hero-copy .btn-primary {
+  background: var(--sh-chalk) !important;
+  color: var(--sh-ink) !important;
+}
 .tw-hero-visual {
   position: relative;
-  aspect-ratio: 4/5;
+  align-self: stretch;
+  min-height: clamp(240px, 38svh, 430px);
   background: #171717;
   display: grid;
   place-items: center;
@@ -1153,7 +1167,7 @@
 .tw-services,
 .tw-process,
 .tw-quote {
-  padding: clamp(65px, 9vw, 130px) max(20px, 6vw);
+  padding: clamp(30px, 4vw, 70px) max(20px, 5vw);
 }
 .tw-section-head {
   max-width: 760px;
@@ -1242,7 +1256,7 @@
     min-height: auto;
   }
   .tw-hero-visual {
-    max-height: 560px;
+    min-height: clamp(196px, 28svh, 340px);
   }
   .tw-process ol {
     grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -1293,7 +1307,7 @@
     scroll-snap-align: start !important;
   }
   .tw-hero {
-    padding-top: 120px;
+    padding-block: 28px 20px;
   }
   .tw-hero-copy h1 {
     font-size: clamp(3.8rem, 18vw, 6rem);
@@ -2397,19 +2411,19 @@ html[dir='ltr'] main {
 /* Product page: one hero image at a time, global-retail thumbnail navigation. */
 .pdx-gallery-shell {
   position: relative;
-  min-block-size: calc(100svh - var(--header-h, 72px));
+  --gallery-height: clamp(320px, 60svh, 700px);
   background: #fff;
   display: grid;
-  grid-template-columns: 88px minmax(0, 1fr);
-  gap: 20px;
-  padding: clamp(22px, 3vw, 44px);
+  grid-template-columns: clamp(60px, 5vw, 82px) minmax(0, 1fr);
+  gap: 14px;
+  padding: clamp(16px, 2.4vw, 36px);
 }
 .pdx-gallery-stage {
   grid-column: 2;
   position: relative;
   display: grid;
   place-items: center;
-  min-block-size: calc(100svh - var(--header-h, 72px) - 88px);
+  block-size: var(--gallery-height);
   background: #fff;
   overflow: hidden;
 }
@@ -2426,7 +2440,7 @@ html[dir='ltr'] main {
 .pdx-gallery-main img {
   inline-size: 100%;
   block-size: 100%;
-  max-block-size: 82svh;
+  max-block-size: var(--gallery-height);
   object-fit: contain;
   background: #fff;
 }
@@ -2437,10 +2451,11 @@ html[dir='ltr'] main {
   flex-direction: column;
   gap: 10px;
   align-self: start;
-  max-block-size: 78svh;
+  max-block-size: var(--gallery-height);
   overflow: auto;
 }
 .pdx-gallery-thumbs button {
+  flex-shrink: 0;
   border: 1px solid transparent;
   background: #f4f4f1;
   padding: 0;
@@ -2495,6 +2510,16 @@ html[dir='ltr'] main {
   cursor: default !important;
 }
 
+@media (min-width: 761px) and (max-width: 980px) {
+  .pdx-gallery-shell {
+    --gallery-height: clamp(280px, 42svh, 465px);
+  }
+}
+@media (min-width: 761px) {
+  .pdx-gallery-shell:not(:has(.pdx-gallery-thumbs)) .pdx-gallery-stage {
+    grid-column: 1 / -1;
+  }
+}
 @media (max-width: 760px) {
   .cx-selected-product-stage,
   .cx-jersey-stage {
@@ -2517,27 +2542,22 @@ html[dir='ltr'] main {
     display: none;
   }
   .pdx-gallery-shell {
-    min-block-size: auto;
+    --gallery-height: clamp(188px, 35svh, 360px);
     display: block;
     padding: 0;
-  }
-  .pdx-gallery-stage {
-    min-block-size: 62svh;
-    block-size: 62svh;
-  }
-  .pdx-gallery-main img {
-    max-block-size: 62svh;
   }
   .pdx-gallery-thumbs {
     display: flex;
     flex-direction: row;
     gap: 8px;
-    padding: 10px 14px;
+    padding: 6px 14px;
     max-block-size: none;
     overflow-x: auto;
+    overscroll-behavior-inline: contain;
   }
   .pdx-gallery-thumbs button {
-    flex: 0 0 62px;
+    flex: 0 0 46px;
+    aspect-ratio: 1;
   }
   .pdx-gallery-arrow {
     inline-size: 40px;
@@ -2705,7 +2725,7 @@ html[dir='ltr'] main {
   isolation: isolate;
   padding: 0 !important;
   display: block !important;
-  min-height: 72svh !important;
+  min-height: 0 !important;
 }
 .cx-hero-media,
 .cx-hero-media picture,
@@ -2741,8 +2761,8 @@ html[dir='ltr'] main {
 .cx-hero-copy {
   position: relative;
   z-index: 2;
-  min-height: 72svh;
-  padding: clamp(120px, 15vw, 210px) max(20px, 6vw) 64px;
+  min-height: clamp(260px, 39svh, 444px);
+  padding: clamp(28px, 3.6vw, 54px) max(20px, 5vw);
   display: flex;
   flex-direction: column;
   justify-content: flex-end;
@@ -2750,9 +2770,10 @@ html[dir='ltr'] main {
   max-width: 1100px;
 }
 @media (max-width: 640px) {
-  .cx-hero--editorial,
   .cx-hero-copy {
-    min-height: 64svh !important;
+    min-height: clamp(222px, 32svh, 320px);
+    padding-block: 22px;
+    gap: 6px;
   }
   .cx-hero-media__shade {
     background: linear-gradient(to top, rgba(0, 0, 0, 0.86), rgba(0, 0, 0, 0.18) 74%);
@@ -2851,8 +2872,8 @@ html[dir='ltr'] main {
 .cx-media-stage {
   position: sticky;
   top: 0;
-  height: 100vh;
-  min-height: 680px;
+  height: clamp(420px, 68svh, 740px);
+  min-height: 0;
   overflow: hidden;
   background: #0b0b0b;
   color: #fff;
@@ -3044,14 +3065,12 @@ html[dir='ltr'] main {
 @media (max-width: 980px) {
   .cx-media-stage {
     position: relative;
-    height: 62svh;
-    min-height: 520px;
+    height: clamp(320px, 46svh, 492px);
   }
 }
 @media (max-width: 640px) {
   .cx-media-stage {
-    height: 58svh;
-    min-height: 460px;
+    height: clamp(272px, 41svh, 378px);
   }
   .cx-media-stage__content {
     inset: auto 20px 24px;
@@ -3185,25 +3204,17 @@ html[dir='ltr'] main {
 
 /* Single-view reservation photography leaves room for size selection at phone widths. */
 @media (max-width: 640px) {
-  .pdx-page[data-compact] {
+  .pdx-page {
     --product-inset: 12px;
     --option-inset: 12px;
-    --gallery-height: clamp(210px, 35svh, 360px);
   }
-  .pdx-page[data-compact] .pdx-gallery-stage {
-    min-block-size: var(--gallery-height);
-    block-size: var(--gallery-height);
-  }
-  .pdx-page[data-compact] .pdx-gallery-main img {
-    max-block-size: var(--gallery-height);
-  }
-  .pdx-page[data-compact] .pdx-status-row {
+  .pdx-page .pdx-status-row {
     margin-block: 6px;
   }
-  .pdx-page[data-compact] .pdx-description {
+  .pdx-page .pdx-description {
     margin-block: 6px;
   }
-  .pdx-page[data-compact] .pdx-option-head {
+  .pdx-page .pdx-option-head {
     margin-block-end: 8px;
   }
   .pdx-page .pdx-sizes button {

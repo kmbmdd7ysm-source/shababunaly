@@ -1,4 +1,9 @@
-import type { FormEvent, KeyboardEvent as ReactKeyboardEvent, ReactElement, RefObject } from 'react';
+import type {
+  FormEvent,
+  KeyboardEvent as ReactKeyboardEvent,
+  ReactElement,
+  RefObject,
+} from 'react';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useLanguage } from '../../context/LanguageContext';
@@ -12,7 +17,8 @@ import { lockDocumentScroll } from '../../utils/scrollLock';
 import type { LocaleText } from '../../types/i18n';
 import '../../styles/design/phase2-search.css';
 
-const FOCUSABLE = 'a[href],button:not([disabled]),input:not([disabled]),[tabindex]:not([tabindex="-1"])';
+const FOCUSABLE =
+  'a[href],button:not([disabled]),input:not([disabled]),[tabindex]:not([tabindex="-1"])';
 
 function Highlight({ text, query }: { text: string; query: string }): ReactElement | string {
   const value = String(text || '');
@@ -20,7 +26,13 @@ function Highlight({ text, query }: { text: string; query: string }): ReactEleme
   if (!q) return value;
   const index = value.toLocaleLowerCase().indexOf(q.toLocaleLowerCase());
   if (index < 0) return value;
-  return <>{value.slice(0, index)}<mark>{value.slice(index, index + q.length)}</mark>{value.slice(index + q.length)}</>;
+  return (
+    <>
+      {value.slice(0, index)}
+      <mark>{value.slice(index, index + q.length)}</mark>
+      {value.slice(index + q.length)}
+    </>
+  );
 }
 
 export default function SearchOverlay({
@@ -67,11 +79,17 @@ export default function SearchOverlay({
     const unlock = lockDocumentScroll();
     document.documentElement.classList.add('search-modal-open');
     if (!window.history.state?.shababunaSearchOverlay) {
-      window.history.pushState({ ...(window.history.state || {}), shababunaSearchOverlay: true }, '', location.pathname + location.search + location.hash);
+      window.history.pushState(
+        { ...(window.history.state || {}), shababunaSearchOverlay: true },
+        '',
+        location.pathname + location.search + location.hash,
+      );
       historyManaged.current = true;
     }
     const focusTimer = window.setTimeout(() => inputRef.current?.focus(), 30);
-    const onPopState = () => { if (open) closeWithoutHistory(); };
+    const onPopState = () => {
+      if (open) closeWithoutHistory();
+    };
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         event.preventDefault();
@@ -79,10 +97,12 @@ export default function SearchOverlay({
         return;
       }
       if (event.key !== 'Tab') return;
-      const nodes = [...(dialogRef.current?.querySelectorAll(FOCUSABLE) || [])].filter((node): node is HTMLElement => {
-        const element = node as HTMLElement;
-        return !element.hidden && element.getAttribute('aria-hidden') !== 'true';
-      });
+      const nodes = [...(dialogRef.current?.querySelectorAll(FOCUSABLE) || [])].filter(
+        (node): node is HTMLElement => {
+          const element = node as HTMLElement;
+          return !element.hidden && element.getAttribute('aria-hidden') !== 'true';
+        },
+      );
       const first = nodes[0];
       const last = nodes.at(-1);
       if (!first || !last) return;
@@ -106,7 +126,11 @@ export default function SearchOverlay({
       document.documentElement.classList.remove('search-modal-open');
       historyManaged.current = false;
       if (!closingFromPop.current && window.history.state?.shababunaSearchOverlay) {
-        window.history.replaceState({ ...window.history.state, shababunaSearchOverlay: undefined }, '', location.pathname + location.search + location.hash);
+        window.history.replaceState(
+          { ...window.history.state, shababunaSearchOverlay: undefined },
+          '',
+          location.pathname + location.search + location.hash,
+        );
       }
       closingFromPop.current = false;
       trigger?.focus?.();
@@ -127,16 +151,17 @@ export default function SearchOverlay({
     trackEvent('search_suggestion_click', { type: item.type });
     go(String(item.to || '/'));
   };
-  const submit = (event?: FormEvent) => {
-    event?.preventDefault?.();
-    if (activeIndex >= 0 && suggestions[activeIndex]) {
-      activate(suggestions[activeIndex]);
-      return;
-    }
+  const showResults = () => {
     const value = query.trim();
     if (!value) return;
     trackEvent('search_query', { language: lang });
     go(`/search?q=${encodeURIComponent(value)}`);
+  };
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    const selected = suggestions[activeIndex];
+    if (selected) activate(selected);
+    else showResults();
   };
   const onInputKeyDown = (event: ReactKeyboardEvent<HTMLInputElement>) => {
     if (!suggestions.length) return;
@@ -150,10 +175,23 @@ export default function SearchOverlay({
   };
 
   return (
-    <div ref={dialogRef} className="s2-search" role="dialog" aria-modal="true" aria-labelledby={`${listId}-title`}>
+    <div
+      ref={dialogRef}
+      className="s2-search"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby={`${listId}-title`}
+    >
       <div className="s2-search__top">
-        <span id={`${listId}-title`} className="s2-search__brand">{pick({ en: 'Shababuna', ar: 'شبابنا' })}</span>
-        <button type="button" className="s2-icon-action" onClick={() => close('close')} aria-label={pick({ en: 'Close search', ar: 'إغلاق البحث' })}>
+        <span id={`${listId}-title`} className="s2-search__brand">
+          {pick({ en: 'Shababuna', ar: 'شبابنا' })}
+        </span>
+        <button
+          type="button"
+          className="s2-icon-action"
+          onClick={() => close('close')}
+          aria-label={pick({ en: 'Close search', ar: 'إغلاق البحث' })}
+        >
           <Icon name="close" />
         </button>
       </div>
@@ -168,8 +206,13 @@ export default function SearchOverlay({
           value={query}
           onChange={(event) => setQuery(event.target.value)}
           onKeyDown={onInputKeyDown}
-          placeholder={pick({ en: 'Search products, categories, stories…', ar: 'ابحث عن منتجات وفئات وقصص…' })}
-          aria-label={searchCopy.placeholder || pick({ en: 'Search Shababuna', ar: 'ابحث في شبابنا' })}
+          placeholder={pick({
+            en: 'Search products, categories, stories…',
+            ar: 'ابحث عن منتجات وفئات وقصص…',
+          })}
+          aria-label={
+            searchCopy.placeholder || pick({ en: 'Search Shababuna', ar: 'ابحث في شبابنا' })
+          }
           role="combobox"
           aria-autocomplete="list"
           aria-expanded={Boolean(query.trim() && suggestions.length)}
@@ -177,7 +220,15 @@ export default function SearchOverlay({
           aria-activedescendant={activeIndex >= 0 ? `${listId}-${activeIndex}` : undefined}
         />
         {query ? (
-          <button type="button" className="s2-search__clear" onClick={() => { setQuery(''); inputRef.current?.focus(); }} aria-label={pick({ en: 'Clear search', ar: 'مسح البحث' })}>
+          <button
+            type="button"
+            className="s2-search__clear"
+            onClick={() => {
+              setQuery('');
+              inputRef.current?.focus();
+            }}
+            aria-label={pick({ en: 'Clear search', ar: 'مسح البحث' })}
+          >
             {pick({ en: 'Clear', ar: 'مسح' })}
           </button>
         ) : null}
@@ -187,10 +238,19 @@ export default function SearchOverlay({
         {!query.trim() ? (
           <div className="s2-search__starter">
             <section>
-              <span className="s2-overline">{pick({ en: 'Trending searches', ar: 'عمليات بحث رائجة' })}</span>
+              <span className="s2-overline">
+                {pick({ en: 'Trending searches', ar: 'عمليات بحث رائجة' })}
+              </span>
               <div className="s2-search__popular">
                 {POPULAR_SEARCHES.slice(0, 7).map((item) => (
-                  <button key={item.id} type="button" onClick={() => { setQuery(pick(item.query)); inputRef.current?.focus(); }}>
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => {
+                      setQuery(pick(item.query));
+                      inputRef.current?.focus();
+                    }}
+                  >
                     {pick(item.query)}
                   </button>
                 ))}
@@ -198,10 +258,42 @@ export default function SearchOverlay({
             </section>
             <section className="s2-search__shortcuts">
               <span className="s2-overline">{pick({ en: 'Explore', ar: 'اكتشف' })}</span>
-              <Link to="/discover/new-this-week" onClick={(event) => { event.preventDefault(); go('/discover/new-this-week'); }}>{pick({ en: 'New this week', ar: 'جديد هذا الأسبوع' })}</Link>
-              <Link to="/discover/trending-now" onClick={(event) => { event.preventDefault(); go('/discover/trending-now'); }}>{pick({ en: 'Trending now', ar: 'الرائج الآن' })}</Link>
-              <Link to="/discover/performance-picks" onClick={(event) => { event.preventDefault(); go('/discover/performance-picks'); }}>{pick({ en: 'Performance picks', ar: 'اختيارات الأداء' })}</Link>
-              <Link to="/releases" onClick={(event) => { event.preventDefault(); go('/releases'); }}>{pick({ en: 'Releases', ar: 'الإصدارات' })}</Link>
+              <Link
+                to="/discover/new-this-week"
+                onClick={(event) => {
+                  event.preventDefault();
+                  go('/discover/new-this-week');
+                }}
+              >
+                {pick({ en: 'New this week', ar: 'جديد هذا الأسبوع' })}
+              </Link>
+              <Link
+                to="/discover/trending-now"
+                onClick={(event) => {
+                  event.preventDefault();
+                  go('/discover/trending-now');
+                }}
+              >
+                {pick({ en: 'Trending now', ar: 'الرائج الآن' })}
+              </Link>
+              <Link
+                to="/discover/performance-picks"
+                onClick={(event) => {
+                  event.preventDefault();
+                  go('/discover/performance-picks');
+                }}
+              >
+                {pick({ en: 'Performance picks', ar: 'اختيارات الأداء' })}
+              </Link>
+              <Link
+                to="/releases"
+                onClick={(event) => {
+                  event.preventDefault();
+                  go('/releases');
+                }}
+              >
+                {pick({ en: 'Releases', ar: 'الإصدارات' })}
+              </Link>
             </section>
           </div>
         ) : (
@@ -211,32 +303,68 @@ export default function SearchOverlay({
               {suggestions.length ? (
                 <ul id={listId} role="listbox">
                   {suggestions.map((item, index) => (
-                    <li key={item.id} id={`${listId}-${index}`} role="option" aria-selected={activeIndex === index}>
-                      <button type="button" className={activeIndex === index ? 'is-active' : ''} onMouseEnter={() => setActiveIndex(index)} onClick={() => activate(item)}>
-                        <span><Highlight text={pick(item.label)} query={query} /></span>
+                    <li
+                      key={item.id}
+                      id={`${listId}-${index}`}
+                      role="option"
+                      aria-selected={activeIndex === index}
+                    >
+                      <button
+                        type="button"
+                        className={activeIndex === index ? 'is-active' : ''}
+                        onMouseEnter={() => setActiveIndex(index)}
+                        onClick={() => activate(item)}
+                      >
+                        <span>
+                          <Highlight text={pick(item.label)} query={query} />
+                        </span>
                         <small>{item.type}</small>
                       </button>
                     </li>
                   ))}
                 </ul>
-              ) : <p>{pick({ en: 'No suggestions yet.', ar: 'لا توجد اقتراحات بعد.' })}</p>}
+              ) : (
+                <p>{pick({ en: 'No suggestions yet.', ar: 'لا توجد اقتراحات بعد.' })}</p>
+              )}
             </section>
 
             <section className="s2-search__products">
               <div className="s2-search__section-head">
                 <span className="s2-overline">{pick({ en: 'Products', ar: 'المنتجات' })}</span>
-                {results.products.length ? <button type="button" onClick={submit}>{pick({ en: 'View all', ar: 'عرض الكل' })}</button> : null}
+                {results.products.length ? (
+                  <button type="button" onClick={showResults}>
+                    {pick({ en: 'View all', ar: 'عرض الكل' })}
+                  </button>
+                ) : null}
               </div>
               {results.products.length ? (
                 <div className="s2-search__product-grid">
                   {results.products.slice(0, 6).map((product) => (
-                    <Link key={String(product.id)} to={`/products/${String(product.slug || '')}`} onClick={(event) => { event.preventDefault(); go(`/products/${String(product.slug || '')}`); }}>
-                      <SmartImage src={String(product.image || '')} alt={String(pick((product.name || '') as LocaleText) || '')} width={520} height={650} />
+                    <Link
+                      key={String(product.id)}
+                      to={`/products/${String(product.slug || '')}`}
+                      onClick={(event) => {
+                        event.preventDefault();
+                        go(`/products/${String(product.slug || '')}`);
+                      }}
+                    >
+                      <SmartImage
+                        src={String(product.image || '')}
+                        alt={String(pick((product.name || '') as LocaleText) || '')}
+                        width={520}
+                        height={650}
+                      />
                       <strong>{pick((product.name || '') as LocaleText)}</strong>
                       {product.quoteOnly ? (
-                        <span className="status-pill">{pick({ en: 'Price on request', ar: 'السعر عند الطلب' })}</span>
+                        <span className="status-pill">
+                          {pick({ en: 'Price on request', ar: 'السعر عند الطلب' })}
+                        </span>
                       ) : (
-                        <Price amount={Number(product.price) || 0} compareAt={product.compareAt == null ? null : Number(product.compareAt)} size="sm" />
+                        <Price
+                          amount={Number(product.price) || 0}
+                          compareAt={product.compareAt == null ? null : Number(product.compareAt)}
+                          size="sm"
+                        />
                       )}
                     </Link>
                   ))}
@@ -244,7 +372,15 @@ export default function SearchOverlay({
               ) : (
                 <div className="s2-search__empty">
                   <p>{searchCopy.noResults || pick({ en: 'No results.', ar: 'لا توجد نتائج.' })}</p>
-                  <Link to="/special-request" onClick={(event) => { event.preventDefault(); go('/special-request'); }}>{pick({ en: 'Send a product request', ar: 'أرسل طلب منتج' })}</Link>
+                  <Link
+                    to="/special-request"
+                    onClick={(event) => {
+                      event.preventDefault();
+                      go('/special-request');
+                    }}
+                  >
+                    {pick({ en: 'Send a product request', ar: 'أرسل طلب منتج' })}
+                  </Link>
                 </div>
               )}
             </section>

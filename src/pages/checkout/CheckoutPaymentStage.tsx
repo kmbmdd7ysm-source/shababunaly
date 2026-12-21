@@ -4,6 +4,9 @@ type PickFn = (value: { en: string; ar: string }) => string;
 
 export default function CheckoutPaymentStage({
   pick,
+  codEnabled,
+  bankAllowed,
+  depositEnabled,
   isLibya,
   paymentMethod,
   setPaymentMethod,
@@ -13,10 +16,11 @@ export default function CheckoutPaymentStage({
   libyanCardConfigured,
   shippingQuoteRequired,
   allowManualPlanChoice,
-  immediateDelivery,
-  reservationOrder,
 }: {
   pick: PickFn;
+  codEnabled?: boolean;
+  bankAllowed?: boolean;
+  depositEnabled?: boolean;
   isLibya: boolean;
   paymentMethod: string;
   setPaymentMethod: (value: string) => void;
@@ -49,41 +53,73 @@ export default function CheckoutPaymentStage({
     );
   }
 
-  const manualPayment = paymentMethod === 'cash' || paymentMethod === 'bank_transfer';
+  const manualPayment = paymentMethod === 'cash_deposit' || paymentMethod === 'bank_transfer';
 
   return (
     <>
       <fieldset className="form-block payment-methods">
         <legend>{pick({ en: 'Payment method', ar: 'طريقة الدفع' })}</legend>
 
-        {isLibya ? (
+        {isLibya && codEnabled && (
           <label className={`payment-choice ${paymentMethod === 'cash' ? 'active' : ''}`}>
             <input
               type="radio"
-              name="payment"
               value="cash"
+              name="payment"
               checked={paymentMethod === 'cash'}
               onChange={() => setPaymentMethod('cash')}
             />
             <span>
-              <strong>{pick({ en: 'Cash', ar: 'كاش' })}</strong>
+              <strong>{pick({ en: 'Cash on Delivery', ar: 'الدفع عند الاستلام' })}</strong>
               <small>
-                {immediateDelivery
-                  ? pick({
-                      en: 'Ready-to-ship order — full payment on delivery.',
-                      ar: 'طلب تسليم فوري — دفع كامل عند الاستلام.',
-                    })
-                  : reservationOrder
-                    ? pick({
-                        en: 'Reservation order — pay 50% to confirm or 100% in full.',
-                        ar: 'طلب بالحجز — ادفع 50% للتأكيد أو 100% بالكامل.',
-                      })
-                    : pick({ en: 'Cash payment inside Libya.', ar: 'دفع كاش داخل ليبيا.' })}
+                {pick({
+                  en: 'Pay the courier when you receive the order.',
+                  ar: 'ادفع للمندوب عند استلام الطلب.',
+                })}
               </small>
             </span>
           </label>
-        ) : null}
-
+        )}
+        {isLibya && depositEnabled && (
+          <label className={`payment-choice ${paymentMethod === 'cash_deposit' ? 'active' : ''}`}>
+            <input
+              type="radio"
+              name="payment"
+              value="cash_deposit"
+              checked={paymentMethod === 'cash_deposit'}
+              onChange={() => setPaymentMethod('cash_deposit')}
+            />
+            <span>
+              <strong>{pick({ en: 'Advance cash payment', ar: 'دفعة نقدية مسبقة' })}</strong>
+              <small>
+                {pick({
+                  en: 'This bag contains items requiring advance payment. To pay on delivery, order ready stock separately.',
+                  ar: 'تتطلب بعض المنتجات دفعة مسبقة. للدفع عند الاستلام، اطلب المنتجات الجاهزة بشكل منفصل.',
+                })}
+              </small>
+            </span>
+          </label>
+        )}
+        {isLibya && bankAllowed && (
+          <label className={`payment-choice ${paymentMethod === 'bank_transfer' ? 'active' : ''}`}>
+            <input
+              type="radio"
+              value="bank_transfer"
+              name="payment"
+              checked={paymentMethod === 'bank_transfer'}
+              onChange={() => setPaymentMethod('bank_transfer')}
+            />
+            <span>
+              <strong>{pick({ en: 'Bank Transfer', ar: 'حوالة مصرفية' })}</strong>
+              <small>
+                {pick({
+                  en: 'Use the order reference and upload your receipt for review.',
+                  ar: 'استخدم رقم الطلب كمرجع للحوالة وارفع الإيصال للمراجعة.',
+                })}
+              </small>
+            </span>
+          </label>
+        )}
         {isLibya && libyanCardConfigured ? (
           <label
             className={`payment-choice ${paymentMethod === 'libyan_bank_card' ? 'active' : ''}`}

@@ -1,3 +1,5 @@
+import { sessionFromRequest, userDesignsPath } from './_customer-session.js';
+import { readBlobJson } from './_blob-store.js';
 import { saveArtwork, artworkReady } from './_store-artwork.js';
 import { requiresInbox, saveInquiry } from './_store-inquiry.js';
 import { randomUUID } from 'node:crypto';
@@ -65,6 +67,35 @@ function normalizePayload(body: Record<string, unknown>) {
     throw new Error('invalid_quantity');
   if (!payload.productGroup && !payload.requirements) throw new Error('quote_details_required');
   return payload;
+}
+
+// A saved design is a private record. A guest can always submit new artwork,
+// but cannot associate a request with somebody else's design identifier.
+async function verifyDesignOwner(req: ApiReq, id: string | null) {
+  if (!id) return;
+  if (id.startsWith('native-')) {
+    const session = sessionFromRequest(req);
+    if (session && UUID.test(id.slice(7))) {
+      const { value } = await readBlobJson<{ id: string; user_id: string }[]>(
+        userDesignsPath(session.id),
+      );
+      if (value?.some((row) => row.id === id && row.user_id === session.id)) return;
+    }
+  } else if (/^(?:design-)?[a-f0-9-]{36}$/i.test(id)) {
+    const auth = req.headers?.authorization;
+    const user = await resolveSupabaseUser(Array.isArray(auth) ? auth[0] : auth);
+    if (user?.id) {
+      const rows = await supabaseAdminRequest(
+        '/rest/v1/custom_designs?select=id&id=eq.' +
+          encodeURIComponent(id) +
+          '&user_id=eq.' +
+          encodeURIComponent(user.id) +
+          '&limit=1',
+      );
+      if (Array.isArray(rows) && rows[0]?.id === id) return;
+    }
+  }
+  throw new Error('invalid_design_owner');
 }
 
 async function verifiedOrganizationId(
@@ -154,6 +185,7 @@ export default async function handler(req: ApiReq, res: ApiRes) {
     // converts it to a draft quotation, never to a paid or confirmed order.
     res.setHeader('Cache-Control', 'private, no-store');
     try {
+      await verifyDesignOwner(req, payload.designId);
       if (payload.logoAssetId) {
         const auth = req.headers?.authorization;
         const user = await resolveSupabaseUser(Array.isArray(auth) ? auth[0] : auth);
@@ -164,27 +196,33 @@ export default async function handler(req: ApiReq, res: ApiRes) {
         );
       }
       const attachments = await saveArtwork(body.artwork, idempotencyKey);
-      const saved = await saveInquiry({
+      const saved = await saveInquiry(
+        {
+          ...payload,
+          idempotencyKey,
+          product: payload.productGroup,
+          desiredQuantity: payload.quantity,
+          requiredDate: payload.deadline,
+          artworkReference: payload.logoAssetId,
+          message: payload.requirements.slice(0, 5000) || payload.productGroup,
+          notes: payload.requirements.slice(5000),
+          design: payload.design ? JSON.stringify(payload.design) : undefined,
+          roster: payload.roster.length ? JSON.stringify(payload.roster) : undefined,
+        },
         attachments,
-        ...payload,
-        idempotencyKey,
-        product: payload.productGroup,
-        desiredQuantity: payload.quantity,
-        requiredDate: payload.deadline,
-        artworkReference: payload.logoAssetId,
-        message: payload.requirements.slice(0, 5000) || payload.productGroup,
-        notes: payload.requirements.slice(5000),
-        design: payload.design ? JSON.stringify(payload.design) : undefined,
-        roster: payload.roster.length ? JSON.stringify(payload.roster) : undefined,
-      });
+        payload.designId,
+      );
       return res.status(201).json({
         ok: true,
         persisted: true,
         artworkSaved: !!attachments,
+        quarantined: attachments?.filter((f) => f.state === 'QUARANTINED').length ?? 0,
         provider: 'center_vision',
         quote: { id: saved.id, quote_number: saved.requestNumber, status: 'received' },
       });
     } catch (error) {
+      if (error instanceof Error && error.message === 'invalid_design_owner')
+        return res.status(403).json({ ok: false, error: 'invalid_design_owner' });
       if (error instanceof Error && error.message === 'invalid_artwork')
         return res.status(400).json({ ok: false, error: 'invalid_artwork' });
       const conflict = error instanceof Error && error.message === 'order_conflict';

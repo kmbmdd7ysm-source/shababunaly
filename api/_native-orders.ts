@@ -53,6 +53,10 @@ export async function createNativeOrder(req: Request, body: Row) {
     throw new Error('invalid_country');
   const result = await store('checkout', {
     principal,
+    channelRevision: body.channelRevision,
+    giftCode: body.giftCode,
+    giftExpectedDebit: body.giftExpectedDebit,
+    giftExpectedDiscount: body.giftExpectedDiscount,
     requestId: body.idempotencyKey,
     policyVersion: body.policyVersion ?? 1,
     email,

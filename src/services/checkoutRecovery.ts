@@ -120,13 +120,15 @@ export function outcome(data: Record<string, unknown>, number: string): Outcome 
   if (data.quote === true) return 'quote';
   if (data.paymentStatus === 'processing') return 'processing';
   if (
-    !['confirmed', 'processing', 'completed', 'awaiting_payment'].includes(String(data.orderStatus))
+    !['received', 'confirmed', 'processing', 'completed', 'awaiting_payment'].includes(
+      String(data.orderStatus),
+    )
   )
     return 'unknown';
   if (data.paymentStatus === 'paid') return 'paid';
   if (
-    data.method === 'cash' &&
-    data.orderStatus === 'confirmed' &&
+    ['cash', 'cash_deposit', 'bank_transfer'].includes(String(data.method)) &&
+    ['received', 'confirmed'].includes(String(data.orderStatus)) &&
     ['pending', 'unpaid', 'partially_paid'].includes(String(data.paymentStatus))
   )
     return 'received';

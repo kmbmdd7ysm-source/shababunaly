@@ -1,0 +1,38 @@
+.bag-options {
+  display: flex;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  margin-block: 6px;
+}
+.bag-options summary,
+.bag-options button {
+  padding: 8px 0;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+  color: inherit;
+  font-size: 0.84rem;
+  text-align: start;
+}
+.bag-options details {
+  min-width: 0;
+  max-width: 100%;
+}
+.bag-options select {
+  display: block;
+  width: 100%;
+  font-size: 1rem;
+  border: 1px solid currentColor;
+  padding: 8px;
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  min-height: 44px;
+}
+.bag-options button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}

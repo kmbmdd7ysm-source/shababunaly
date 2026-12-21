@@ -91,6 +91,7 @@ export default function OrganizationWorkspace(): ReactElement {
   const auth = useAuth();
   const userMeta = ((auth.user as { user_metadata?: Row } | null)?.user_metadata || {}) as Row;
   const [tab, setTab] = useState('designs');
+  const [selectedOrganization, setSelectedOrganization] = useState('');
   type WorkspaceState = {
     loading: boolean;
     designs: Row[];
@@ -168,7 +169,11 @@ export default function OrganizationWorkspace(): ReactElement {
         messages: asRows(enterprise.messages),
         reorders: asRows(enterprise.reorders),
         locker: asRows(enterprise.lockers),
-        organizationIds: asRows(enterprise.organizations).map((row) => String(row.id || '')),
+        organizationIds: Array.isArray(enterprise.organizations)
+          ? enterprise.organizations.filter(
+              (id): id is string => typeof id === 'string' && Boolean(id.trim()),
+            )
+          : [],
         error: '',
       });
     } catch {
@@ -194,6 +199,16 @@ export default function OrganizationWorkspace(): ReactElement {
     void load();
   }, [load]);
 
+  const organizationId =
+    state.organizationIds.length === 1
+      ? state.organizationIds[0]
+      : state.organizationIds.includes(selectedOrganization)
+        ? selectedOrganization
+        : undefined;
+  const matchesOrganization = (row: Row) =>
+    row.organization_id
+      ? row.organization_id === organizationId
+      : state.organizationIds.length === 1;
   const activeRows = useMemo(() => asRows(state[tab]), [state, tab]);
 
   if (!isOrganization) {
@@ -397,10 +412,29 @@ export default function OrganizationWorkspace(): ReactElement {
       {!state.loading && tab === 'shipping' && (
         <ShipmentWorkspace rows={state.shipping} pick={pick} lang={String(lang)} />
       )}
+      {!state.loading &&
+        (tab === 'messages' || tab === 'reorders') &&
+        state.organizationIds.length > 1 && (
+          <label>
+            {pick({ en: 'Organization', ar: 'المؤسسة' })}
+            <select
+              value={organizationId || ''}
+              onChange={(event) => setSelectedOrganization(event.target.value)}
+            >
+              <option value="">{pick({ en: 'Choose an organization', ar: 'اختر المؤسسة' })}</option>
+              {state.organizationIds.map((id) => (
+                <option key={id} value={id}>
+                  {id}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
       {!state.loading && tab === 'messages' && (
         <MessageWorkspace
-          rows={state.messages}
-          {...(state.organizationIds[0] ? { organizationId: state.organizationIds[0] } : {})}
+          rows={state.messages.filter(matchesOrganization)}
+          key={organizationId}
+          organizationId={organizationId}
           pick={pick}
           lang={String(lang)}
           onSaved={load}
@@ -408,10 +442,11 @@ export default function OrganizationWorkspace(): ReactElement {
       )}
       {!state.loading && tab === 'reorders' && (
         <ReorderWorkspace
-          rows={state.reorders}
-          {...(state.organizationIds[0] ? { organizationId: state.organizationIds[0] } : {})}
-          designs={state.designs}
-          quotes={state.quotes}
+          rows={state.reorders.filter(matchesOrganization)}
+          key={organizationId}
+          organizationId={organizationId}
+          designs={state.designs.filter(matchesOrganization)}
+          quotes={state.quotes.filter(matchesOrganization)}
           pick={pick}
           lang={String(lang)}
           onSaved={load}
@@ -1285,6 +1320,7 @@ function MessageWorkspace({
   const [message, setMessage] = useState('');
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (busy || !organizationId || !body.trim()) return;
     setBusy(true);
     setMessage('');
     try {
@@ -1384,6 +1420,13 @@ function ReorderWorkspace({
   const [message, setMessage] = useState('');
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (
+      busy ||
+      !organizationId ||
+      !source ||
+      !sources.some((s) => s.id && s.kind + ':' + s.id === source)
+    )
+      return;
     setBusy(true);
     setMessage('');
     try {

@@ -7,11 +7,13 @@ export default function RosterStep({
   pick,
   onBack,
   onContinue,
+  hasErrors,
   children,
 }: {
   pick: PickFn;
   onBack: () => void;
   onContinue: () => void;
+  hasErrors: boolean;
   children: ReactNode;
 }): ReactElement {
   return (
@@ -35,7 +37,12 @@ export default function RosterStep({
         <button className="gw-btn gw-btn--secondary" type="button" onClick={onBack}>
           {pick({ en: 'Back', ar: 'رجوع' })}
         </button>
-        <button className="gw-btn gw-btn--primary" type="button" onClick={onContinue}>
+        <button
+          className="gw-btn gw-btn--primary"
+          type="button"
+          disabled={hasErrors}
+          onClick={onContinue}
+        >
           {pick({ en: 'Continue to Review', ar: 'متابعة إلى المراجعة' })}
         </button>
       </div>

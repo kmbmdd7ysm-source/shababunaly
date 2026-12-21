@@ -8,6 +8,7 @@ export type OrderLike = {
   orderStatus?: string;
   paymentStatus?: string;
   syncState?: string;
+  shippingQuoteRequired?: boolean;
   displayTotal?: number;
   total?: number;
   displayCurrency?: string;
@@ -64,7 +65,11 @@ export default function OrderCard({
           </dd>
         </div>
         <div>
-          <dt>{pick({ en: 'Total', ar: 'الإجمالي' })}</dt>
+          <dt>
+            {order.shippingQuoteRequired
+              ? pick({ en: 'Items only', ar: 'قيمة المنتجات فقط' })
+              : pick({ en: 'Total', ar: 'الإجمالي' })}
+          </dt>
           <dd>
             {(order.displayTotal ?? order.total ?? 0).toFixed(2)} {order.displayCurrency}
           </dd>

@@ -38,6 +38,8 @@ async function loadRequest(number: string): Promise<Record<string, unknown>> {
   const response = await fetch(
     `${base}/rest/v1/special_requests?select=${select}&request_number=eq.${encodeURIComponent(number)}&limit=1`,
     {
+      redirect: 'error',
+      signal: AbortSignal.timeout(15000),
       headers: { Accept: 'application/json', apikey: key, Authorization: `Bearer ${key}` },
       cache: 'no-store',
     },
@@ -65,7 +67,10 @@ export default async function handler(req: ApiReq, res: ApiRes) {
     }))
   )
     return;
-  const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
+  const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<
+    string,
+    unknown
+  >;
   const requestNumber = clean(body.requestNumber, 80).toUpperCase();
   const method = clean(body.paymentMethod, 40).toLowerCase();
   const adapter = getPaymentAdapter(method);

@@ -12,7 +12,7 @@ body {
   display: none;
   position: absolute;
   inset: 0 0 auto;
-  height: max(640px, 92svh);
+  height: clamp(460px, 80svh, 840px);
   z-index: 2;
   pointer-events: none;
   overflow: hidden;
@@ -33,7 +33,7 @@ html[data-home-opening] #home-opening {
 }
 @media (max-width: 700px) {
   #home-opening {
-    height: 84svh;
+    height: 74svh;
   }
 }
 .skip-link {
@@ -48,8 +48,4 @@ html[data-home-opening] #home-opening {
   padding: 0.7em 1.4em;
   background: #0a0a0a;
   color: #fff;
-}
-html[dir='rtl'] #skip-link:focus {
-  inset-inline-start: 12px;
-  transform: none;
 }

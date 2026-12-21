@@ -44,6 +44,8 @@ async function loadQuote(quoteNumber: string): Promise<Record<string, unknown>> 
   const response = await fetch(
     `${base}/rest/v1/quote_requests?select=${select}&quote_number=eq.${encodeURIComponent(quoteNumber)}&limit=1`,
     {
+      redirect: 'error',
+      signal: AbortSignal.timeout(15000),
       headers: { Accept: 'application/json', apikey: key, Authorization: `Bearer ${key}` },
       cache: 'no-store',
     },
@@ -70,7 +72,10 @@ export default async function handler(req: ApiReq, res: ApiRes) {
     }))
   )
     return;
-  const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
+  const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<
+    string,
+    unknown
+  >;
   const quoteNumber = clean(body.quoteNumber, 80).toUpperCase();
   const method = clean(body.paymentMethod, 40).toLowerCase();
   const adapter = getPaymentAdapter(method);
@@ -82,10 +87,7 @@ export default async function handler(req: ApiReq, res: ApiRes) {
     const quote = await loadQuote(quoteNumber);
     const due = Number(quote.amount_due_now);
     const requestData = (quote.request_data || {}) as Record<string, unknown>;
-    const customerEmail = clean(
-      requestData.customerEmail || requestData.email,
-      320,
-    ).toLowerCase();
+    const customerEmail = clean(requestData.customerEmail || requestData.email, 320).toLowerCase();
     if (
       !PAYABLE_STATUSES.has(String(quote.status || '')) ||
       quote.currency !== 'USD' ||

@@ -312,26 +312,23 @@ export default function AccountPage(): ReactElement {
     try {
       const normalizedEmail = email.trim().toLowerCase();
       const fail = (message: string, ref: RefObject<HTMLInputElement | null>) => {
-        const error = new Error(message) as Error & {
-          fieldRef?: RefObject<HTMLInputElement | null>;
-        };
-        error.fieldRef = ref;
-        throw error;
+        setMsg(message);
+        focusField(ref);
       };
       if (mode === 'signup' && !clean(fullName))
-        fail(pick({ en: 'Enter your full name.', ar: 'أدخل الاسم الكامل.' }), nameRef);
+        return fail(pick({ en: 'Enter your full name.', ar: 'أدخل الاسم الكامل.' }), nameRef);
       if (mode === 'signup' && accountType === 'organization' && !clean(organizationName))
-        fail(
+        return fail(
           pick({ en: 'Enter the organization name.', ar: 'أدخل اسم المؤسسة.' }),
           organizationRef,
         );
       if (mode !== 'reset-password' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail))
-        fail(
+        return fail(
           pick({ en: 'Enter a valid email address.', ar: 'أدخل عنوان بريد إلكتروني صالحًا.' }),
           emailRef,
         );
       if (mode !== 'reset' && password.length < 8)
-        fail(
+        return fail(
           pick({
             en: 'Password must be at least 8 characters.',
             ar: 'يجب أن تتكون كلمة المرور من 8 أحرف على الأقل.',
@@ -339,7 +336,7 @@ export default function AccountPage(): ReactElement {
           passwordRef,
         );
       if (mode === 'signup' && password !== confirmPassword)
-        fail(
+        return fail(
           pick({ en: 'Passwords do not match.', ar: 'كلمتا المرور غير متطابقتين.' }),
           confirmRef,
         );
@@ -359,6 +356,9 @@ export default function AccountPage(): ReactElement {
           last_name: lastName,
           display_name: normalizedName,
           account_type: accountType,
+          ...(!auth.cloudConfigured && new FormData(e.currentTarget).has('registration_notice')
+            ? { registration_notice: true }
+            : {}),
           organization_name: accountType === 'organization' ? clean(organizationName) : '',
           organization_type: accountType === 'organization' ? organizationType : '',
         });
@@ -404,8 +404,6 @@ export default function AccountPage(): ReactElement {
       const mapped = mapError(x);
       if (mapped.code === 'auth_unverified') setVerificationEmail(email.trim().toLowerCase());
       setMsg(mapped.message[lang] || mapped.message.en);
-      const fieldRef = (x as { fieldRef?: RefObject<HTMLInputElement | null> }).fieldRef;
-      if (fieldRef) focusField(fieldRef);
     } finally {
       setBusy(false);
     }
@@ -710,6 +708,15 @@ export default function AccountPage(): ReactElement {
                   />
                 </label>
               )}
+              {mode === 'signup' && !auth.cloudConfigured && (
+                <label className="account-registration-notice">
+                  <input type="checkbox" name="registration_notice" />
+                  {pick({
+                    en: 'Let the store team know I joined. Only my account reference is shared.',
+                    ar: 'أبلغ فريق المتجر بانضمامي. تتم مشاركة مرجع حسابي فقط.',
+                  })}
+                </label>
+              )}
               <button className="btn-primary" type="submit" disabled={busy}>
                 {busy
                   ? pick({ en: 'Please wait…', ar: 'يرجى الانتظار…' })
@@ -867,8 +874,6 @@ export default function AccountPage(): ReactElement {
       }
     } catch (x) {
       setMsg(errorText(x, lang));
-      const fieldRef = (x as { fieldRef?: RefObject<HTMLInputElement | null> }).fieldRef;
-      if (fieldRef) focusField(fieldRef);
     } finally {
       setBusy(false);
     }

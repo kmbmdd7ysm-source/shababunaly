@@ -85,9 +85,13 @@ async function consumeDurableLimit({
       p_window_seconds: windowSeconds,
     }),
     cache: 'no-store',
+    redirect: 'error',
+    signal: AbortSignal.timeout(5000),
   });
   if (!upstream.ok) throw new Error(`rate_limit_store:${upstream.status}`);
-  return Boolean(await upstream.json());
+  const decision: unknown = await upstream.json();
+  if (typeof decision !== 'boolean') throw new Error('invalid_rate_limit_response');
+  return decision;
 }
 
 function consumeDevelopmentLimit(
@@ -128,12 +132,16 @@ export async function guardPublicRequest(
 ): Promise<boolean> {
   applyApiHeaders(res);
   const origin = clean(req.headers?.origin, 1000);
-  const requestHost = clean(req.headers?.['x-forwarded-host'] || req.headers?.host, 1000).split(',')[0]?.trim().toLowerCase();
+  const requestHost = clean(req.headers?.['x-forwarded-host'] || req.headers?.host, 1000)
+    .split(',')[0]
+    ?.trim()
+    .toLowerCase();
   let sameOriginHost = false;
   if (origin && requestHost) {
     try {
       const parsed = new URL(origin);
-      sameOriginHost = parsed.host.toLowerCase() === requestHost && ['https:', 'http:'].includes(parsed.protocol);
+      sameOriginHost =
+        parsed.host.toLowerCase() === requestHost && ['https:', 'http:'].includes(parsed.protocol);
     } catch {
       sameOriginHost = false;
     }
