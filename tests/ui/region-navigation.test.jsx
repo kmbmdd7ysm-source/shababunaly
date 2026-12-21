@@ -352,11 +352,13 @@ it('respects scoped storage broadcasts and prevents duplicate or cross-account u
         newValue: JSON.stringify({ messageId: id, originTabId: 'other', scope, type, payload }),
       }),
     );
-  notify('member', 'currency', 'USD', 1);
+  notify('member', 'currency', 'USD', '1');
   expect(result.current.currency).toBe('LYD');
   notify('guest', 'currency', 'USD', 2);
-  notify('guest', 'country', 'EG', 3);
-  notify('guest', 'country', 'US', 3);
+  expect(result.current.currency).toBe('LYD');
+  notify('guest', 'currency', 'USD', '2');
+  notify('guest', 'country', 'EG', '3');
+  notify('guest', 'country', 'US', '3');
   expect(result.current.countryCode).toBe('EG');
   expect(result.current.currency).toBe('USD');
   key(document, 'Enter');

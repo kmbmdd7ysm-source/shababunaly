@@ -545,7 +545,7 @@ function StudioWorkspace(): ReactElement {
       await sendFormspreeWithFiles(
         { ...quotePayload, quoteId: quote.id, quoteNumber: quote.quote_number },
         attachments,
-        `Shababuna custom design request — ${contact.organization}`,
+        `Shababuna custom design request — ${String(quotePayload.organization)}`,
       );
       setPendingSubmission(null);
       return true;

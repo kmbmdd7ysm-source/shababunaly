@@ -1,6 +1,6 @@
 import { savePrivateSession } from '../services/privateSession';
 import type { FormEvent, ReactElement, ChangeEvent } from 'react';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useLanguage } from '../context/LanguageContext';
 import { useAuth } from '../context/AuthContext';
@@ -14,6 +14,12 @@ import '../styles/account-tracking-premium.css';
 import OrderCard, { type OrderLike } from '../components/account/OrderCard';
 
 export default function OrderTrackingPage(): ReactElement {
+  const auth = useAuth();
+  // Drop the previous owner's history and lookup fields before the next paint.
+  return <TrackingSession key={auth.loading ? 'loading' : checkoutOwner(auth.user?.id)} />;
+}
+
+function TrackingSession(): ReactElement {
   const { lang, pick } = useLanguage();
   const ot = {
     en: {
@@ -39,6 +45,14 @@ export default function OrderTrackingPage(): ReactElement {
   const navigate = useNavigate();
   const [orderNumber, setOrderNumber] = useState('');
   const owner = checkoutOwner(auth.user?.id);
+  const lookupRevision = useRef(0);
+  useLayoutEffect(
+    () => () => {
+      // A late response must never save a link or navigate a different session.
+      lookupRevision.current++;
+    },
+    [],
+  );
   useEffect(() => {
     setOrderNumber('');
     if (auth.loading) return;
@@ -63,7 +77,7 @@ export default function OrderTrackingPage(): ReactElement {
   }>({ state: 'idle', orders: [], error: null });
 
   const load = useCallback(async () => {
-    if (!auth.user) return;
+    if (auth.loading || !auth.user) return;
     setOrdersState((current) => ({
       ...current,
       state: current.orders.length ? 'retrying' : 'loading',
@@ -75,19 +89,22 @@ export default function OrderTrackingPage(): ReactElement {
       error: result.error ? String(result.error) : null,
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps -- intentional dependency scope
-  }, [auth.user?.id]);
+  }, [auth.loading, auth.user?.id]);
   useEffect(() => {
     void load();
   }, [load]);
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (auth.loading) return;
+    const request = ++lookupRevision.current;
     if (!orderNumber.trim() || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
       setLookup({ state: 'invalid', order: null, error: null });
       return;
     }
     setLookup({ state: 'loading', order: null, error: null });
     const result = await lookupGuestOrder(orderNumber, email);
+    if (request !== lookupRevision.current) return;
     setLookup({
       state: String(result.state || 'idle'),
       order: (result.order as Record<string, unknown> | null) || null,
@@ -99,6 +116,7 @@ export default function OrderTrackingPage(): ReactElement {
       const number = String(order.orderNumber || order.order_number || orderNumber).trim();
       if (accessToken) {
         await savePrivateSession(`shababuna-order-access:${number}`, String(accessToken));
+        if (request !== lookupRevision.current) return;
       }
       navigate('/order-tracking/' + encodeURIComponent(number));
     }
@@ -224,7 +242,7 @@ export default function OrderTrackingPage(): ReactElement {
               <button
                 type="submit"
                 className="btn-primary block"
-                disabled={lookup.state === 'loading'}
+                disabled={auth.loading || lookup.state === 'loading'}
               >
                 {lookup.state === 'loading'
                   ? pick({ en: 'Checking…', ar: 'جارٍ التحقق…' })

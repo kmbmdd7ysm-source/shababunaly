@@ -300,12 +300,22 @@ it('keeps cross-tab additions and never removes the same units twice or in anoth
   write(guestKey, [{ ...item, lineId: 'original', quantity: 4 }, training]);
   notify(
     '__bc__:shababuna-cart-channel',
-    JSON.stringify({ messageId: 'other', type: 'cart', scope: 'user:account' }),
+    JSON.stringify({
+      messageId: 'other',
+      originTabId: 'peer',
+      type: 'cart',
+      scope: 'user:account',
+    }),
   );
   expect(result.current.cart.count).toBe(1);
   notify(
     '__bc__:shababuna-cart-channel',
     JSON.stringify({ messageId: 'new', type: 'cart', scope: 'guest' }),
+  );
+  expect(result.current.cart.count).toBe(1);
+  notify(
+    '__bc__:shababuna-cart-channel',
+    JSON.stringify({ messageId: 'new', originTabId: 'peer', type: 'cart', scope: 'guest' }),
   );
   expect(result.current.cart.count).toBe(5);
   act(() => result.current.cart.settleCheckout(snapshot, number));

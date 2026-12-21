@@ -164,6 +164,13 @@ const pickNearby = (chunk: string, patterns: RegExp[]): string => {
   return '';
 };
 
+// Keep a listing's model, image and SKU together when a page embeds
+// neighboring product objects in the same JSON array.
+const embeddedListing = (before: string, after: string): string => {
+  const prefix = before.split(/}\s*,\s*{/).at(-1) ?? '';
+  return prefix + after.split(/}\s*,\s*{/, 1)[0];
+};
+
 // A listing can contain adjacent cards with different colors and style IDs.
 // Prefer the current card's metadata over the first match in the page window.
 const goatListing = (html: string, index: number): string => {
@@ -179,9 +186,7 @@ const goatListing = (html: string, index: number): string => {
   if (link) {
     return link[0] + after.split(/<a\b[^>]*\bhref\s*=\s*["'][^"']*\/sneakers\//i, 1)[0];
   }
-  // Embedded product lists may consist of adjacent JSON objects.
-  const prefix = before.split(/}\s*,\s*{/).at(-1) ?? '';
-  return prefix + after.split(/}\s*,\s*{/, 1)[0];
+  return embeddedListing(before, after);
 };
 
 const extractGoat = (htmlInput: string, series: number): MarketplaceCatalogItem[] => {
@@ -265,8 +270,11 @@ const extractStockX = (htmlInput: string, series: number): MarketplaceCatalogIte
     const needle = sourceSlug;
     const index = html.indexOf(needle);
     if (index < 0) continue;
-    const chunk = html.slice(Math.max(0, index - 2600), Math.min(html.length, index + 4200));
-    const title = normalizeTitle(
+    const chunk = embeddedListing(
+      html.slice(Math.max(0, index - 2600), index),
+      html.slice(index, index + 4200),
+    );
+    let title = normalizeTitle(
       pickNearby(chunk, [
         /"(?:title|productName|name)"\s*:\s*"([^"]*Kobe[^"]*)"/i,
         /alt=["']([^"']*Kobe[^"']*)["']/i,
@@ -277,6 +285,14 @@ const extractStockX = (htmlInput: string, series: number): MarketplaceCatalogIte
       series === 12
         ? /\bkobe\s*(?:a\s*d|ad)\b/i.test(modelHint)
         : new RegExp(`\\bkobe\\s*${series}\\b`, 'i').test(modelHint);
+    if (!title) {
+      // Only render words supplied by this listing when both identifiers agree.
+      if (!modelMatches || !isSeriesTitle(sourceSlug, series)) continue;
+      title = sourceSlug
+        .replace(/-+/g, ' ')
+        .trim()
+        .replace(/\b[a-z]/g, (c) => c.toUpperCase());
+    }
     if (!isSeriesTitle(title, series) && !modelMatches) continue;
 
     const imageRaw = pickNearby(chunk, [

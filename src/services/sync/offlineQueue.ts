@@ -19,8 +19,24 @@ type QueueMutation = {
 export const queueKey = (userId: string | null | undefined): string =>
   `${PREFIX}:${userId || 'guest'}`;
 
-export const queueRead = (userId: string | null | undefined): QueueMutation[] =>
-  safeRead(queueKey(userId), []) as QueueMutation[];
+function validMutation(value: unknown): value is QueueMutation {
+  return (
+    value !== null &&
+    typeof value === 'object' &&
+    'id' in value &&
+    typeof value.id === 'string' &&
+    value.id.trim().length > 0
+  );
+}
+
+export function queueRead(userId: string | null | undefined): QueueMutation[] {
+  const rows = safeRead<unknown>(queueKey(userId), []);
+  return Array.isArray(rows) ? rows.filter(validMutation) : [];
+}
+
+function persistQueue(userId: string | null | undefined, rows: QueueMutation[]): QueueMutation[] {
+  return safeWrite(queueKey(userId), rows) ? rows : queueRead(userId);
+}
 
 export function queueClear(userId: string | null | undefined): boolean {
   return safeRemove(queueKey(userId));
@@ -33,7 +49,7 @@ export function enqueueMutation(
   const legacy = maybeMutation === undefined && typeof userIdOrMutation === 'object';
   const userId = legacy ? null : (userIdOrMutation as string | null);
   const mutation = (legacy ? userIdOrMutation : maybeMutation) as QueueMutation | undefined;
-  if (!mutation?.id) return queueRead(userId);
+  if (!validMutation(mutation)) return queueRead(userId);
   const queue = queueRead(userId);
   if (queue.some((item) => item.id === mutation.id)) return queue;
 
@@ -48,20 +64,15 @@ export function enqueueMutation(
       ...mutation,
     },
   ];
-  safeWrite(queueKey(userId), next);
-  return next;
+  return persistQueue(userId, next);
 }
 
-export function removeMutation(
-  userIdOrId: string | null,
-  maybeId?: string,
-): QueueMutation[] {
+export function removeMutation(userIdOrId: string | null, maybeId?: string): QueueMutation[] {
   const legacy = maybeId === undefined;
   const userId = legacy ? null : userIdOrId;
   const id = legacy ? userIdOrId : maybeId;
   const next = queueRead(userId).filter((item) => item.id !== id);
-  safeWrite(queueKey(userId), next);
-  return next;
+  return persistQueue(userId, next);
 }
 
 export function updateMutation(
@@ -70,8 +81,7 @@ export function updateMutation(
   patch: Partial<QueueMutation>,
 ): QueueMutation[] {
   const next = queueRead(userId).map((item) => (item.id === id ? { ...item, ...patch } : item));
-  safeWrite(queueKey(userId), next);
-  return next;
+  return persistQueue(userId, next);
 }
 
 export const backoffMs = (attempt: unknown): number =>

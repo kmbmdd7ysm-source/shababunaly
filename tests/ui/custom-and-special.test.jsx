@@ -339,9 +339,11 @@ it('saves a pinned comment for the viewed side after a failed attempt, without e
   set('X %', '80');
   set('Y %', '62');
   set('Comment', 'Move logo');
+  await waitFor(() => expect(button('Submit Comment')).toBeEnabled());
   click('Submit Comment');
   await screen.findByText(/comment could not be added/);
   expect(screen.getByLabelText('Comment')).toHaveValue('Move logo');
+  await waitFor(() => expect(button('Submit Comment')).toBeEnabled());
   click('Submit Comment');
   await screen.findByText('Comment added securely.');
   expect(body(2)).toMatchObject({
@@ -370,6 +372,7 @@ it.each([
     await screen.findByText('Club shirt');
     expect(button('Request Changes')).toBeDisabled();
     set('Approval note or required changes', '  Review notes  ');
+    await waitFor(() => expect(button(label)).toBeEnabled());
     click(label);
     expect(await screen.findByText(success)).toBeVisible();
     expect(body(1)).toMatchObject({ action, token: shareA, note: 'Review notes' });
@@ -382,6 +385,7 @@ it('does not confirm an approval that failed on the server', async () => {
     .mockResolvedValueOnce(answer({ ok: false, error: 'expired' }, 403));
   open('/design/' + shareA);
   await screen.findByText('Club shirt');
+  await waitFor(() => expect(button('Approve Final Proof')).toBeEnabled());
   click('Approve Final Proof');
   expect(await screen.findByText(/decision could not be saved/)).toBeVisible();
   expect(screen.queryByText(/Design approved/)).toBeNull();

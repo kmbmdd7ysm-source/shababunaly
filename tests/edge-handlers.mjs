@@ -30,7 +30,12 @@ globalThis.edgeClient = (url, key) => {
           error: fail === 'auth',
           data: {
             user:
-              fail === 'missing' ? null : { id: 'owner', email: fail === 'mail' ? 'bad' : email },
+              fail === 'missing'
+                ? null
+                : {
+                    id: 'owner',
+                    email: fail === 'mail' ? 'bad' : fail === 'empty-email' ? '' : email,
+                  },
           },
         };
       },
@@ -147,7 +152,7 @@ for (const name of Object.keys(fns)) {
   }
   if (!lookup && !guest) {
     await run(name, 'no bearer', 401, doc, { authorization: '' });
-    for (const f of ['missing', 'auth', 'mail']) await run(name, f, 401, doc);
+    for (const f of ['missing', 'auth', 'mail', 'empty-email']) await run(name, f, 401, doc);
   } else {
     await run(name, 'down', 503, doc, { 'cf-connecting-ip': '192.0.2.2' });
     const limited = await run(name, 'throttled', lookup ? 200 : 429, doc, {
@@ -202,4 +207,4 @@ for (const name of Object.keys(fns)) {
     } else assert.equal(tx[0].p_shipping.manualPaymentMethod, undefined);
   }
 }
-assert.equal(records.length, 42);
+assert.equal(records.length, 43);
