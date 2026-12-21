@@ -23,8 +23,9 @@ const photo = async (format) => {
   return file('بدلة.' + format, 'image/' + format, data);
 };
 const key = randomUUID();
-const original = { ...process.env };
 const enable = (t) => {
+  const original = { ...process.env };
+  process.env.NODE_ENV = 'test';
   process.env.SHABABUNA_STORE_SECRET = randomUUID();
   process.env.CENTER_VISION_API_BASE_URL = 'http://127.0.0.1:19472/api';
   delete process.env.MALWARE_SCAN_API_URL;
@@ -32,6 +33,7 @@ const enable = (t) => {
   delete process.env.SHABABUNA_ARTWORK_ENABLED;
   t.after(() => {
     for (const name of [
+      'NODE_ENV',
       'SHABABUNA_STORE_SECRET',
       'CENTER_VISION_API_BASE_URL',
       'MALWARE_SCAN_API_URL',

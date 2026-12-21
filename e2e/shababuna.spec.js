@@ -148,15 +148,21 @@ test('all public routes render without runtime, console or network-fatal errors'
   for (const route of routes) {
     // A hard navigation while a catalog load is still in flight produces WebKit
     // cancellation errors. Check the response on each actual document.
-    const catalog = Promise.all(
-      [
-        '/api/store-catalog',
+    const requests = ['/api/store-catalog'];
+    // CatalogProvider enriches only browsing routes. Query strings are not part of pathname.
+    if (
+      /^\/(shop|discover|search|products)(\/|$)/.test(new URL(route, 'https://store.test').pathname)
+    ) {
+      requests.push(
         '/api/kobe-stockx-catalog',
         ...Array.from(
           { length: 9 },
           (_, i) => '/api/kobe-marketplace-catalog?series=' + (i + 4) + '&source=goat',
         ),
-      ].map(async (path) => {
+      );
+    }
+    const catalog = Promise.all(
+      requests.map(async (path) => {
         const response = await page.waitForResponse((r) => r.url().endsWith(path));
         await response.finished();
       }),
