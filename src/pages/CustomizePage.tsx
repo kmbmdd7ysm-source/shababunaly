@@ -94,11 +94,12 @@ export default function CustomizePage(): ReactElement {
   }, [selected.minimum]);
 
   const logoChange = (event: ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0] || null;
+    const input = event.currentTarget;
+    const file = input.files?.[0] || null;
+    setLogoPreview('');
     if (!file) {
       setLogoFile(null);
       setLogoName('');
-      setLogoPreview('');
       return;
     }
     try {
@@ -106,8 +107,7 @@ export default function CustomizePage(): ReactElement {
     } catch {
       setLogoFile(null);
       setLogoName('');
-      setLogoPreview('');
-      event.currentTarget.value = '';
+      input.value = '';
       setStatus(
         pick({
           en: 'Use a real PNG, JPG or WEBP logo under 2 MB.',
@@ -117,7 +117,10 @@ export default function CustomizePage(): ReactElement {
       return;
     }
     const reader = new FileReader();
-    reader.onload = () => setLogoPreview(String(reader.result || ''));
+    reader.onload = () => {
+      if (input.isConnected && input.files?.[0] === file)
+        setLogoPreview(String(reader.result || ''));
+    };
     reader.readAsDataURL(file);
     setLogoFile(file);
     setLogoName(file.name);

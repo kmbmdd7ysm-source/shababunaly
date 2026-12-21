@@ -263,3 +263,51 @@ it('blocks review when the new name and jersey size are removed from a historica
     ],
   });
 });
+
+function chooseRoster(name, csv, pending) {
+  const file = new File([csv], name, { type: 'text/csv' });
+  file.text = async () => {
+    await pending;
+    return csv;
+  };
+  fireEvent.change(field('Import CSV/XLSX'), { target: { files: [file] } });
+}
+
+it.each(['completed', 'failed'])(
+  'ignores an older %s import after the coach has chosen a newer roster',
+  async (result) => {
+    await workspace();
+    step('Roster');
+    const earlier = Promise.withResolvers();
+    chooseRoster('first.csv', 'Idris,OLD,10,XL,XL', earlier.promise);
+    chooseRoster('second.csv', 'Salma,ID,07,L,M');
+    await screen.findByDisplayValue('Salma');
+    const notice = await screen.findByText(/players imported/);
+    await act(async () => {
+      if (result === 'completed') earlier.resolve();
+      else earlier.reject(new Error('unreadable file'));
+    });
+    expect(field('Player name 1')).toHaveValue('Salma');
+    expect(field('Player number 1')).toHaveValue('07');
+    expect(field('Print name 1')).toHaveValue('ID');
+    expect(notice).toHaveTextContent(/players imported/);
+    expect(screen.queryByText(/Choose a valid CSV/)).toBeNull();
+    expect(adapter.writes).not.toHaveBeenCalled();
+  },
+);
+
+it('preserves manual edits when a prior roster file finishes reading', async () => {
+  await workspace();
+  step('Roster');
+  const earlier = Promise.withResolvers();
+  chooseRoster('first.csv', 'Idris,OLD,10,XL,XL', earlier.promise);
+  fill('Player name 1', 'Salma');
+  fill('Player number 1', '07');
+  fill('Jersey size 1', 'M');
+  await act(async () => earlier.resolve());
+  expect(field('Player name 1')).toHaveValue('Salma');
+  expect(field('Player number 1')).toHaveValue('07');
+  expect(field('Jersey size 1')).toHaveValue('M');
+  expect(screen.queryByText(/players imported/)).toBeNull();
+  expect(adapter.writes).not.toHaveBeenCalled();
+});

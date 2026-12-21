@@ -1,5 +1,5 @@
 import { webcrypto } from 'node:crypto';
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LanguageProvider } from '../../src/context/LanguageContext';
@@ -153,6 +153,12 @@ describe('Custom logo intake', () => {
 });
 
 function openPage(Page) {
+  vi.stubGlobal('matchMedia', (media) => ({
+    media,
+    matches: true,
+    addEventListener() {},
+    removeEventListener() {},
+  }));
   return render(
     <MemoryRouter>
       <LanguageProvider>
@@ -175,12 +181,6 @@ function guestRequest() {
 }
 function privateTransfer() {
   const sent = [];
-  vi.stubGlobal('matchMedia', (media) => ({
-    media,
-    matches: true,
-    addEventListener() {},
-    removeEventListener() {},
-  }));
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({ drawImage() {} });
   vi.stubGlobal(
     'Image',
@@ -652,3 +652,47 @@ describe('Factory checks and production documents', () => {
     expect(table[0]).toContain('370 780 Tm (Center)');
   });
 });
+
+it.each(['replace', 'clear'])(
+  'ignores a delayed local logo preview after the customer chooses to %s it',
+  async (action) => {
+    boundary.capabilities = { inbox: true, artwork: false };
+    const read = FileReader.prototype.readAsDataURL;
+    let finish;
+    vi.spyOn(FileReader.prototype, 'readAsDataURL').mockImplementationOnce(function (file) {
+      finish = () =>
+        new Promise((resolve) => {
+          this.addEventListener('loadend', resolve, { once: true });
+          read.call(this, file);
+        });
+    });
+    const { container } = openPage(CustomizePage);
+    const input = container.querySelector('input[type=file]');
+    const selection = screen.getByLabelText('Current customization selections');
+    const webp = 'UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEADsD+JaQAA3AAAAAA';
+    const next = new File([Uint8Array.from(atob(webp), (c) => c.charCodeAt(0))], 'new.webp', {
+      type: 'image/webp',
+    });
+    fireEvent.change(input, { target: { files: [photo('old.png')] } });
+    fireEvent.change(input, { target: { files: action === 'replace' ? [next] : [] } });
+    if (action === 'replace')
+      await waitFor(() =>
+        expect(selection.querySelector('img')).toHaveAttribute(
+          'src',
+          'data:image/webp;base64,' + webp,
+        ),
+      );
+    await act(async () => finish());
+    if (action === 'replace') {
+      expect(selection.querySelector('img')).toHaveAttribute(
+        'src',
+        'data:image/webp;base64,' + webp,
+      );
+      expect(screen.getAllByText(next.name)).toHaveLength(2);
+    } else {
+      expect(selection.querySelector('img')).toBeNull();
+      expect(screen.getByText('No logo uploaded')).toBeVisible();
+    }
+    expect(boundary.fetch).not.toHaveBeenCalled();
+  },
+);
