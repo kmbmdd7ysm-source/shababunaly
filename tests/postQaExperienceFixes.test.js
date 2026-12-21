@@ -8,7 +8,7 @@ const read = (path) => readFileSync(path, 'utf8');
 describe('post-QA experience fixes', () => {
   it('uses the shared portal country picker across public country forms', () => {
     const picker = read('src/components/common/CountrySelect.tsx');
-    expect(picker).toContain("createPortal(");
+    expect(picker).toContain('createPortal(');
     expect(picker).toContain('country-picker-sheet');
     expect(picker).toContain('Search country or code');
 
@@ -61,7 +61,7 @@ describe('post-QA experience fixes', () => {
     const css = read('src/styles/consumer-commerce.css');
     expect(page).toContain('cc-favorites-editorial');
     expect(page).toContain('E.curryHeroBall');
-    expect(css).toContain('.cc-favorites-page{min-height:0!important');
+    expect(css.replace(/\s+/gu, '')).toContain('.cc-favorites-page{min-height:0!important');
     expect(css).toContain('.cc-favorites-editorial');
   });
 
