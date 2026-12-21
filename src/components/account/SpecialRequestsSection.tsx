@@ -41,7 +41,7 @@ export default function SpecialRequestsSection(): ReactElement {
     rows: Array<Record<string, unknown>>;
     error: string;
   }>({ loading: true, rows: [], error: '' });
-  const [busy, setBusy] = useState('');
+  const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<Record<string, string>>({});
   const load = useCallback(async () => {
     setState((current) => ({ ...current, loading: true, error: '' }));
@@ -65,7 +65,7 @@ export default function SpecialRequestsSection(): ReactElement {
   }, [load]);
 
   const pay = async (row: Record<string, unknown>, paymentMethod: string) => {
-    setBusy(String(row.id || ''));
+    setBusy(true);
     try {
       await startSpecialRequestPayment({
         requestNumber: String(row.request_number || ''),
@@ -77,18 +77,14 @@ export default function SpecialRequestsSection(): ReactElement {
         ...current,
         error: (error instanceof Error ? error.message : '') || 'payment_unavailable',
       }));
-      setBusy('');
+      setBusy(false);
     }
   };
 
-  const respond = async (row: Record<string, unknown>, decision: string) => {
-    setBusy(String(row.id || ''));
+  const respond = async (requestId: string, decision: string) => {
+    setBusy(true);
     try {
-      await respondToSpecialRequest(
-        String(row.id || ''),
-        decision,
-        note[String(row.id || '')] || '',
-      );
+      await respondToSpecialRequest(requestId, decision, note[requestId] || '');
       await load();
     } catch (error) {
       setState((current) => ({
@@ -96,7 +92,7 @@ export default function SpecialRequestsSection(): ReactElement {
         error: (error instanceof Error ? error.message : '') || 'response_failed',
       }));
     } finally {
-      setBusy('');
+      setBusy(false);
     }
   };
 
@@ -143,6 +139,9 @@ export default function SpecialRequestsSection(): ReactElement {
       ) : (
         <div className="special-request-account-grid">
           {state.rows.map((row: Record<string, unknown>) => {
+            const requestId = typeof row.id === 'string' ? row.id.trim() : '';
+            // A decision refreshes the entire list. Do not start a competing action mid-refresh.
+            const actionsDisabled = busy || !requestId;
             const canRespond =
               ['quoted', 'awaiting_customer'].includes(String(row.status || '')) &&
               (!row.quote_expires_at || new Date(String(row.quote_expires_at)) > new Date());
@@ -200,11 +199,11 @@ export default function SpecialRequestsSection(): ReactElement {
                       </span>
                       <textarea
                         rows={2}
-                        value={note[String(row.id || '')] || ''}
+                        value={note[requestId] || ''}
                         onChange={(event) =>
                           setNote((current) => ({
                             ...current,
-                            [String(row.id || '')]: event.target.value,
+                            [requestId]: event.target.value,
                           }))
                         }
                       />
@@ -212,18 +211,18 @@ export default function SpecialRequestsSection(): ReactElement {
                     <div>
                       <button
                         className="btn-primary compact"
-                        disabled={busy === String(row.id || '')}
+                        disabled={actionsDisabled}
                         onClick={() => {
-                          void respond(row, 'accepted');
+                          void respond(requestId, 'accepted');
                         }}
                       >
                         {pick({ en: 'Accept quote', ar: 'قبول العرض' })}
                       </button>
                       <button
                         className="btn-secondary compact"
-                        disabled={busy === String(row.id || '')}
+                        disabled={actionsDisabled}
                         onClick={() => {
-                          void respond(row, 'rejected');
+                          void respond(requestId, 'rejected');
                         }}
                       >
                         {pick({ en: 'Reject', ar: 'رفض' })}
@@ -237,7 +236,7 @@ export default function SpecialRequestsSection(): ReactElement {
                       <button
                         type="button"
                         className="btn-primary compact"
-                        disabled={busy === String(row.id || '')}
+                        disabled={actionsDisabled}
                         onClick={() => {
                           void pay(row, 'online_card');
                         }}
@@ -249,7 +248,7 @@ export default function SpecialRequestsSection(): ReactElement {
                       <button
                         type="button"
                         className="btn-secondary compact"
-                        disabled={busy === String(row.id || '')}
+                        disabled={actionsDisabled}
                         onClick={() => {
                           void pay(row, 'libyan_bank_card');
                         }}
