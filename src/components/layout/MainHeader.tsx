@@ -78,7 +78,9 @@ export default function MainHeader(): ReactElement {
     const unlock = lockDocumentScroll();
     const focusable = () =>
       menuPanel.current
-        ? ([...menuPanel.current.querySelectorAll('a[href],button:not([disabled]),select')] as HTMLElement[])
+        ? ([
+            ...menuPanel.current.querySelectorAll('a[href],button:not([disabled]),select'),
+          ] as HTMLElement[])
         : [];
     requestAnimationFrame(() => focusable()[0]?.focus());
     const onKey = (event: KeyboardEvent) => {
@@ -151,8 +153,20 @@ export default function MainHeader(): ReactElement {
       <header className="s2-header" data-solid={solid ? 'yes' : 'no'}>
         <div className="s2-header__inner">
           <Link className="s2-header__brand" to="/" aria-label={SITE.name}>
-            <img className="s2-header__brand--light" src={wordmarkLight} alt="" width="154" height="40" />
-            <img className="s2-header__brand--dark" src={wordmarkDark} alt="" width="154" height="40" />
+            <img
+              className="s2-header__brand--light"
+              src={wordmarkLight}
+              alt=""
+              width="154"
+              height="40"
+            />
+            <img
+              className="s2-header__brand--dark"
+              src={wordmarkDark}
+              alt=""
+              width="154"
+              height="40"
+            />
           </Link>
 
           <nav className="s2-header__nav" aria-label={a11y.mainNav || 'Main navigation'}>
@@ -188,17 +202,26 @@ export default function MainHeader(): ReactElement {
                   {label(item)}
                 </NavLink>
                 {item.mega && shopOpen ? (
-                  <div className="s2-mega" role="presentation" onMouseEnter={() => setShopOpen(true)} onMouseLeave={() => setShopOpen(false)}>
+                  <div
+                    className="s2-mega"
+                    role="presentation"
+                    onMouseEnter={() => setShopOpen(true)}
+                    onMouseLeave={() => setShopOpen(false)}
+                  >
                     <div className="s2-mega__inner">
                       <div className="s2-mega__feature">
-                        <span className="s2-overline">{pick({ en: 'Start here', ar: 'ابدأ من هنا' })}</span>
+                        <span className="s2-overline">
+                          {pick({ en: 'Start here', ar: 'ابدأ من هنا' })}
+                        </span>
                         <div className="s2-mega__feature-links">
-                          {megaMenu.featured.filter((entry) => entry.to !== '/shop/ready-to-ship' || hasReadyToShip).map((entry) => (
-                            <Link key={entry.to} to={entry.to} onClick={() => setShopOpen(false)}>
-                              {pick(entry.label)}
-                              <Icon name="arrow" size={18} />
-                            </Link>
-                          ))}
+                          {megaMenu.featured
+                            .filter((entry) => entry.to !== '/shop/ready-to-ship' || hasReadyToShip)
+                            .map((entry) => (
+                              <Link key={entry.to} to={entry.to} onClick={() => setShopOpen(false)}>
+                                {pick(entry.label)}
+                                <Icon name="arrow" size={18} />
+                              </Link>
+                            ))}
                         </div>
                       </div>
                       {megaMenu.columns.map((column) => (
@@ -233,10 +256,15 @@ export default function MainHeader(): ReactElement {
             <Link
               className="s2-icon-action s2-header__desktop-tool"
               to="/favorites"
-              aria-label={pick({ en: `Favorites, ${wishlist.ids.length}`, ar: `المفضلة، ${wishlist.ids.length}` })}
+              aria-label={pick({
+                en: `Favorites, ${wishlist.ids.length}`,
+                ar: `المفضلة، ${wishlist.ids.length}`,
+              })}
             >
               <Icon name="heart" />
-              {wishlist.ids.length > 0 ? <span className="s2-count">{wishlist.ids.length}</span> : null}
+              {wishlist.ids.length > 0 ? (
+                <span className="s2-count">{wishlist.ids.length}</span>
+              ) : null}
             </Link>
             <Link
               className="s2-icon-action s2-header__desktop-tool"
@@ -258,13 +286,24 @@ export default function MainHeader(): ReactElement {
                 <Icon name="globe" />
               </button>
               {localeOpen ? (
-                <div id="s2-locale-popover" className="s2-locale-popover" role="group" aria-label={pick({ en: 'Language and currency', ar: 'اللغة والعملة' })}>
-                  <span className="s2-overline">{pick({ en: 'Region settings', ar: 'إعدادات المنطقة' })}</span>
+                <div
+                  id="s2-locale-popover"
+                  className="s2-locale-popover"
+                  role="group"
+                  aria-label={pick({ en: 'Language and currency', ar: 'اللغة والعملة' })}
+                >
+                  <span className="s2-overline">
+                    {pick({ en: 'Region settings', ar: 'إعدادات المنطقة' })}
+                  </span>
                   <label className="s2-locale-popover__row">
                     <span>{pick({ en: 'Currency', ar: 'العملة' })}</span>
                     <CurrencySelector compact />
                   </label>
-                  <button type="button" className="s2-locale-popover__row s2-locale-popover__language" onClick={toggleLang}>
+                  <button
+                    type="button"
+                    className="s2-locale-popover__row s2-locale-popover__language"
+                    onClick={toggleLang}
+                  >
                     <span>{pick({ en: 'Language', ar: 'اللغة' })}</span>
                     <strong>{lang === 'en' ? 'العربية' : 'English'}</strong>
                   </button>
@@ -306,10 +345,20 @@ export default function MainHeader(): ReactElement {
         aria-hidden={!menuOpen}
       >
         <div className="s2-menu__top">
-          <Link to="/" className="s2-menu__brand" onClick={() => setMenuOpen(false)} aria-label={SITE.name}>
+          <Link
+            to="/"
+            className="s2-menu__brand"
+            onClick={() => setMenuOpen(false)}
+            aria-label={SITE.name}
+          >
             <img src={wordmarkDark} alt="" width="154" height="40" />
           </Link>
-          <button className="s2-icon-action" type="button" onClick={() => setMenuOpen(false)} aria-label={a11y.closeMenu || pick({ en: 'Close menu', ar: 'إغلاق القائمة' })}>
+          <button
+            className="s2-icon-action"
+            type="button"
+            onClick={() => setMenuOpen(false)}
+            aria-label={a11y.closeMenu || pick({ en: 'Close menu', ar: 'إغلاق القائمة' })}
+          >
             <Icon name="close" />
           </button>
         </div>
@@ -317,7 +366,11 @@ export default function MainHeader(): ReactElement {
         <div className="s2-menu__body">
           <nav className="s2-menu__primary" aria-label={a11y.mobileNav || 'Mobile navigation'}>
             {mainNav.map((item) => (
-              <NavLink key={String(item.to)} to={String(item.to || '/')} onClick={() => setMenuOpen(false)}>
+              <NavLink
+                key={String(item.to)}
+                to={String(item.to || '/')}
+                onClick={() => setMenuOpen(false)}
+              >
                 <span>{label(item)}</span>
                 <Icon name="arrow" size={20} />
               </NavLink>
@@ -337,17 +390,29 @@ export default function MainHeader(): ReactElement {
             ))}
             <section>
               <span className="s2-overline">{pick({ en: 'Your account', ar: 'حسابك' })}</span>
-              <Link to="/favorites" onClick={() => setMenuOpen(false)}>{pick({ en: 'Favorites', ar: 'المفضلة' })}</Link>
-              <Link to="/order-tracking" onClick={() => setMenuOpen(false)}>{pick({ en: 'Track order', ar: 'تتبع الطلب' })}</Link>
-              <Link to="/help" onClick={() => setMenuOpen(false)}>{pick({ en: 'Help', ar: 'المساعدة' })}</Link>
-              <Link to="/account" onClick={() => setMenuOpen(false)}>{auth.user ? pick({ en: 'Account', ar: 'الحساب' }) : pick({ en: 'Sign in', ar: 'تسجيل الدخول' })}</Link>
+              <Link to="/favorites" onClick={() => setMenuOpen(false)}>
+                {pick({ en: 'Favorites', ar: 'المفضلة' })}
+              </Link>
+              <Link to="/order-tracking" onClick={() => setMenuOpen(false)}>
+                {pick({ en: 'Track order', ar: 'تتبع الطلب' })}
+              </Link>
+              <Link to="/help" onClick={() => setMenuOpen(false)}>
+                {pick({ en: 'Help', ar: 'المساعدة' })}
+              </Link>
+              <Link to="/account" onClick={() => setMenuOpen(false)}>
+                {auth.user
+                  ? pick({ en: 'Account', ar: 'الحساب' })
+                  : pick({ en: 'Sign in', ar: 'تسجيل الدخول' })}
+              </Link>
             </section>
           </div>
         </div>
 
         <div className="s2-menu__foot">
           <CurrencySelector />
-          <button type="button" className="s2-menu__language" onClick={toggleLang}>{lang === 'en' ? 'العربية' : 'English'}</button>
+          <button type="button" className="s2-menu__language" onClick={toggleLang}>
+            {lang === 'en' ? 'العربية' : 'English'}
+          </button>
         </div>
       </div>
 

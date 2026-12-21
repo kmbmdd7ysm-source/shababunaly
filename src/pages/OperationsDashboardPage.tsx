@@ -313,13 +313,15 @@ export default function OperationsPage(): ReactElement | null {
         <p className="gw-spec">
           {pick({ en: 'STAFF', ar: 'الموظفون' })} ·{' '}
           {pick(
-            ({
-              customer: { en: 'Customer', ar: 'عميل' },
-              sales: { en: 'Sales', ar: 'مبيعات' },
-              operations: { en: 'Operations', ar: 'العمليات' },
-              admin: { en: 'Admin', ar: 'مشرف' },
-              super_admin: { en: 'Super Admin', ar: 'مشرف عام' },
-            } as Record<string, { en: string; ar: string }>)[getStaffRole(auth.user)] || {
+            (
+              {
+                customer: { en: 'Customer', ar: 'عميل' },
+                sales: { en: 'Sales', ar: 'مبيعات' },
+                operations: { en: 'Operations', ar: 'العمليات' },
+                admin: { en: 'Admin', ar: 'مشرف' },
+                super_admin: { en: 'Super Admin', ar: 'مشرف عام' },
+              } as Record<string, { en: string; ar: string }>
+            )[getStaffRole(auth.user)] || {
               en: 'Staff',
               ar: 'موظف',
             },
@@ -458,12 +460,7 @@ export default function OperationsPage(): ReactElement | null {
                     ar: 'إدارة البراندات والتصنيفات والمستودعات والموردين وشركات الشحن من سجلات قاعدة بيانات محمية.',
                   })}
                 </p>
-                <MasterDataManager
-                  data={state}
-                  pick={pick}
-                  saving={saving}
-                  run={run}
-                />
+                <MasterDataManager data={state} pick={pick} saving={saving} run={run} />
               </section>
               <section className="operations-section">
                 <h2>{pick({ en: 'Warehouse stock ledger', ar: 'سجل حركة مخزون المستودعات' })}</h2>
@@ -474,12 +471,7 @@ export default function OperationsPage(): ReactElement | null {
                   saving={saving}
                   run={run}
                 />
-                <InventoryCsvManager
-                  state={state}
-                  pick={pick}
-                  saving={saving}
-                  run={run}
-                />
+                <InventoryCsvManager state={state} pick={pick} saving={saving} run={run} />
               </section>
               <section className="operations-section">
                 <h2>{pick({ en: 'Operations health', ar: 'صحة العمليات' })}</h2>
@@ -553,12 +545,7 @@ export default function OperationsPage(): ReactElement | null {
               </section>
               <section className="operations-section">
                 <h2>{pick({ en: 'Enterprise workflows', ar: 'عمليات المؤسسات' })}</h2>
-                <EnterpriseOperationsPanel
-                  state={state}
-                  pick={pick}
-                  saving={saving}
-                  run={run}
-                />
+                <EnterpriseOperationsPanel state={state} pick={pick} saving={saving} run={run} />
               </section>
               <BusinessIntelligencePanel pick={pick} />
               <section className="operations-section">
@@ -574,7 +561,12 @@ export default function OperationsPage(): ReactElement | null {
               <section className="operations-section">
                 <div className="section-heading-row">
                   <h2>{pick({ en: 'International shipping queue', ar: 'قائمة الشحن الدولي' })}</h2>
-                  <button className="btn-secondary" onClick={() => { void load(); }}>
+                  <button
+                    className="btn-secondary"
+                    onClick={() => {
+                      void load();
+                    }}
+                  >
                     {pick({ en: 'Refresh', ar: 'تحديث' })}
                   </button>
                 </div>

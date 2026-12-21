@@ -42,11 +42,16 @@ export default function FavoritesPage(): ReactElement {
             </p>
           </header>
           {savedCount ? (
-            <figure className="cc-favorites-editorial" aria-label={pick({ en: 'Basketball editorial', ar: 'صورة تحريرية لكرة السلة' })}>
+            <figure
+              className="cc-favorites-editorial"
+              aria-label={pick({ en: 'Basketball editorial', ar: 'صورة تحريرية لكرة السلة' })}
+            >
               <img src={E.curryHeroBall} alt="" />
               <figcaption>
                 <span>{pick({ en: 'YOUR ROTATION', ar: 'اختياراتك' })}</span>
-                <strong>{pick({ en: 'Saved for the next move.', ar: 'محفوظة للخطوة القادمة.' })}</strong>
+                <strong>
+                  {pick({ en: 'Saved for the next move.', ar: 'محفوظة للخطوة القادمة.' })}
+                </strong>
               </figcaption>
             </figure>
           ) : null}
