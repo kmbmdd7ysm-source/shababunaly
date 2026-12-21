@@ -236,6 +236,10 @@ test.describe('isolated browser contract workflows with mocked provider boundari
       await page.getByRole('textbox', { name: 'Email', exact: true }).fill(email);
       const signupPasswords = page.locator('input[autocomplete="new-password"]');
       await signupPasswords.first().fill(password);
+      await signupPasswords.last().fill(password + '-mismatch');
+      await page.getByRole('button', { name: 'Create Account' }).click();
+      await expect(page.locator('#account-error-summary')).toHaveText('Passwords do not match.');
+      await expect(signupPasswords.last()).toBeFocused();
       await signupPasswords.last().fill(password);
       await page.getByRole('button', { name: 'Create Account' }).click();
       await expect(page.getByText('Verify your email')).toBeVisible();
