@@ -27,6 +27,12 @@ const authorized = (req: ApiReq) => {
   );
 };
 
+function cutoff(value: string | undefined, fallback: number) {
+  const days = Number(value ?? fallback);
+  if (!Number.isSafeInteger(days) || days < 1) throw new Error('invalid_retention_days');
+  return new Date(Date.now() - days * 86_400_000).toISOString();
+}
+
 export default async function handler(req: ApiReq, res: ApiRes) {
   applyApiHeaders(res);
   if (!['GET', 'POST'].includes(String(req.method || ''))) {
@@ -37,12 +43,8 @@ export default async function handler(req: ApiReq, res: ApiRes) {
 
   try {
     const now = new Date().toISOString();
-    const securityCutoff = new Date(
-      Date.now() - Number(process.env.SECURITY_EVENT_RETENTION_DAYS || 180) * 86_400_000,
-    ).toISOString();
-    const telemetryCutoff = new Date(
-      Date.now() - Number(process.env.TELEMETRY_RETENTION_DAYS || 90) * 86_400_000,
-    ).toISOString();
+    const securityCutoff = cutoff(process.env.SECURITY_EVENT_RETENTION_DAYS, 180);
+    const telemetryCutoff = cutoff(process.env.TELEMETRY_RETENTION_DAYS, 90);
 
     const jobs = [
       supabaseAdminRequest(`/rest/v1/design_share_links?expires_at=lt.${encodeURIComponent(now)}`, {
@@ -74,10 +76,11 @@ export default async function handler(req: ApiReq, res: ApiRes) {
     ];
 
     const results = await Promise.allSettled(jobs);
-    return json(res, 200, {
-      ok: true,
-      completed: results.filter((item) => item.status === 'fulfilled').length,
-      failed: results.filter((item) => item.status === 'rejected').length,
+    const failed = results.filter((item) => item.status === 'rejected').length;
+    return json(res, failed ? 503 : 200, {
+      ok: !failed,
+      completed: results.length - failed,
+      failed,
     });
   } catch (error: unknown) {
     const message =
