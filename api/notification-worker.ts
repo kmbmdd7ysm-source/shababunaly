@@ -25,9 +25,9 @@ const json = (res: ApiRes, status: number, body: unknown) => {
 };
 
 function authorized(req: ApiReq): boolean {
-  const secret = clean(process.env.CRON_SECRET, 500);
+  const secret = process.env.CRON_SECRET;
   if (!secret) return false;
-  const header = clean(req.headers?.authorization, 800);
+  const header = req.headers?.authorization;
   return header === `Bearer ${secret}`;
 }
 
@@ -35,8 +35,12 @@ async function supabaseRequest(path: string, options: RequestInit = {}) {
   const base = clean(process.env.SUPABASE_URL, 1000).replace(/\/$/, '');
   const key = clean(process.env.SUPABASE_SERVICE_ROLE_KEY, 5000);
   if (!base || !key) throw new Error('supabase_not_configured');
+  if (new URL(base).protocol !== 'https:') throw new Error('invalid_database');
   const response = await fetch(`${base}/rest/v1/${path}`, {
     ...options,
+    redirect: 'error',
+    cache: 'no-store',
+    signal: AbortSignal.timeout(10000),
     headers: {
       Accept: 'application/json',
       'Content-Type': 'application/json',
@@ -45,13 +49,58 @@ async function supabaseRequest(path: string, options: RequestInit = {}) {
       ...((options.headers as Record<string, string>) || {}),
     },
   });
-  const text = await response.text();
-  if (!response.ok) throw new Error(`supabase:${response.status}:${text.slice(0, 400)}`);
-  try {
-    return text ? JSON.parse(text) : null;
-  } catch {
-    return null;
+  if (!response.ok) throw new Error('notification_store_unavailable');
+  if (response.status === 204) return null;
+  return response.json() as Promise<unknown>;
+}
+
+type Claim = Record<string, unknown> & { id: number; attempts: number };
+function validClaims(rows: unknown): rows is Claim[] {
+  if (!Array.isArray(rows) || rows.length > 25) return false;
+  const seen = new Set<number>();
+  for (const row of rows) {
+    if (
+      !row ||
+      !Number.isSafeInteger(row.id) ||
+      row.id <= 0 ||
+      seen.has(row.id) ||
+      row.delivery_status !== 'sending' ||
+      !Number.isSafeInteger(row.attempts) ||
+      row.attempts < 1 ||
+      !['event_type', 'entity_type', 'entity_id'].every(
+        (field) => typeof row[field] === 'string' && row[field].trim(),
+      ) ||
+      !row.payload ||
+      typeof row.payload !== 'object' ||
+      Array.isArray(row.payload)
+    )
+      return false;
+    seen.add(row.id);
   }
+  return true;
+}
+
+async function persist(
+  row: Claim,
+  expected: 'sending' | 'dead_letter',
+  change: Record<string, unknown>,
+) {
+  const saved = await supabaseRequest(
+    `commerce_notifications?id=eq.${row.id}&attempts=eq.${row.attempts}&delivery_status=eq.${expected}&select=id,attempts,delivery_status`,
+    {
+      method: 'PATCH',
+      headers: { Prefer: 'return=representation' },
+      body: JSON.stringify({ ...change, updated_at: new Date().toISOString() }),
+    },
+  );
+  if (
+    !Array.isArray(saved) ||
+    saved.length !== 1 ||
+    saved[0]?.id !== row.id ||
+    saved[0].attempts !== row.attempts ||
+    saved[0].delivery_status !== change.delivery_status
+  )
+    throw new Error('notification_update_unconfirmed');
 }
 
 async function deliver(row: Record<string, unknown>) {
@@ -59,9 +108,7 @@ async function deliver(row: Record<string, unknown>) {
   if (!/^https:\/\/formspree\.io\/f\/[A-Za-z0-9_-]+$/u.test(endpoint))
     throw new Error('formspree_not_configured');
   const payload =
-    row.payload && typeof row.payload === 'object'
-      ? (row.payload as Record<string, unknown>)
-      : {};
+    row.payload && typeof row.payload === 'object' ? (row.payload as Record<string, unknown>) : {};
   const template = buildNotificationTemplate(row) as Record<string, string>;
   const params = new URLSearchParams({
     _subject: clean(row.subject || template.title, 240),
@@ -84,7 +131,7 @@ async function deliver(row: Record<string, unknown>) {
       payload.description || payload.details || payload.note || payload.staffNotes,
       5000,
     ),
-    amount: clean(payload.amount || payload.total || payload.totalUsd, 80),
+    amount: clean(payload.amount ?? payload.total ?? payload.totalUsd, 80),
     currency: clean(payload.currency || 'USD', 12),
     payment_method: clean(payload.paymentMethod, 80),
     admin_order_url: clean(payload.adminOrderUrl, 1000),
@@ -106,9 +153,43 @@ async function deliver(row: Record<string, unknown>) {
       'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8',
     },
     body: params.toString(),
+    redirect: 'error',
+    cache: 'no-store',
+    signal: AbortSignal.timeout(15000),
   });
-  const text = await response.text();
-  if (!response.ok) throw new Error(`formspree:${response.status}:${text.slice(0, 300)}`);
+  return response.ok;
+}
+
+// The claim RPC reclaims stale sending rows. Place a durable manual-review
+// hold first, so a crash or lost acknowledgement cannot trigger another send.
+const hold = {
+  delivery_status: 'dead_letter',
+  available_at: '9999-12-31T23:59:59.000Z',
+  last_error: 'delivery_unconfirmed',
+};
+async function alert(row: Claim, error: string) {
+  try {
+    await supabaseRequest('security_events', {
+      method: 'POST',
+      headers: { Prefer: 'return=minimal' },
+      body: JSON.stringify({
+        event_type: 'notification_dead_letter',
+        severity: 'error',
+        message: 'Commerce notification requires manual delivery review.',
+        source: 'notification-worker',
+        context: {
+          entityType: row.entity_type,
+          entityId: row.entity_id,
+          notificationId: row.id,
+          eventType: row.event_type,
+          attempts: row.attempts,
+          error,
+        },
+      }),
+    });
+  } catch {
+    // The durable hold remains visible if alert creation fails.
+  }
 }
 
 export default async function handler(req: ApiReq, res: ApiRes) {
@@ -124,89 +205,75 @@ export default async function handler(req: ApiReq, res: ApiRes) {
         method: 'POST',
         body: '{}',
       });
-      expiredOrders = Number(expiredResult || 0);
+      if (
+        typeof expiredResult === 'number' &&
+        Number.isSafeInteger(expiredResult) &&
+        expiredResult >= 0
+      )
+        expiredOrders = expiredResult;
     } catch {
       // Notification delivery must continue even if the optional expiry RPC is not deployed yet.
     }
-    const rows = (await supabaseRequest('rpc/claim_commerce_notifications', {
+    const rows = await supabaseRequest('rpc/claim_commerce_notifications', {
       method: 'POST',
       body: JSON.stringify({ p_limit: 25 }),
-    })) as Array<Record<string, unknown>> | null;
-    let sent = 0;
-    let failed = 0;
-    for (const row of rows || []) {
+    });
+    if (!validClaims(rows))
+      return json(res, 503, { ok: false, error: 'invalid_notification_claim' });
+    let sent = 0,
+      failed = 0,
+      unconfirmed = 0;
+    for (const row of rows) {
       try {
-        await deliver(row);
-        await supabaseRequest(`commerce_notifications?id=eq.${encodeURIComponent(String(row.id))}`, {
-          method: 'PATCH',
-          headers: { Prefer: 'return=minimal' },
-          body: JSON.stringify({
+        await persist(row, 'sending', { ...hold, dead_letter_at: new Date().toISOString() });
+        let accepted: boolean;
+        try {
+          accepted = await deliver(row);
+        } catch {
+          await alert(row, hold.last_error);
+          unconfirmed++;
+          continue;
+        }
+        if (accepted) {
+          await persist(row, 'dead_letter', {
             delivery_status: 'sent',
             sent_at: new Date().toISOString(),
+            dead_letter_at: null,
             last_error: null,
-            updated_at: new Date().toISOString(),
-          }),
-        });
-        sent += 1;
-      } catch (error: unknown) {
-        const message =
-          error && typeof error === 'object' && 'message' in error
-            ? (error as { message?: unknown }).message
-            : error;
-        const attempts = Math.max(1, Number(row.attempts || 1));
-        const exhausted = attempts >= 8;
-        const delayMinutes = Math.min(360, 2 ** Math.min(attempts, 8));
-        await supabaseRequest(`commerce_notifications?id=eq.${encodeURIComponent(String(row.id))}`, {
-          method: 'PATCH',
-          headers: { Prefer: 'return=minimal' },
-          body: JSON.stringify({
-            delivery_status: exhausted ? 'dead_letter' : 'failed',
-            last_error: clean(message, 1000),
-            available_at: exhausted
-              ? new Date('9999-12-31T23:59:59.000Z').toISOString()
-              : new Date(Date.now() + delayMinutes * 60_000).toISOString(),
-            dead_letter_at: exhausted ? new Date().toISOString() : null,
-            updated_at: new Date().toISOString(),
-          }),
-        });
-        if (exhausted) {
-          try {
-            await supabaseRequest('security_events', {
-              method: 'POST',
-              headers: { Prefer: 'return=minimal' },
-              body: JSON.stringify({
-                event_type: 'notification_dead_letter',
-                severity: 'high',
-                source: 'notification-worker',
-                entity_type: row.entity_type,
-                entity_id: String(row.entity_id || row.id),
-                details: {
-                  notificationId: row.id,
-                  eventType: row.event_type,
-                  attempts,
-                  error: clean(message, 1000),
+          });
+          sent++;
+        } else {
+          const exhausted = row.attempts >= 8;
+          await persist(
+            row,
+            'dead_letter',
+            exhausted
+              ? { ...hold, last_error: 'formspree_rejected' }
+              : {
+                  delivery_status: 'failed',
+                  last_error: 'formspree_rejected',
+                  dead_letter_at: null,
+                  available_at: new Date(Date.now() + 60000 * 2 ** row.attempts).toISOString(),
                 },
-              }),
-            });
-          } catch {
-            /* The dead-letter record remains visible even if alert creation fails. */
-          }
+          );
+          if (exhausted) await alert(row, 'formspree_rejected');
+          failed++;
         }
-        failed += 1;
+      } catch {
+        // A failed state change never authorizes delivery or an automatic retry.
+        unconfirmed++;
       }
     }
-    return json(res, 200, {
-      ok: true,
-      expiredOrders,
-      processed: (rows || []).length,
-      sent,
-      failed,
-    });
-  } catch (error: unknown) {
-    const message =
-      error && typeof error === 'object' && 'message' in error
-        ? (error as { message?: unknown }).message
-        : error;
-    return json(res, 503, { ok: false, error: clean(message, 500) });
+    const counts = { expiredOrders, processed: rows.length, sent, failed };
+    if (unconfirmed)
+      return json(res, 503, {
+        ok: false,
+        error: 'notification_unconfirmed',
+        ...counts,
+        unconfirmed,
+      });
+    return json(res, 200, { ok: true, ...counts });
+  } catch {
+    return json(res, 503, { ok: false, error: 'notification_store_unavailable' });
   }
 }
