@@ -3,6 +3,7 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { STORAGE_KEYS } from '../../src/config';
 import { LanguageProvider } from '../../src/context/LanguageContext';
+import ProductionDesignEditor from '../../src/components/custom/ProductionDesignEditor';
 import DesignPreview from '../../src/components/custom/DesignPreview';
 import DesignSharePage from '../../src/pages/DesignSharePage';
 import AdvancedCustomizePage from '../../src/pages/AdvancedCustomizePage';
@@ -128,6 +129,50 @@ describe('Private proof review', () => {
         { method: 'GET', cache: 'no-store', headers: { Accept: 'application/json' } },
       ],
     ]);
+  });
+
+  it('keeps the selected proof side and pin after a delayed jersey update', () => {
+    const onPoint = vi.fn();
+    const value = {
+      ...proof.designData.studio,
+      layers: proof.designData.studio.layers.map((layer) => ({
+        ...layer,
+        id: 'kit-' + layer.view,
+      })),
+    };
+    const view = (number) => (
+      <LanguageProvider>
+        <ProductionDesignEditor
+          design={{ productType: 'game-jersey', number }}
+          value={value}
+          readOnly
+          onCanvasPoint={onPoint}
+        />
+      </LanguageProvider>
+    );
+    const { rerender } = render(view('21'));
+    const canvas = screen.getByRole('application');
+    expect(canvas).toHaveTextContent('21');
+    const front = screen.getByRole('tab', { name: 'front' });
+    fireEvent.click(front);
+    expect(canvas).toHaveTextContent('Hawks');
+    rerender(view('34'));
+    expect(front).toHaveAttribute('aria-selected', 'true');
+    expect(canvas).toHaveAttribute('data-view', 'front');
+    expect(canvas).toHaveTextContent('Hawks');
+    expect(screen.getByLabelText('Content')).toBeDisabled();
+    vi.spyOn(canvas, 'getBoundingClientRect').mockReturnValue({
+      left: 10,
+      top: 20,
+      width: 320,
+      height: 400,
+    });
+    fireEvent.keyDown(canvas, { key: 'Enter' });
+    expect(onPoint).toHaveBeenCalledWith({ view: 'front', x: 50, y: 50 });
+    fireEvent.click(screen.getByRole('tab', { name: 'back' }));
+    expect(canvas).toHaveTextContent('34');
+    expect(canvas).not.toHaveTextContent('21');
+    expect(boundary.fetch).not.toHaveBeenCalled();
   });
 
   it('keeps a partial review response with no permission or publication metadata read-only', async () => {
