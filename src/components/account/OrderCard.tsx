@@ -24,6 +24,7 @@ export default function OrderCard({
   compact?: boolean;
 }) {
   const { pick, lang } = useLanguage();
+  const createdAt = typeof order.createdAt === 'string' ? Date.parse(order.createdAt) : NaN;
   const orderStatus = presentOrderStatus('order', order.orderStatus, lang === 'ar' ? 'ar' : 'en');
   const paymentStatus = presentOrderStatus(
     'payment',
@@ -35,11 +36,13 @@ export default function OrderCard({
       <div className="order-card-head">
         <div>
           <h3>{String(order.orderNumber || '')}</h3>
-          <time dateTime={String(order.createdAt || '')}>
-            {new Intl.DateTimeFormat(lang === 'ar' ? 'ar' : 'en', { dateStyle: 'medium' }).format(
-              new Date(String(order.createdAt || Date.now())),
-            )}
-          </time>
+          {Number.isFinite(createdAt) && (
+            <time dateTime={order.createdAt}>
+              {new Intl.DateTimeFormat(lang === 'ar' ? 'ar' : 'en', { dateStyle: 'medium' }).format(
+                createdAt,
+              )}
+            </time>
+          )}
         </div>
         {order.syncState === 'local-only' && (
           <span className="status-badge status-neutral">

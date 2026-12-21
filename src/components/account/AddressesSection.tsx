@@ -39,6 +39,9 @@ type AddressForm = {
   isDefault: boolean;
 };
 
+const addressId = (row: Record<string, unknown>) =>
+  typeof row.id === 'string' ? row.id.trim() : '';
+
 const fromDb = (a: Record<string, unknown>): AddressForm => ({
   label: String(a.label || 'Home'),
   firstName: String(a.first_name || ''),
@@ -122,16 +125,19 @@ export default function AddressesSection({
     }
   };
   const edit = (a: Record<string, unknown>) => {
-    setEditing(String(a.id || ''));
+    const id = addressId(a);
+    if (!id) return;
+    setEditing(id);
     setForm(fromDb(a));
     setErrors({});
   };
-  const remove = async (a: Record<string, unknown>) => {
+  const remove = async (id: string) => {
+    if (!id) return;
     if (!confirm(pick({ en: 'Delete this address?', ar: 'حذف هذا العنوان؟' }))) return;
     setBusy(true);
     try {
-      await deleteAddress(userId, String(a.id || ''));
-      if (editing === a.id) {
+      await deleteAddress(userId, id);
+      if (editing === id) {
         setEditing(null);
         setForm(EMPTY);
         setErrors({});
@@ -144,6 +150,7 @@ export default function AddressesSection({
     }
   };
   const makeDefault = async (id: string) => {
+    if (!id) return;
     setBusy(true);
     try {
       setList(await setDefaultAddress(userId, id));
@@ -205,23 +212,23 @@ export default function AddressesSection({
                 </p>
               </div>
               <div className="address-actions">
-                <button type="button" disabled={busy} onClick={() => edit(a)}>
+                <button type="button" disabled={busy || !addressId(a)} onClick={() => edit(a)}>
                   {pick({ en: 'Edit', ar: 'تعديل' })}
                 </button>
                 {!a.is_default && (
                   <button
                     type="button"
-                    disabled={busy}
-                    onClick={() => void makeDefault(String(a.id || ''))}
+                    disabled={busy || !addressId(a)}
+                    onClick={() => void makeDefault(addressId(a))}
                   >
                     {pick({ en: 'Set default', ar: 'تعيين افتراضي' })}
                   </button>
                 )}
                 <button
                   type="button"
-                  disabled={busy}
+                  disabled={busy || !addressId(a)}
                   onClick={() => {
-                    void remove(a);
+                    void remove(addressId(a));
                   }}
                 >
                   {pick({ en: 'Delete', ar: 'حذف' })}

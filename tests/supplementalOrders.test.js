@@ -334,6 +334,27 @@ test('modern gift and discounted line snapshots retain their authoritative displ
   assert.equal(receipt.displayRemainingBalance, 100);
 });
 
+test('reading a delivery without timestamps cannot restart its return window', async (t) => {
+  const undated = { user_id: owner, order_number: number, order_status: 'delivered' };
+  const timestamp = '2024-04-01T12:00:00Z';
+  const dated = {
+    ...undated,
+    order_number: 'SHB-20240401-0000017',
+    created_at: timestamp,
+    updated_at: timestamp,
+  };
+  exchange(t, ['GET', '/api/customer-orders', { orders: [undated, dated] }]);
+  const result = await getMyOrders(owner);
+  assert.equal(result.state, 'success');
+  assert.equal(result.orders[0].orderStatus, 'delivered');
+  assert.equal(result.orders[0].deliveredAt, null);
+  assert.equal(result.orders[0].updatedAt, null);
+  assert.equal(result.orders[0].createdAt, null);
+  assert.equal(result.orders[1].updatedAt, timestamp);
+  assert.equal(result.orders[1].createdAt, timestamp);
+  assert.ok(Number.isFinite(Date.parse(normalizeOrder().createdAt)));
+});
+
 test('history rejects responses belonging to other accounts and preserves pagination metadata', async (t) => {
   exchange(t, [
     'GET',

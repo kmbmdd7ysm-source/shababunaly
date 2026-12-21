@@ -440,6 +440,9 @@ it('chooses from Arabic search results by pointer or space and handles an empty 
   search = countrySearch();
   type(search, 'canada');
   const canada = screen.getByRole('option', { name: /كندا/ });
+  key(canada, 'Tab');
+  expect(destination()).toBe('TN');
+  expect(screen.getByRole('dialog')).toBeVisible();
   key(canada, ' ');
   expect(destination()).toBe('CA');
 });

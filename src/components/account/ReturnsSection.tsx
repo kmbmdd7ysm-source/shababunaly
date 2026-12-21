@@ -13,6 +13,21 @@ const ACTIVE_STATUSES = new Set([
   'refund_pending',
 ]);
 
+const requestId = (request: Record<string, unknown>) =>
+  typeof request.id === 'string' ? request.id.trim() : '';
+
+function ReturnDate({ value, lang }: { value: unknown; lang: string }): ReactElement | null {
+  const createdAt = typeof value === 'string' ? Date.parse(value) : NaN;
+  if (!Number.isFinite(createdAt)) return null;
+  return (
+    <small>
+      {new Intl.DateTimeFormat(lang === 'ar' ? 'ar-LY' : 'en-US', { dateStyle: 'medium' }).format(
+        createdAt,
+      )}
+    </small>
+  );
+}
+
 function withinWindow(order: Record<string, unknown>): boolean {
   const delivered =
     order.deliveredAt || (order.orderStatus === 'delivered' ? order.updatedAt : null);
@@ -73,6 +88,8 @@ export default function ReturnsSection({
       orders.filter(
         (order) =>
           order.source === 'cloud' &&
+          typeof order.orderNumber === 'string' &&
+          order.orderNumber.trim().length > 0 &&
           order.orderStatus === 'delivered' &&
           withinWindow(order) &&
           returnableItems(order).length > 0 &&
@@ -182,11 +199,12 @@ export default function ReturnsSection({
     }
   };
 
-  const cancel = async (request: Record<string, unknown>) => {
-    setState((current) => ({ ...current, busy: String(request.id || ''), message: '' }));
+  const cancel = async (returnId: string) => {
+    if (!returnId) return;
+    setState((current) => ({ ...current, busy: returnId, message: '' }));
     try {
       await cancelReturnRequest({
-        returnId: String(request.id || ''),
+        returnId,
         note: pick({ en: 'Cancelled by customer.', ar: 'ألغاه العميل.' }),
       });
       await load();
@@ -244,11 +262,7 @@ export default function ReturnsSection({
               <p>
                 {String(request.order_number || '')} · {String(request.reason || '')}
               </p>
-              <small>
-                {new Intl.DateTimeFormat(lang === 'ar' ? 'ar-LY' : 'en-US', {
-                  dateStyle: 'medium',
-                }).format(new Date(String(request.created_at || Date.now())))}
-              </small>
+              <ReturnDate value={request.created_at} lang={lang} />
               {request.refund_amount != null ? (
                 <strong>${Number(request.refund_amount).toFixed(2)} USD</strong>
               ) : null}
@@ -256,9 +270,9 @@ export default function ReturnsSection({
                 <button
                   type="button"
                   className="link-btn"
-                  disabled={state.busy === String(request.id || '')}
+                  disabled={!requestId(request) || state.busy === requestId(request)}
                   onClick={() => {
-                    void cancel(request);
+                    void cancel(requestId(request));
                   }}
                 >
                   {pick({ en: 'Cancel request', ar: 'إلغاء الطلب' })}

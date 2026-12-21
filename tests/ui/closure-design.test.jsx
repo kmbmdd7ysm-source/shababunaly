@@ -302,6 +302,14 @@ function review() {
 const verify = () => act(() => widget.callback('fixture-check'));
 const send = () => click('Send Production Review');
 
+// The file list renders before the picker finishes preparing an upload.
+// Wait for the user action to be available and never retry the click.
+async function sendWithArtwork() {
+  const submit = button('Send Production Review');
+  await waitFor(() => expect(submit).toBeEnabled());
+  fireEvent.click(submit);
+}
+
 describe('Design workflow navigation', () => {
   it('keeps the current family, print colors, and roster while going back through the garment picker', () => {
     studio();
@@ -496,12 +504,14 @@ describe('Verification and submission', () => {
     const upload = 'Logos, references or size sheets';
     choose(upload, new File(['Bad header'], 'old.csv', { type: 'text/csv' }));
     await screen.findByText('old.csv');
-    send();
+    await sendWithArtwork();
+    await waitFor(() => expect(fixtures.web).toHaveBeenCalledTimes(1));
     await screen.findByText(/Could not verify a file/);
     click('Replace');
     choose(upload, new File(['Size,Count\nM,10'], 'fixed.csv', { type: 'text/csv' }));
     await screen.findByText('fixed.csv');
-    send();
+    await sendWithArtwork();
+    await waitFor(() => expect(fixtures.web).toHaveBeenCalledTimes(2));
     const notice = await screen.findByText(/was delivered by email/);
     expect(notice).not.toHaveTextContent(/undefined|null/);
     expect(notice).toHaveTextContent(/do not create a duplicate/);
@@ -580,6 +590,24 @@ describe('Verification and submission', () => {
 });
 
 describe('Account drafts', () => {
+  it('starts a fresh review with the account email when a guest signs in', () => {
+    const { rerender } = studio();
+    review();
+    fixtures.user = account;
+    rerender(
+      <MemoryRouter initialEntries={['/customize/advanced']}>
+        <LanguageProvider>
+          <AdvancedCustomizePage />
+        </LanguageProvider>
+      </MemoryRouter>,
+    );
+    step('Review');
+    expect(screen.getByLabelText('Email')).toHaveValue(account.email);
+    expect(screen.getByLabelText('Organization')).toHaveValue('');
+    expect(screen.getByLabelText('Phone / WhatsApp')).toHaveValue('');
+    expect(fixtures.web).not.toHaveBeenCalled();
+  });
+
   it('ignores a delayed private design response when the owner has signed out', async () => {
     const pending = Promise.withResolvers();
     fixtures.web.mockReturnValueOnce(pending.promise);
@@ -815,16 +843,22 @@ describe('Artwork in the design and review steps', () => {
     step('Design');
     choose('Team logo', imageFile('one.png', 1));
     await screen.findByText('one.png');
+    await waitFor(() => expect(button('Replace')).toBeEnabled());
+    expect(canvas()).toHaveAttribute('data-view', 'front');
     expect(canvas().querySelector('image')).toHaveAttribute(
       'href',
       'data:image/webp;base64,Zmlyc3Q=',
     );
     tab('back');
+    expect(canvas()).toHaveAttribute('data-view', 'back');
+    expect(canvas().querySelector('image')).toBeNull();
     click('+ Logo');
     change('X', '34');
     click('Replace');
     choose('Team logo', imageFile('two.png', 2));
     await screen.findByText('two.png');
+    await waitFor(() => expect(button('Remove')).toBeEnabled());
+    expect(canvas()).toHaveAttribute('data-view', 'back');
     expect(screen.queryByText('one.png')).toBeNull();
     expect(canvas().querySelector('image')).toHaveAttribute(
       'href',
@@ -884,7 +918,7 @@ describe('Artwork in the design and review steps', () => {
     await screen.findByText('sizes.csv');
     verify();
     const form = button('Send Production Review').closest('form');
-    send();
+    await sendWithArtwork();
     await waitFor(() => expect(requests).toHaveLength(1));
     expect(requests[0]).toMatchObject({ method: 'POST', url: '/api/public-quote-request' });
     act(() => requests[0].upload.onprogress({ lengthComputable: true, total: 10, loaded: 4 }));
@@ -896,7 +930,7 @@ describe('Artwork in the design and review steps', () => {
     expect(requests).toHaveLength(1);
     expect(screen.getByText('badge.png')).toBeVisible();
     expect(screen.getByText('sizes.csv')).toBeVisible();
-    send();
+    await sendWithArtwork();
     await waitFor(() => expect(requests).toHaveLength(2));
     const { body } = requests[1];
     expect(body.idempotencyKey).toBeTruthy();

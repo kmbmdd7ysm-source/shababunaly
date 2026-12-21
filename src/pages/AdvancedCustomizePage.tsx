@@ -1271,19 +1271,31 @@ ${design.notes || ''}`.trim() || `${selected.label.en} customization`,
                               )
                             : await createSecureDesignShare(String(savedId || ''), 'comment', 168);
                           setShareUrl(url);
-                          await navigator.clipboard?.writeText(url);
+                          // The read-only link stays available for manual copying.
+                          setStatus('');
+                          if (!navigator.clipboard?.writeText) return;
+                          try {
+                            await navigator.clipboard.writeText(url);
+                          } catch {
+                            return;
+                          }
                           setStatus(
                             pick({
                               en: 'Secure design link copied. It expires in seven days.',
                               ar: 'تم نسخ رابط التصميم الآمن. تنتهي صلاحيته خلال سبعة أيام.',
                             }),
                           );
-                        } catch {
+                        } catch (error) {
                           setStatus(
-                            pick({
-                              en: 'Save the design and sign in before creating a secure link.',
-                              ar: 'احفظ التصميم وسجّل الدخول قبل إنشاء رابط آمن.',
-                            }),
+                            error instanceof Error && error.message === 'invalid_link'
+                              ? pick({
+                                  en: 'Reload this design and try again.',
+                                  ar: 'أعد فتح التصميم ثم حاول مرة أخرى.',
+                                })
+                              : pick({
+                                  en: 'Save the design and sign in before creating a secure link.',
+                                  ar: 'احفظ التصميم وسجّل الدخول قبل إنشاء رابط آمن.',
+                                }),
                           );
                         }
                       })();

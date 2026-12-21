@@ -111,14 +111,36 @@ export function UserDataProvider({ children }: { children?: ReactNode }) {
         (item) => item.type === 'state' && item.userId === account,
       );
       const sequence = ++writing.current;
-      const result = await saveChanges(
-        acknowledged.current,
-        local,
-        remote,
-        signal,
-        () => fetchCloudState(account),
-        (state) => upsertCloudState(account, state),
-      );
+      // A reconnect can finish before the first save, even during conflict recovery.
+      // Only the newest operation may retry a write or report a failure.
+      const assertCurrent = () => {
+        if (writing.current !== sequence) throw new Error('sync_superseded');
+      };
+      let result;
+      try {
+        result = await saveChanges(
+          acknowledged.current,
+          local,
+          remote,
+          signal,
+          () => {
+            assertCurrent();
+            return fetchCloudState(account);
+          },
+          (state) => {
+            assertCurrent();
+            return upsertCloudState(account, state);
+          },
+        );
+      } catch (error) {
+        if (writing.current !== sequence) return null;
+        throw error;
+      } finally {
+        if (!signal.aborted && writing.current === sequence && !hydrated.current) {
+          hydrated.current = true;
+          setHydrationReady(true);
+        }
+      }
       signal.throwIfAborted();
       if (writing.current !== sequence) return null;
       const next = checkpoint(result.state);
@@ -198,23 +220,27 @@ export function UserDataProvider({ children }: { children?: ReactNode }) {
       return undefined;
     }
     setStatus('syncing');
+    const startingWrite = writing.current;
     void (async () => {
       try {
         const [cloudResult, profileResult] = await Promise.allSettled([
           fetchCloudState(uid),
           fetchProfile(uid),
         ]);
-        if (cloudResult.status === 'rejected') throw cloudResult.reason;
         if (request.signal.aborted) return;
+        // Profile data is independent of the list write. Preserve edits made
+        // while loading and never let a late initial read replace a newer sync.
+        if (profileResult.status === 'fulfilled' && profileResult.value) {
+          const initialProfile = profileResult.value as Record<string, unknown>;
+          setProfile((current) => ({ ...initialProfile, ...current }));
+        }
+        if (writing.current !== startingWrite) return;
+        if (cloudResult.status === 'rejected') throw cloudResult.reason;
         const cloud = cloudResult.value || {};
-        const profileResultValue =
-          profileResult.status === 'fulfilled' ? profileResult.value || {} : {};
         const result = await synchronize(uid, local, request.signal, cloud as Snapshot);
         if (request.signal.aborted || !result) return;
-        apply({ ...result.state, profile: profileResultValue });
+        apply(result.state);
         setNotices(result.notices);
-        hydrated.current = true;
-        setHydrationReady(true);
         setStatus('synced');
       } catch {
         if (request.signal.aborted) return;
