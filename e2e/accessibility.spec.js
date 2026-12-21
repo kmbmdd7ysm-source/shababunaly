@@ -72,7 +72,7 @@ test.describe('Available checkout', () => {
   }) => {
     await addReservationProduct(page);
     const submit = page.getByRole('button', {
-      name: /Confirm Order|Place Pending Shipping Order|Pay/i,
+      name: /Confirm Order|Request a shipping quote|Pay now/i,
     });
     await expect(submit).toBeVisible();
     const agree = page.locator('main form').getByRole('checkbox', { name: /terms/i });

@@ -1,7 +1,10 @@
 import { expect } from '@playwright/test';
 
 // Only this page has an available test offer. No production checkout flags are changed.
-export async function addReservationProduct(page) {
+export const addReservationProduct = (page) => addCheckoutProduct(page, true);
+export const addReadyProduct = (page) => addCheckoutProduct(page, false);
+
+async function addCheckoutProduct(page, preorder) {
   await page.route('**/api/store-catalog', (route) =>
     route.fulfill({
       json: {
@@ -13,7 +16,8 @@ export async function addReservationProduct(page) {
             slug: 'nike-kobe-3-protro-halo',
             sku: 'GOAT-K03-01-LISTED-COLORWAY-9',
             price: 135,
-            preorder: true,
+            preorder,
+            available: preorder ? null : 1,
           },
         ],
       },
@@ -28,7 +32,7 @@ export async function addReservationProduct(page) {
   await expect(size).toHaveAttribute('aria-pressed', 'true');
   // The mobile buy bar stays in view while the product images load.
   await page
-    .getByRole('button', { name: /Order by reservation/i })
+    .getByRole('button', { name: preorder ? /Order by reservation/i : /Add to (cart|bag)/i })
     .last()
     .click();
   // The cart is persisted after React commits the add. Reload only once this size is saved.
