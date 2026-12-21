@@ -427,7 +427,15 @@ export function AuthProvider({ children }: { children?: ReactNode }) {
           if (s) return s.auth.updateUser({ password });
           try {
             const payload = await nativeAuth({ action: 'password', password });
-            return { data: payload.data || { user }, error: null };
+            if (
+              payload.ok !== true ||
+              !payload.data ||
+              typeof payload.data !== 'object' ||
+              !('user' in payload.data) ||
+              !payload.data.user
+            )
+              throw new Error('password_update_unconfirmed');
+            return { data: payload.data, error: null };
           } catch (error) {
             return { data: null, error };
           }
