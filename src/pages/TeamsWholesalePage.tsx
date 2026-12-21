@@ -58,7 +58,7 @@ export default function TeamsWholesalePage(): ReactElement {
   const { getProduct } = useCatalog();
   const requested = getProduct(new URLSearchParams(search).get('product') || '');
   const slug = requested?.quoteOnly && !requested.legacyLha ? requested.slug : undefined;
-  const requestKey = useRef('');
+  const requestKey = useRef({ fingerprint: '', key: '' });
   useEffect(() => {
     if (hash === '#team-quote' || hash === '#quote')
       document.getElementById('team-quote')?.scrollIntoView({ block: 'start' });
@@ -85,27 +85,31 @@ export default function TeamsWholesalePage(): ReactElement {
     event.preventDefault();
     setStatus('');
     setBusy(true);
-    requestKey.current ||= globalThis.crypto.randomUUID();
     try {
+      const payload = {
+        formType: 'teams_wholesale_quote',
+        customerName: form.name,
+        customerEmail: form.email,
+        phone: form.phone,
+        organization: form.organization,
+        accountType: form.type,
+        country: form.country,
+        package: service,
+        productGroup: slug || service,
+        quantity: Number(form.quantity || 1),
+        deadline: form.deadline,
+        requirements: form.needs,
+        paymentTerms: 'Confirmed in the approved quote',
+        estimatedTimeline: 'Confirmed after product, quantity and destination review',
+        language: lang,
+      };
+      // Service cards, language and product links can change the quote outside the form.
+      const fingerprint = JSON.stringify(payload);
+      if (requestKey.current.fingerprint !== fingerprint)
+        requestKey.current = { fingerprint, key: globalThis.crypto.randomUUID() };
       const result = (await submitPublicQuote({
-        payload: {
-          formType: 'teams_wholesale_quote',
-          customerName: form.name,
-          customerEmail: form.email,
-          phone: form.phone,
-          organization: form.organization,
-          accountType: form.type,
-          country: form.country,
-          package: service,
-          productGroup: slug || service,
-          quantity: Number(form.quantity || 1),
-          deadline: form.deadline,
-          requirements: form.needs,
-          paymentTerms: 'Confirmed in the approved quote',
-          estimatedTimeline: 'Confirmed after product, quantity and destination review',
-          language: lang,
-        },
-        idempotencyKey: requestKey.current,
+        payload,
+        idempotencyKey: requestKey.current.key,
       })) as { quote?: Record<string, unknown>; persisted?: boolean };
       const reference = String(result.quote?.quote_number || '');
       setStatus(
@@ -255,9 +259,6 @@ export default function TeamsWholesalePage(): ReactElement {
             </Link>
           </div>
           <form
-            onChange={() => {
-              requestKey.current = '';
-            }}
             onSubmit={(e) => {
               void submit(e);
             }}

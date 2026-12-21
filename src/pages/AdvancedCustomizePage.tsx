@@ -94,7 +94,7 @@ function readFileAsDataUrl(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve(String(reader.result || ''));
-    reader.onerror = () => reject(reader.error || new Error('file_read_failed'));
+    reader.onerror = reader.onabort = () => reject(reader.error || new Error('file_read_failed'));
     reader.readAsDataURL(file);
   });
 }
@@ -463,6 +463,23 @@ function StudioWorkspace(): ReactElement {
       pixelHeight: dimensions.height,
     });
     setStatus('');
+  };
+
+  const prepareLogo = async (input: HTMLInputElement) => {
+    setPreparing(true);
+    try {
+      await uploadLogo(input.files?.[0]);
+    } catch {
+      setStatus(
+        pick({
+          en: 'This file is not a valid image.',
+          ar: 'هذا الملف ليس صورة صالحة.',
+        }),
+      );
+    } finally {
+      input.value = '';
+      setPreparing(false);
+    }
   };
 
   const removeLogo = () => {
@@ -959,8 +976,9 @@ ${design.notes || ''}`.trim() || `${selected.label.en} customization`,
 
             {step === 'design' && (
               <DesignStep
+                supportsRoster={selected.supportsRoster}
                 pick={pick}
-                busy={busy}
+                busy={busy || preparing}
                 onSave={() => saveDraft()}
                 onBack={() => setStep('model')}
                 onContinue={() => setStep(selected.supportsRoster ? 'roster' : 'review')}
@@ -1132,8 +1150,9 @@ ${design.notes || ''}`.trim() || `${selected.label.en} customization`,
                       <input
                         type="file"
                         accept="image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp"
+                        disabled={busy || preparing}
                         onChange={(event) => {
-                          void uploadLogo(event.target.files?.[0]);
+                          void prepareLogo(event.currentTarget);
                         }}
                       />
                       <small>
@@ -1654,7 +1673,7 @@ ${design.notes || ''}`.trim() || `${selected.label.en} customization`,
                         </small>
                       </label>
                       {teamLogo && (
-                        <button type="button" onClick={removeLogo}>
+                        <button type="button" disabled={busy || preparing} onClick={removeLogo}>
                           {pick({ en: 'Remove logo', ar: 'إزالة الشعار' })} ·{' '}
                           <bdi>{teamLogo.name}</bdi>
                         </button>

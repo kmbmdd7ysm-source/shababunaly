@@ -709,6 +709,52 @@ function logoUpload() {
     target: { files: [logo] },
   });
 }
+it.each(['read', 'decode', 'abort', 'digest'])(
+  'preserves the previous badge and permits retry after a %s failure',
+  async (stage) => {
+    page();
+    step('Design');
+    logoUpload();
+    await screen.findByText('badge.png');
+    const input = screen.getByLabelText(/Upload team logo/);
+    const originalReader = globalThis.FileReader;
+    const candidate = new File(['partial'], 'broken.png', { type: 'image/png' });
+    candidate.arrayBuffer = async () => {
+      throw new Error('simulated read error');
+    };
+    if (stage === 'read' || stage === 'abort') {
+      vi.stubGlobal(
+        'FileReader',
+        class {
+          readAsDataURL() {
+            queueMicrotask(() => (stage === 'abort' ? this.onabort?.() : this.onerror()));
+          }
+        },
+      );
+    }
+    if (stage === 'decode') {
+      vi.stubGlobal(
+        'Image',
+        class {
+          set src(_value) {
+            queueMicrotask(() => this.onerror());
+          }
+        },
+      );
+    }
+    fireEvent.change(input, { target: { files: [candidate] } });
+    expect(input).toBeDisabled();
+    expect(await screen.findByText('This file is not a valid image.')).toBeVisible();
+    expect(input).toBeEnabled();
+    expect(screen.getByText('badge.png')).toBeVisible();
+    expect(screen.queryByText('broken.png')).toBeNull();
+    vi.stubGlobal('FileReader', originalReader);
+    logoUpload();
+    await vi.waitFor(() => expect(input).toBeEnabled());
+    expect(screen.queryByText('This file is not a valid image.')).toBeNull();
+    expect(api.web).not.toHaveBeenCalled();
+  },
+);
 it('prevents a locally previewed badge from being silently discarded when uploads are disabled', async () => {
   api.capabilities = { inbox: true, artwork: false };
   page();

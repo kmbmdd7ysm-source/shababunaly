@@ -9,6 +9,7 @@ type PickFn = (value: { en?: string; ar?: string } | string) => string;
 export default function DesignStep({
   pick,
   busy,
+  supportsRoster,
   onSave,
   onBack,
   onContinue,
@@ -16,6 +17,7 @@ export default function DesignStep({
 }: {
   pick: PickFn;
   busy: boolean;
+  supportsRoster: boolean;
   onSave: () => void | Promise<void>;
   onBack: () => void;
   onContinue: () => void;
@@ -59,7 +61,9 @@ export default function DesignStep({
           {pick({ en: 'Back', ar: 'رجوع' })}
         </button>
         <button className="gw-btn gw-btn--primary" type="button" onClick={onContinue}>
-          {pick({ en: 'Continue to Roster', ar: 'متابعة إلى القائمة' })}
+          {supportsRoster
+            ? pick({ en: 'Continue to Roster', ar: 'متابعة إلى القائمة' })
+            : pick({ en: 'Continue to Review', ar: 'متابعة إلى المراجعة' })}
         </button>
       </div>
     </section>
