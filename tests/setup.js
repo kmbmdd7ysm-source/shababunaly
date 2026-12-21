@@ -28,7 +28,10 @@ if (!globalThis.localStorage)
     value: new MemoryStorage(),
   });
 if (!globalThis.sessionStorage)
-  Object.defineProperty(globalThis, 'sessionStorage', { value: new MemoryStorage() });
+  Object.defineProperty(globalThis, 'sessionStorage', {
+    configurable: true,
+    value: new MemoryStorage(),
+  });
 if (!globalThis.crypto?.randomUUID) {
   Object.defineProperty(globalThis, 'crypto', {
     value: { randomUUID: () => '00000000-0000-4000-8000-000000000001' },

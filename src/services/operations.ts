@@ -5,14 +5,11 @@ type Row = Record<string, unknown>;
 type StaffUser = unknown;
 type Money = string | number | null | undefined;
 
-
 const STAFF_ROLES = new Set(['super_admin', 'admin', 'operations', 'sales']);
 
 export function getStaffRole(user: StaffUser): string {
   const meta =
-    user && typeof user === 'object'
-      ? ((user as Row).app_metadata as Row | undefined)
-      : undefined;
+    user && typeof user === 'object' ? ((user as Row).app_metadata as Row | undefined) : undefined;
   const role = String(meta?.role || '')
     .trim()
     .toLowerCase();
@@ -902,10 +899,18 @@ async function adminUsersRequest(accessToken?: string, options: Row = {}) {
 
 export async function loadAdminUsers(accessToken?: string): Promise<unknown[]> {
   const data = await adminUsersRequest(accessToken, { method: 'GET' });
-  return Array.isArray(data.users) ? (data.users as unknown[]) : Array.isArray(data) ? (data as unknown[]) : [];
+  return Array.isArray(data.users)
+    ? (data.users as unknown[])
+    : Array.isArray(data)
+      ? (data as unknown[])
+      : [];
 }
 
-export async function updateAdminUserRole(accessToken: string, userId: string, role: string): Promise<unknown> {
+export async function updateAdminUserRole(
+  accessToken: string,
+  userId: string,
+  role: string,
+): Promise<unknown> {
   return adminUsersRequest(accessToken, {
     method: 'PATCH',
     body: JSON.stringify({ userId, role }),
@@ -1368,7 +1373,10 @@ export async function archiveCatalogProduct(productId: string): Promise<unknown>
   return data;
 }
 
-const operationsSectionCache = new Map();
+// Keep section data with the authenticated user object for this session.
+// Detached requests can only complete into their original scope and cache.
+type SectionEntry = { createdAt: number; data: Row; role: string };
+const operationsSectionCache = new Map<string, WeakMap<object, SectionEntry>>();
 const OPERATIONS_CACHE_MS = 30_000;
 const sectionQueries = {
   orders: [
@@ -1437,19 +1445,25 @@ export function invalidateOperationsCache(section: string | null = null): void {
 }
 export async function loadOperationsSection(
   section: string,
-  options: { force?: boolean } = {},
+  options: { force?: boolean; scope?: object } = {},
 ): Promise<Row> {
   const key = String(section || '').toLowerCase();
   const definitions = (sectionQueries as Record<string, unknown[][]>)[key];
   if (!definitions) throw new Error('unknown_operations_section');
-  const cached = operationsSectionCache.get(key) as
-    | { createdAt: number; data: Row }
-    | undefined;
-  if (!options.force && cached && Date.now() - cached.createdAt < OPERATIONS_CACHE_MS) {
-    return cached.data;
-  }
   const client = await getSupabase();
   if (!client) throw new Error('cloud_not_configured');
+  const scope = options.scope ?? client;
+  const role = getStaffRole(options.scope);
+  const cache = operationsSectionCache.get(key) ?? new WeakMap<object, SectionEntry>();
+  operationsSectionCache.set(key, cache);
+  const cached = cache.get(scope);
+  if (
+    !options.force &&
+    cached?.role === role &&
+    Date.now() - cached.createdAt < OPERATIONS_CACHE_MS
+  ) {
+    return cached.data;
+  }
   const entries = await Promise.all(
     definitions.map(async (definition) => {
       const [name, table, select, queryOptions] = definition as [
@@ -1468,6 +1482,6 @@ export async function loadOperationsSection(
     }),
   );
   const data = Object.fromEntries(entries);
-  operationsSectionCache.set(key, { createdAt: Date.now(), data });
+  cache.set(scope, { createdAt: Date.now(), data, role });
   return data;
 }

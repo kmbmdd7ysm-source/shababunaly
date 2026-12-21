@@ -63,7 +63,7 @@ export function SizeSelector({
 }) {
   const { t } = useLanguage();
   const a11y = (t.a11y as { selectSize?: string } | undefined) || {};
-  if (!sizes || (sizes.length === 1 && sizes[0] === 'OS')) return null;
+  if (!sizes?.length || (sizes.length === 1 && sizes[0] === 'OS')) return null;
   const first = sizes[0] || '';
   const displaySizes = STANDARD_DISPLAY_SIZES.includes(first) ? STANDARD_DISPLAY_SIZES : sizes;
   return (

@@ -1,4 +1,4 @@
-import { useEffect, useRef, type KeyboardEvent, type ReactElement, type ReactNode } from 'react';
+import { useEffect, useRef, type ReactElement, type ReactNode } from 'react';
 import { useLanguage } from '../../context/LanguageContext';
 import Icon from '../icons/Icon';
 import { lockDocumentScroll } from '../../utils/scrollLock.ts';
@@ -71,9 +71,6 @@ export default function Modal({
       role="presentation"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onClose();
-      }}
-      onKeyDown={(e: KeyboardEvent<HTMLDivElement>) => {
-        if (e.key === 'Escape') onClose();
       }}
     >
       <div

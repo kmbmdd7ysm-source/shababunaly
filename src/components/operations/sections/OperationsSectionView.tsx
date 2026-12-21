@@ -2,6 +2,7 @@ import type { ReactElement } from 'react';
 import { useEffect, useMemo, useState } from 'react';
 import Seo from '../../common/Seo';
 import '../../../styles/command.css';
+import { useAuth } from '../../../context/AuthContext';
 import { useLanguage } from '../../../context/LanguageContext';
 import { loadOperationsSection } from '../../../services/operations';
 import { workflowLabel } from '../commerceHelpers';
@@ -54,6 +55,7 @@ export default function OperationsSectionView({
   description: { en: string; ar: string };
 }): ReactElement {
   const { pick } = useLanguage();
+  const { user } = useAuth();
   const [state, setState] = useState<{
     loading: boolean;
     data: Record<string, unknown> | null;
@@ -62,7 +64,8 @@ export default function OperationsSectionView({
   useEffect(() => {
     let active = true;
     setState({ loading: true, data: null, error: '' });
-    loadOperationsSection(section)
+    if (!user) return undefined;
+    loadOperationsSection(section, { scope: user })
       .then((data) => {
         if (active) setState({ loading: false, data: data as Record<string, unknown>, error: '' });
       })
@@ -71,14 +74,13 @@ export default function OperationsSectionView({
           setState({
             loading: false,
             data: null,
-            error:
-              error instanceof Error ? error.message : 'operations_section_unavailable',
+            error: error instanceof Error ? error.message : 'operations_section_unavailable',
           });
       });
     return () => {
       active = false;
     };
-  }, [section]);
+  }, [section, user]);
   const groupLabel = (name: string) => {
     const labels: Record<string, { en: string; ar: string }> = {
       orders: { en: 'Orders', ar: 'الطلبات' },
@@ -123,7 +125,10 @@ export default function OperationsSectionView({
           ) : null}
           {state.error ? (
             <p role="alert" className="form-error">
-              {pick({ en: 'This operations module could not be loaded.', ar: 'تعذر تحميل هذا القسم التشغيلي.' })}
+              {pick({
+                en: 'This operations module could not be loaded.',
+                ar: 'تعذر تحميل هذا القسم التشغيلي.',
+              })}
             </p>
           ) : null}
           {!state.loading &&

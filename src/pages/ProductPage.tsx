@@ -177,9 +177,10 @@ export default function ProductPage(): ReactElement {
   const low = isLowStock(product);
   const quoteOnly = product.quoteOnly === true;
   const isWholesale = purchaseMode === 'wholesale';
-  const minQuantity = isWholesale
-    ? Number(matchedVariant?.wholesaleMin || product.wholesaleMin || product.minimumOrder || 1)
-    : 1;
+  const wholesaleMinimum = Number(
+    matchedVariant?.wholesaleMin || product.wholesaleMin || product.minimumOrder || 1,
+  );
+  const minQuantity = isWholesale ? wholesaleMinimum : 1;
   const retailPrice = Number(matchedVariant?.unitPrice ?? product.price);
   const wholesalePrice = Number(
     matchedVariant?.wholesalePrice ?? product.wholesalePrice ?? retailPrice,
@@ -209,9 +210,7 @@ export default function ProductPage(): ReactElement {
 
   const changeMode = (mode: string) => {
     setPurchaseMode(mode);
-    const nextMin =
-      mode === 'wholesale' ? Number(matchedVariant?.wholesaleMin || product.wholesaleMin || 1) : 1;
-    setQty(nextMin);
+    setQty(mode === 'wholesale' ? wholesaleMinimum : 1);
     setError('');
   };
 
