@@ -431,7 +431,13 @@ export default function ProductionDesignEditor({
     if (design.logoPreview && !synced.some((layer) => layer.type === 'logo')) {
       const logoLayer = addDesignLayer(
         { ...current, layers: synced },
-        { type: 'logo', label: 'Team logo', content: design.logoPreview, width: 20 },
+        {
+          ...(design.logoMetadata || {}),
+          type: 'logo',
+          label: 'Team logo',
+          content: design.logoPreview,
+          width: 20,
+        },
         design,
       ).layers.at(-1);
       if (logoLayer) synced.push(logoLayer);

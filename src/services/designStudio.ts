@@ -379,6 +379,52 @@ export function addDesignLayer(
   return normalizeStudio({ ...current, layers: [...current.layers, layer] }, design);
 }
 
+// A single team upload may be placed on more than one side of the kit.
+// Change the source of those placements without moving them or touching other artwork.
+export function replaceTeamLogo(
+  design: DesignInput,
+  replacement?: { name: string; preview: string; metadata: Record<string, unknown> },
+) {
+  const current = normalizeStudio(design.studio, design);
+  const previous = design.logoMetadata?.sourceSha256;
+  const next = {
+    ...design,
+    logoName: replacement?.name ?? '',
+    logoPreview: replacement?.preview ?? '',
+    logoMetadata: replacement?.metadata ?? {},
+  };
+  const metadata = replacement?.metadata;
+  const source = {
+    content: next.logoPreview,
+    sourceFileName: next.logoName,
+    sourceMimeType: metadata?.sourceMimeType,
+    sourceBytes: metadata?.sourceBytes,
+    sourceSha256: metadata?.sourceSha256,
+    pixelWidth: metadata?.pixelWidth,
+    pixelHeight: metadata?.pixelHeight,
+    vectorSourceValidated: metadata?.vectorSourceValidated,
+    fontLicenseStatus: 'not_applicable',
+  };
+  let replaced = false;
+  const layers = current.layers.flatMap<Record<string, unknown>>((layer) => {
+    if (
+      layer.type !== 'logo' ||
+      !(
+        (previous && layer.sourceSha256 === previous) ||
+        (!layer.sourceSha256 && design.logoPreview && layer.content === design.logoPreview)
+      )
+    )
+      return [{ ...layer }];
+    replaced = true;
+    return replacement ? [{ ...layer, ...source }] : [];
+  });
+  const studio =
+    replacement && !replaced
+      ? addDesignLayer(current, { ...source, type: 'logo', label: 'Team logo', width: 20 }, next)
+      : normalizeStudio({ ...current, layers }, next);
+  return { ...next, studio };
+}
+
 export function updateDesignLayer(
   studio: unknown,
   layerId: string,

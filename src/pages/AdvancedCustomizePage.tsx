@@ -38,11 +38,12 @@ import {
   createDefaultStudio,
   createSecureDesignShare,
   normalizeStudio,
+  replaceTeamLogo,
 } from '../services/designStudio';
 import { downloadBlob, downloadDesignDocuments } from '../utils/simplePdf';
 import { parseRosterFile, ROSTER_FILE_ACCEPT } from '../utils/rosterSpreadsheet';
 import { buildProductionPackage } from '../utils/designExports';
-import { runProductionPreflight } from '../services/productionPreflight';
+import { runProductionPreflight, type AttachedLogo } from '../services/productionPreflight';
 import '../styles/studio.css';
 import '../styles/domain-misc.css';
 import '../styles/domain-forms.css';
@@ -180,7 +181,8 @@ function StudioWorkspace(): ReactElement {
   const [roster, setRoster] = useState<Array<Record<string, unknown>>>([]);
   const [productFamily, setProductFamily] = useState<string | null>(null);
   const [files, setFiles] = useState<File[]>([]);
-  const [teamLogo, setTeamLogo] = useState<File | null>(null);
+  const [attachedLogo, setAttachedLogo] = useState<(AttachedLogo & { file: File }) | null>(null);
+  const teamLogo = attachedLogo?.file;
   const transfer = usePrivateTransfer();
   const [preparing, setPreparing] = useState(false);
   const [contact, setContact] = useState({
@@ -226,8 +228,9 @@ function StudioWorkspace(): ReactElement {
         design: design as Record<string, unknown>,
         studio: design.studio,
         roster: normalizedRoster,
+        attachedLogo,
       }),
-    [design, normalizedRoster],
+    [design, normalizedRoster, attachedLogo],
   );
   const organizationMetadata =
     userMeta.account_type === 'organization'
@@ -450,19 +453,21 @@ function StudioWorkspace(): ReactElement {
       vectorSourceValidated: false,
       fontLicenseStatus: 'not_applicable',
     };
-    setDesign((current) => {
-      const next = { ...current, logoName: file.name, logoPreview, logoMetadata };
-      return {
-        ...next,
-        studio: normalizeStudio(current.studio || createDefaultStudio(next), next),
-      };
+    setDesign((current) =>
+      replaceTeamLogo(current, { name: file.name, preview: logoPreview, metadata: logoMetadata }),
+    );
+    setAttachedLogo({
+      file,
+      sourceSha256: logoMetadata.sourceSha256,
+      pixelWidth: dimensions.width,
+      pixelHeight: dimensions.height,
     });
-    if (preview) setTeamLogo(file);
-    else
-      setFiles((current) =>
-        [file, ...current.filter((item) => item.name !== file.name)].slice(0, 5),
-      );
     setStatus('');
+  };
+
+  const removeLogo = () => {
+    setAttachedLogo(null);
+    setDesign((current) => replaceTeamLogo(current));
   };
 
   const saveDraft = async () => {
@@ -712,7 +717,10 @@ ${design.notes || ''}`.trim() || `${selected.label.en} customization`,
             type: 'text/csv',
           })
         : null;
-      const attachments = [...files, ...(rosterFile ? [rosterFile] : [])].slice(0, 5);
+      const attachments = [
+        ...(capabilities.artwork ? files : uploads),
+        ...(rosterFile ? [rosterFile] : []),
+      ].slice(0, 5);
       if (result.provider === 'center_vision') {
         setPendingSubmission(null);
         setStatus(
@@ -1115,15 +1123,7 @@ ${design.notes || ''}`.trim() || `${selected.label.en} customization`,
                       files={teamLogo ? [teamLogo] : []}
                       onChange={async ([file], preview) => {
                         if (file && preview) await uploadLogo(file, preview);
-                        else {
-                          setTeamLogo(null);
-                          setDesign((current) => ({
-                            ...current,
-                            logoName: '',
-                            logoPreview: '',
-                            logoMetadata: undefined,
-                          }));
-                        }
+                        else removeLogo();
                       }}
                     />
                   ) : (
@@ -1157,7 +1157,9 @@ ${design.notes || ''}`.trim() || `${selected.label.en} customization`,
                   </label>
                 </div>
                 <div className="gw-layer-console">
+                  {/* Undo must never restore artwork whose file was removed or replaced. */}
                   <ProductionDesignEditor
+                    key={String(asRecord(design.logoMetadata).sourceSha256 || 'no-team-logo')}
                     design={design}
                     value={design.studio || createDefaultStudio(design)}
                     onChange={setStudio}
@@ -1651,6 +1653,12 @@ ${design.notes || ''}`.trim() || `${selected.label.en} customization`,
                                 })}
                         </small>
                       </label>
+                      {teamLogo && (
+                        <button type="button" onClick={removeLogo}>
+                          {pick({ en: 'Remove logo', ar: 'إزالة الشعار' })} ·{' '}
+                          <bdi>{teamLogo.name}</bdi>
+                        </button>
+                      )}
                       {files.map((file, index) => (
                         <button
                           key={index}
