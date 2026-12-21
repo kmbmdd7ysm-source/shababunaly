@@ -1,5 +1,5 @@
 import type { FormEvent, ReactElement } from 'react';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { useLanguage } from '../../context/LanguageContext';
 import { cancelReturnRequest, createReturnRequest, listMyReturns } from '../../services/returns';
@@ -129,19 +129,15 @@ export default function ReturnsSection({
   useEffect(() => {
     void load();
   }, [load]);
-  useEffect(() => {
-    if (!order) return;
-    setSelectedOrder(String(order.orderNumber || ''));
-    setSelected((current) => {
-      const next: Record<string, { checked: boolean; quantity: number }> = {};
-      for (const item of returnableItems(order)) {
-        const variantId = String(item.variantId || '');
-        next[variantId] = current[variantId] || { checked: false, quantity: 1 };
-      }
-      return next;
-    });
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- intentional dependency scope
-  }, [order?.orderNumber]);
+
+  // A refresh can switch deliveries even when both contain the same variant.
+  const orderNumber = order ? String(order.orderNumber) : '';
+  useLayoutEffect(() => {
+    setSelectedOrder(orderNumber);
+    setSelected({});
+    setReason('');
+    setDetails('');
+  }, [orderNumber]);
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -173,7 +169,7 @@ export default function ReturnsSection({
     setState((current) => ({ ...current, busy: 'create', message: '' }));
     try {
       await createReturnRequest({
-        orderNumber: String(order.orderNumber || ''),
+        orderNumber,
         reason,
         details,
         items: items as Array<Record<string, unknown>>,
@@ -295,10 +291,7 @@ export default function ReturnsSection({
           <h3>{pick({ en: 'Start a return', ar: 'ابدأ طلب إرجاع' })}</h3>
           <label>
             <span>{pick({ en: 'Delivered order', ar: 'الطلب الذي تم تسليمه' })}</span>
-            <select
-              value={String(order?.orderNumber || '')}
-              onChange={(event) => setSelectedOrder(event.target.value)}
-            >
+            <select value={orderNumber} onChange={(event) => setSelectedOrder(event.target.value)}>
               {eligibleOrders.map((item) => (
                 <option key={String(item.orderNumber)} value={String(item.orderNumber || '')}>
                   {String(item.orderNumber || '')}

@@ -75,6 +75,7 @@ export type CartContextValue = {
   closeDrawer: () => void;
 };
 
+const EMPTY_BAG: CartItem[] = [];
 const CartContext = createContext<CartContextValue | null>(null);
 
 function reducer(state: CartItem[], action: CartAction): CartItem[] {
@@ -154,9 +155,12 @@ export function CartProvider({ children }: { children?: ReactNode }) {
   const auth = useAuth(),
     catalog = useCatalog(),
     scope = auth.user?.id || null;
-  const [items, dispatch] = useReducer(reducer, [] as CartItem[]),
+  const [storedItems, dispatch] = useReducer(reducer, [] as CartItem[]),
     [drawerOpen, setDrawerOpen] = useState(false),
-    [hydrationReady, setHydrationReady] = useState(false);
+    [loadedScope, setLoadedScope] = useState<string | null>();
+  // Hide all details synchronously, including totals, before a new session's effects run.
+  const hydrationReady = !auth.loading && loadedScope === scope;
+  const items = hydrationReady ? storedItems : EMPTY_BAG;
   const priorScope = useRef<string | null | symbol>(Symbol('initial'));
   const channel = useRef<ReturnType<typeof createChannel> | null>(null);
   // A delayed render of a channel message must never write the same snapshot
@@ -165,10 +169,11 @@ export function CartProvider({ children }: { children?: ReactNode }) {
   const ready = useRef(false);
   const hydrationVersion = useRef(0);
   useEffect(() => {
-    if (auth.loading) return undefined;
     const version = ++hydrationVersion.current;
     ready.current = false;
-    setHydrationReady(false);
+    setLoadedScope(undefined);
+    setDrawerOpen(false);
+    if (auth.loading) return undefined;
     const saved = readScoped<CartItem[]>(STORAGE_KEYS.cart, scope, []);
     let initial = Array.isArray(saved) ? saved : [];
     // The first render is a read, not a cart edit. Assign missing identifiers
@@ -193,7 +198,7 @@ export function CartProvider({ children }: { children?: ReactNode }) {
     queueMicrotask(() => {
       if (hydrationVersion.current !== version) return;
       ready.current = true;
-      setHydrationReady(true);
+      setLoadedScope(scope);
     });
     return () => {
       ready.current = false;
@@ -301,7 +306,7 @@ export function CartProvider({ children }: { children?: ReactNode }) {
           count,
           hasPhysical,
           digitalOnly,
-          drawerOpen,
+          drawerOpen: hydrationReady && drawerOpen,
           openDrawer: () => setDrawerOpen(true),
           closeDrawer: () => setDrawerOpen(false),
         }),

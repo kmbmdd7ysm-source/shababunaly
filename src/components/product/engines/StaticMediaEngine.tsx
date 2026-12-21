@@ -2,7 +2,7 @@ import type { ReactElement } from 'react';
 import SmartImage from '../../common/SmartImage';
 import PremiumPlaceholderStage from '../PremiumPlaceholderStage';
 
-function isConceptMedia(src?: string): boolean {
+export function isConceptMedia(src?: string): boolean {
   if (!src) return true;
   return /(?:^|\/)(?:images\/catalog\/|placeholder|concept)|\.svg(?:$|\?)/i.test(src);
 }

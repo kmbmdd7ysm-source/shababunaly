@@ -142,7 +142,7 @@ function TrackingSession(): ReactElement {
             <section aria-labelledby="my-orders-title">
               <div className="section-heading-row">
                 <h2 id="my-orders-title">{pick({ en: 'My Orders', ar: 'طلباتي' })}</h2>
-                {['error', 'partial'].includes(ordersState.state) && (
+                {['error', 'partial', 'retrying'].includes(ordersState.state) && (
                   <button
                     className="btn-secondary"
                     onClick={() => {
@@ -162,8 +162,8 @@ function TrackingSession(): ReactElement {
               {ordersState.state === 'partial' && (
                 <div className="notice notice--info" role="status">
                   {pick({
-                    en: 'Cloud synchronization is temporarily unavailable. The local orders shown below may not include purchases from another device.',
-                    ar: 'المزامنة السحابية غير متاحة مؤقتاً. قد لا تشمل الطلبات المحلية المعروضة أدناه المشتريات من جهاز آخر.',
+                    en: 'Cloud synchronization is temporarily unavailable.',
+                    ar: 'المزامنة السحابية غير متاحة مؤقتاً.',
                   })}
                 </div>
               )}
@@ -187,7 +187,7 @@ function TrackingSession(): ReactElement {
                       />
                     ))}
                   </div>
-                ) : (
+                ) : ordersState.state === 'partial' ? null : (
                   <div className="notice notice--muted">
                     <p>{pick({ en: 'No orders yet.', ar: 'لا توجد طلبات حتى الآن.' })}</p>
                     <Link to="/shop">{pick({ en: 'Start shopping', ar: 'ابدأ التسوق' })}</Link>

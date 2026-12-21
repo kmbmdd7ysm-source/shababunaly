@@ -218,3 +218,28 @@ test('stale account history cannot replace current account data', async () => {
   expect(screen.queryByText('PRIVATE-A')).toBeNull();
   expect(screen.getByText('OWNER-B')).toBeVisible();
 });
+
+test('tracking warns on missing history and keeps the retry status visible while refreshing known orders', async () => {
+  const block = Promise.withResolvers();
+  identity.user = { id: 'buyer' };
+  request
+    .mockResolvedValueOnce(Response.json({ orders: [], unavailable: 2 }))
+    .mockResolvedValueOnce(
+      Response.json({
+        orders: [{ id: 'entry', user_id: 'buyer', order_number: number, order_items: [] }],
+        unavailable: 1,
+      }),
+    )
+    .mockImplementationOnce(() => block.promise);
+  render(tracking());
+  fireEvent.click(await screen.findByText('Retry'));
+  await screen.findByText(number);
+  fireEvent.click(screen.getByText('Retry'));
+  expect(screen.getByText('Retrying…')).toBeDisabled();
+  expect(screen.getByText(number)).toBeVisible();
+  await act(async () => block.resolve(Response.json({ orders: [], unavailable: 2 })));
+  await screen.findByText('Retry');
+  expect(screen.queryByText('No orders yet.')).toBeNull();
+  expect(screen.queryByText('Start shopping')).toBeNull();
+  expect(request).toHaveBeenCalledTimes(3);
+});

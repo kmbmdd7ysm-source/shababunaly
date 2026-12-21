@@ -21,10 +21,8 @@ export default function OrdersSection({
   return (
     <section aria-labelledby="account-orders-title">
       <div className="section-heading-row">
-        <h2 id="account-orders-title">
-          {pick({ en: 'Recent Orders', ar: 'الطلبات الأخيرة' })}
-        </h2>
-        {['error', 'partial'].includes(ordersState.state) ? (
+        <h2 id="account-orders-title">{pick({ en: 'Recent Orders', ar: 'الطلبات الأخيرة' })}</h2>
+        {['error', 'partial', 'retrying'].includes(ordersState.state) ? (
           <button
             className="btn-secondary"
             type="button"
@@ -43,8 +41,8 @@ export default function OrdersSection({
       {ordersState.state === 'partial' ? (
         <div className="notice notice--info" role="status">
           {pick({
-            en: 'Cloud synchronization is temporarily unavailable. Local orders are shown.',
-            ar: 'المزامنة السحابية غير متاحة مؤقتاً. يتم عرض الطلبات المحلية.',
+            en: 'Cloud synchronization is temporarily unavailable.',
+            ar: 'المزامنة السحابية غير متاحة مؤقتاً.',
           })}
         </div>
       ) : null}
@@ -56,15 +54,11 @@ export default function OrdersSection({
       {!['loading', 'error'].includes(ordersState.state) ? (
         ordersState.orders.length ? (
           <div className="orders-list">
-            {ordersState.orders.slice(0, 5).map((order) => (
-              <OrderCard
-                key={String(order.id)}
-                order={order}
-                compact
-              />
+            {ordersState.orders.map((order) => (
+              <OrderCard key={String(order.id)} order={order} compact />
             ))}
           </div>
-        ) : (
+        ) : ordersState.state === 'partial' ? null : (
           <div className="notice notice--muted">
             {pick({ en: 'No orders yet.', ar: 'لا توجد طلبات حتى الآن.' })}
           </div>

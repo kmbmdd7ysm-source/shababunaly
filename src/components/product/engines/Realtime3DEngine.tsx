@@ -1,7 +1,7 @@
 import './loadModelViewer.ts';
 import { useEffect, useState, type ReactElement } from 'react';
 import type { LocaleValue } from '../../../context/LanguageContext';
-import StaticMediaEngine from './StaticMediaEngine';
+import StaticMediaEngine, { isConceptMedia } from './StaticMediaEngine';
 
 type PickFn = (value: LocaleValue) => string;
 
@@ -40,12 +40,14 @@ export default function Realtime3DEngine({
           alt={String(alt || '')}
           {...(eager !== undefined ? { eager } : {})}
         />
-        <p className="gw-spec gw-viewer-note">
-          {pick({
-            en: 'Verified 3D model is prepared, but real-time viewing is unavailable here — showing verified photograph.',
-            ar: 'النموذج ثلاثي الأبعاد موثّق لكن العرض المباشر غير متاح هنا — تُعرض صورة موثّقة.',
-          })}
-        </p>
+        {model && !isConceptMedia(fallbackSrc) && (
+          <p className="gw-spec gw-viewer-note">
+            {pick({
+              en: 'Verified 3D model is prepared, but real-time viewing is unavailable here — showing verified photograph.',
+              ar: 'النموذج ثلاثي الأبعاد موثّق لكن العرض المباشر غير متاح هنا — تُعرض صورة موثّقة.',
+            })}
+          </p>
+        )}
       </div>
     );
   }

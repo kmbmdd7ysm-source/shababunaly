@@ -663,3 +663,65 @@ test('profile photo writes recover from storage and metadata failure without los
   expect(state.auth.updateMetadata).toHaveBeenLastCalledWith({ avatar_url: null });
   expect(screen.queryByText('Remove profile photo')).toBeNull();
 });
+
+test('all twenty account records are reachable and a failed retry stays on the partial legacy snapshot', async () => {
+  const block = Promise.withResolvers();
+  const row = (id) => ({ id, user_id: member.id, order_number: 'HISTORY-' + id, order_items: [] });
+  const history = (page, orders, unavailable = 0) =>
+    Response.json({
+      page,
+      orders,
+      unavailable,
+      total: 23,
+      snapshot: 23,
+      legacy: true,
+      hasLegacy: true,
+    });
+  state.orders
+    .mockResolvedValueOnce(Response.json({ orders: [], hasLegacy: true }))
+    .mockResolvedValueOnce(
+      history(
+        1,
+        Array.from({ length: 20 }, (_, i) => row(i + 1)),
+      ),
+    )
+    .mockResolvedValueOnce(history(2, [row(21)], 2))
+    .mockImplementationOnce(() => block.promise)
+    .mockResolvedValueOnce(history(2, [row(21), row(22), row(23)]));
+  account('orders');
+  await screen.findByText('Earlier orders');
+  click('Earlier orders');
+  await screen.findByText('HISTORY-1');
+  for (let n = 1; n <= 20; ++n) {
+    expect(screen.getByText('HISTORY-' + n)).toBeVisible();
+  }
+  click('Next');
+  await screen.findByText('HISTORY-21');
+  const path = '/api/customer-orders?page=2&snapshot=23&legacy=1';
+  expect(state.orders).toHaveBeenLastCalledWith(path);
+  click('Retry');
+  expect(button('Retrying…')).toBeDisabled();
+  expect(button('Previous')).toBeDisabled();
+  expect(button('Current orders')).toBeDisabled();
+  expect(screen.getByText('HISTORY-21')).toBeVisible();
+  expect(state.orders).toHaveBeenLastCalledWith(path);
+  await act(async () => block.resolve(new Response(null, { status: 503 })));
+  await screen.findByText('We could not load your orders.');
+  click('Retry');
+  await screen.findByText('HISTORY-23');
+  expect(state.orders).toHaveBeenLastCalledWith(path);
+  expect(button('Previous')).toBeEnabled();
+  expect(button('Current orders')).toBeEnabled();
+});
+
+test('a partial empty account page is not presented as a new customer without orders', async () => {
+  state.orders.mockResolvedValueOnce(
+    Response.json({ orders: [], unavailable: 1, total: 1, snapshot: 1, page: 1 }),
+  );
+  account('orders');
+  await screen.findByText('Retry');
+  expect(screen.queryByText('No orders yet.')).toBeNull();
+  click('Retry');
+  await screen.findByText('No orders yet.');
+  expect(state.orders).toHaveBeenLastCalledWith('/api/customer-orders?page=1&snapshot=1');
+});
