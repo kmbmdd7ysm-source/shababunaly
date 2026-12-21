@@ -8,10 +8,54 @@ type ApiRes = {
 };
 
 const clean = (value: unknown, max = 600): string =>
-  String(value ?? '')
+  (typeof value === 'string' || typeof value === 'number' ? String(value) : '')
+    .replace(/\bBearer\s+[^\s,;]+/gi, 'Bearer [redacted]')
+    .replace(
+      /((?:access|refresh|service|auth|password|secret|token|api[-_]?key|account|iban|card|receipt|cookie)[\w.-]*\s*[=:]\s*)[^\s,;&]+/gi,
+      '$1[redacted]',
+    )
     .replace(/[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}/g, '[email]')
     .replace(/(?:\+?\d[\d\s().-]{7,}\d)/g, '[phone]')
     .slice(0, max);
+
+// The browser is not a trusted privacy boundary. Keep bounded diagnostic
+// scalars and discard nested objects, including file and payment payloads.
+function safeContext(value: unknown) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
+  return Object.fromEntries(
+    Object.entries(value)
+      .filter(([key]) => /^[a-z][\w.-]{0,63}$/i.test(key))
+      .slice(0, 24)
+      .map(([key, entry]) => {
+        if (
+          /auth|password|token|secret|address|email|phone|whatsapp|account|iban|bank|card|receipt|cookie|name|file|api[-_]?key/i.test(
+            key,
+          )
+        )
+          return [key, '[redacted]'];
+        if (typeof entry === 'number' || typeof entry === 'boolean') return [key, entry];
+        return [key, typeof entry === 'string' ? clean(entry, 300) : '[redacted]'];
+      }),
+  );
+}
+
+async function deliver(row: Record<string, unknown>) {
+  const endpoint = process.env.ERROR_MONITORING_INGEST_URL?.trim();
+  if (!endpoint) return;
+  const url = new URL(endpoint);
+  if (url.protocol !== 'https:' || url.username || url.password) return;
+  const token = process.env.ERROR_MONITORING_TOKEN?.trim();
+  await fetch(url, {
+    method: 'POST',
+    redirect: 'error',
+    headers: {
+      'Content-Type': 'application/json',
+      ...(token ? { Authorization: 'Bearer ' + token } : {}),
+    },
+    body: JSON.stringify(row),
+    signal: AbortSignal.timeout(4000),
+  });
+}
 
 const json = (res: ApiRes, status: number, body: unknown) => {
   applyApiHeaders(res);
@@ -28,48 +72,28 @@ export default async function handler(req: ApiReq, res: ApiRes) {
     bucket: 'client-error',
   });
   if (!guarded) return;
-  try {
-    const body = req.body && typeof req.body === 'object' ? (req.body as Record<string, unknown>) : {};
-    const row = {
-      severity: 'error',
-      source: 'browser',
-      event_name: clean(body.event || 'client_error', 100),
-      error_name: clean(body.name || 'Error', 100),
-      message: clean(body.message),
-      error_code: clean(body.code, 100),
-      path: clean(body.path, 250),
-      context: body.context && typeof body.context === 'object' ? body.context : {},
-      occurred_at: body.occurredAt || new Date().toISOString(),
-    };
-    try {
-      await supabaseAdminRequest('/rest/v1/security_events', {
-        method: 'POST',
-        headers: { Prefer: 'return=minimal' },
-        body: JSON.stringify(row),
-      });
-    } catch {
-      /* monitoring must never break customer flow */
-    }
-    const endpoint = clean(process.env.ERROR_MONITORING_INGEST_URL, 1000);
-    const token = clean(process.env.ERROR_MONITORING_TOKEN, 5000);
-    if (endpoint && /^https:\/\//i.test(endpoint)) {
-      const init: RequestInit = {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        },
-        body: JSON.stringify(row),
-      };
-      if (typeof AbortSignal?.timeout === 'function') init.signal = AbortSignal.timeout(4000);
-      await fetch(endpoint, init).catch(() => null);
-    }
-    return json(res, 202, { ok: true });
-  } catch (error) {
-    const message =
-      error && typeof error === 'object' && 'message' in error
-        ? (error as { message?: unknown }).message
-        : error;
-    return json(res, 400, { ok: false, error: clean(message || 'invalid_request', 200) });
-  }
+  const body =
+    req.body && typeof req.body === 'object' ? (req.body as Record<string, unknown>) : {};
+  const timestamp = typeof body.occurredAt === 'string' ? Date.parse(body.occurredAt) : NaN;
+  const row = {
+    severity: 'error',
+    source: 'browser',
+    event_name: clean(body.event, 100) || 'client_error',
+    error_name: clean(body.name, 100) || 'Error',
+    message: clean(body.message),
+    error_code: clean(body.code, 100),
+    path: clean(body.path, 250).split(/[?#]/, 1)[0],
+    context: safeContext(body.context),
+    occurred_at: new Date(Number.isFinite(timestamp) ? timestamp : Date.now()).toISOString(),
+  };
+  // A broken monitoring destination must not interrupt the customer's flow.
+  await Promise.allSettled([
+    supabaseAdminRequest('/rest/v1/security_events', {
+      method: 'POST',
+      headers: { Prefer: 'return=minimal' },
+      body: JSON.stringify(row),
+    }),
+    deliver(row),
+  ]);
+  return json(res, 202, { ok: true });
 }

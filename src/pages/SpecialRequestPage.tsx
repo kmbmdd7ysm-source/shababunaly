@@ -75,8 +75,12 @@ type SpecialRequestForm = {
 };
 
 export default function SpecialRequestPage(): ReactElement {
-  const { pick, lang } = useLanguage();
   const auth = useAuth();
+  return <SpecialRequestEditor key={auth.user?.id || 'guest'} auth={auth} />;
+}
+
+function SpecialRequestEditor({ auth }: { auth: ReturnType<typeof useAuth> }): ReactElement {
+  const { pick, lang } = useLanguage();
   const { capabilities } = useCatalog();
   const transfer = usePrivateTransfer();
   const [preparing, setPreparing] = useState(false);

@@ -51,6 +51,7 @@ jobs:
       - run: npm run test:node
       - run: npm run test:ui
       - run: npm run coverage
+      - run: npm run coverage:commercial
       - run: npm run verify:source
       - run: npm run security:audit
       - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0

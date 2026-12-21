@@ -90,4 +90,67 @@ describe('gift funding gateway', { concurrency: false }, () => {
     assert.equal(data.statusCode, 503);
     assert.deepEqual(data.body, { ok: false });
   });
+  it('requires a confirmed Libyan gift destination and forwards only the verified guest request', async () => {
+    process.env.TURNSTILE_TEST_MODE = 'true';
+    process.env.SHABABUNA_STORE_SECRET = 'x'.repeat(64);
+    process.env.CENTER_VISION_API_BASE_URL = 'https://center.invalid/api';
+    const result = {
+      reference: 'GC-0123456789ABCDEF',
+      state: 'AWAITING_FUNDING',
+      fundingState: 'AWAITING_BANK_INSTRUCTIONS',
+      method: 'bank_transfer',
+      currency: 'USD',
+      amount: 10000,
+    };
+    const calls = [];
+    vi.stubGlobal('fetch', async (_url, opts) => {
+      calls.push(JSON.parse(opts.body));
+      return { ok: true, status: 200, json: async () => ({ version: 1, result }) };
+    });
+    const submit = (country) =>
+      send(
+        { ...request, details: { ...request.details, method: 'bank_transfer', country } },
+        'POST',
+        { 'user-agent': 'gift-bank-fixture' },
+      );
+    for (const country of [undefined, 'IT', 'LYD'])
+      assert.equal((await submit(country)).statusCode, 400);
+    assert.equal(calls.length, 0);
+    const response = await submit('LY');
+    assert.equal(response.statusCode, 200);
+    assert.deepEqual(response.body, { ok: true, result });
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].details.country, 'LY');
+    assert.match(calls[0].principal, /^guest:[0-9a-f]{64}$/);
+    assert.equal('bank' in response.body.result, false);
+  });
+  it('keeps conflict and malformed upstream results private, and never reports a failed receipt as accepted', async () => {
+    process.env.SHABABUNA_STORE_SECRET = 'x'.repeat(64);
+    process.env.CENTER_VISION_API_BASE_URL = 'https://center.invalid/api';
+    const submission = {
+      action: 'submit',
+      guestContext,
+      reference: 'GC-0123456789ABCDEF',
+      pixels: 'RECEIPT-BYTES',
+    };
+    const responses = [
+      { status: 409 },
+      { status: 400 },
+      ...[[{ secret: 'test' }], null, 'invalid'].map((result) => ({
+        ok: true,
+        status: 200,
+        json: async () => ({ version: 1, result }),
+      })),
+    ];
+    vi.stubGlobal('fetch', async () => {
+      if (responses.length) return responses.shift();
+      throw 'RECEIPT-BYTES';
+    });
+    for (const code of [409, 400, 503, 503, 503, 400]) {
+      const response = await send(submission);
+      assert.equal(response.statusCode, code);
+      assert.deepEqual(response.body, { ok: false });
+    }
+    assert.equal((await send({ action: { toString: 123 } })).statusCode, 400);
+  });
 });

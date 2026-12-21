@@ -99,7 +99,8 @@
     "validate:phase1-truth": "node --experimental-strip-types scripts/validate-phase1-truth.mjs",
     "validate:phase2-systems": "node scripts/validate-phase2-systems.mjs",
     "validate:phase3-release": "node --experimental-strip-types scripts/validate-phase3-release.mjs",
-    "validate:independent-final": "node --experimental-strip-types scripts/validate-independent-final.mjs"
+    "validate:independent-final": "node --experimental-strip-types scripts/validate-independent-final.mjs",
+    "coverage:commercial": "node scripts/commercial/run.mjs"
   },
   "dependencies": {
     "@google/model-viewer": "^4.3.1",
@@ -137,8 +138,11 @@
     "eslint-plugin-security": "3.0.1",
     "eslint-plugin-unicorn": "61.0.2",
     "globals": "16.5.0",
+    "istanbul-lib-coverage": "3.2.2",
+    "istanbul-lib-instrument": "6.0.3",
     "jsdom": "26.1.0",
     "lighthouse": "13.9.1",
+    "micromatch": "file:vendor/micromatch",
     "playwright": "1.61.1",
     "prettier": "3.9.5",
     "stylelint": "16.25.0",
@@ -149,8 +153,7 @@
     "vitest": "5.0.3",
     "word-wrap": "file:vendor/word-wrap",
     "yallist": "file:vendor/yallist",
-    "yocto-queue": "file:vendor/yocto-queue",
-    "micromatch": "file:vendor/micromatch"
+    "yocto-queue": "file:vendor/yocto-queue"
   },
   "engines": {
     "node": "22.x",

@@ -1,3 +1,4 @@
+import { bankConfirmation } from './checkout/bankConfirmation';
 import GiftPayment, { type GiftSelection } from './checkout/GiftPayment';
 import { savePrivateSession } from '../services/privateSession';
 import type { ChangeEvent, ReactElement } from 'react';
@@ -13,7 +14,7 @@ import {
   guestContext,
   prepareCheckout,
   rememberCheckout,
-  verifyCheckout,
+  verifyCheckoutDetails,
 } from '../services/checkoutRecovery';
 import { SITE } from '../config';
 import { resolveShipping, SHIPPING_MESSAGES } from '../config/shipping';
@@ -96,6 +97,7 @@ export default function CheckoutPage(): ReactElement {
   const [savedAddresses, setSavedAddresses] = useState<Array<Record<string, unknown>>>([]);
   const [selectedAddressId, setSelectedAddressId] = useState('');
   const idempotencyRef = useRef('');
+  const submitting = useRef(false);
   const scope = checkoutOwner(auth.user?.id);
   const activeScope = useRef(scope);
   activeScope.current = scope;
@@ -159,22 +161,29 @@ export default function CheckoutPage(): ReactElement {
     ar: 'الطلبات لهذه الوجهة متوقفة حالياً. سلّتك محفوظة.',
   });
   const hasReservation = items.some((item) => item.reservationAvailable === true);
-  const stagedOrder = items.some(
+  const wholesale = items.some((item) => item.purchaseMode === 'wholesale');
+  const customOrder = items.some(
     (item) =>
-      item.purchaseMode === 'wholesale' ||
-      (item.deliveryProfile === 'custom' && item.reservationAvailable !== true),
+      item.purchaseMode !== 'wholesale' &&
+      item.deliveryProfile === 'custom' &&
+      !item.reservationAvailable,
   );
+  const stagedOrder = wholesale || customOrder;
   const largeEquipment = items.some((item) => item.largeEquipment);
   const allReady =
     items.length > 0 && items.every((item) => item.type !== 'product' || item.readyToShip);
 
   const immediateLibyaOrder = isLibya && allReady && !stagedOrder && !hasReservation;
   const allowManualPlanChoice = isLibya && (hasReservation || stagedOrder);
-  const bankAllowed =
-    isLibya &&
-    capabilities.bankTransfer &&
-    capabilities.bankCurrency === currency &&
-    capabilities.bankKinds.includes(allowManualPlanChoice ? 'reservation' : 'ready');
+  const bankKind = wholesale
+    ? 'wholesale'
+    : customOrder
+      ? 'custom'
+      : hasReservation
+        ? 'reservation'
+        : 'ready';
+  const bankConfigured =
+    capabilities.bankCurrency === currency && capabilities.bankConfiguredKinds.includes(bankKind);
   const codEnabled = immediateLibyaOrder && capabilities.cod;
   const depositEnabled = allowManualPlanChoice && capabilities.checkout;
   const giftScope = JSON.stringify([
@@ -257,12 +266,23 @@ export default function CheckoutPage(): ReactElement {
         subtotalUsd: subtotal,
         usdToLydRate,
         largeEquipment,
-        customOrder: stagedOrder,
+        // Published wholesale SKUs have an authoritative price and follow
+        // domestic shipping. Unpriced custom work still needs a quotation.
+        customOrder,
         internationalRates: {},
       }),
-    [shippingCountryCode, hasPhysical, subtotal, usdToLydRate, largeEquipment, stagedOrder],
+    [shippingCountryCode, hasPhysical, subtotal, usdToLydRate, largeEquipment, customOrder],
   );
   const shippingQuoteRequired = shipping.status === 'quote_required';
+  const bankAllowed =
+    isLibya &&
+    !shippingQuoteRequired &&
+    hasPhysical &&
+    items.every((item) => item.type === 'product') &&
+    (immediateLibyaOrder || allowManualPlanChoice) &&
+    capabilities.bankTransfer &&
+    capabilities.bankKinds.includes(bankKind) &&
+    (bankConfigured || capabilities.bankRequests);
   const shippingEstimate = shipping.canonicalAmount ?? 0;
   const total = subtotal + shippingEstimate;
   const deliveryProfile = stagedOrder
@@ -308,11 +328,18 @@ export default function CheckoutPage(): ReactElement {
     : capabilities.internationalQuote;
   const paymentConfigured =
     manualPayment || (paymentMethod !== 'pending' && isPaymentMethodConfigured(paymentMethod));
+  const canChoosePlan =
+    allowManualPlanChoice &&
+    !(
+      paymentMethod === 'bank_transfer' &&
+      bankConfigured &&
+      capabilities.bankDepositPercent === 100
+    );
   // prettier-ignore
   const paymentPlan = shippingQuoteRequired
     ? 'pending_shipping_quote'
     : manualPayment
-      ? allowManualPlanChoice && !paidByGift
+      ? canChoosePlan && !paidByGift
         ? cashPlan
         : 'full'
       : 'full';
@@ -492,6 +519,11 @@ export default function CheckoutPage(): ReactElement {
     const guestAccessToken = String(result?.accessToken || '').trim();
     return {
       number: confirmedNumber,
+      bankPending: trusted.bankPending === true || !trusted.bank,
+      bankStatus: trusted.bankStatus,
+      bankReference: trusted.bankReference,
+      paymentMethod: trusted.paymentMethod,
+      displayCurrency: trusted.displayCurrency,
       accessToken: guestAccessToken || null,
       displayDueNow,
       displayRemaining,
@@ -506,8 +538,10 @@ export default function CheckoutPage(): ReactElement {
   };
 
   const submit = async () => {
+    if (submitting.current) return;
     setFailed('');
     if (!validate()) return;
+    submitting.current = true;
     setBusy(true);
     try {
       const payload = {
@@ -585,7 +619,10 @@ export default function CheckoutPage(): ReactElement {
       >;
       if (activeScope.current !== scope) return;
       const number = String(confirmation.number);
-      const verified = await verifyCheckout({ ...snapshot, number }, auth.user?.id || null);
+      const { state: verified, bank } = await verifyCheckoutDetails(
+        { ...snapshot, number },
+        auth.user?.id || null,
+      );
       if (activeScope.current !== scope) return;
       if (verified === 'unknown' || verified === 'cancelled' || verified === 'failed') {
         setFailed(
@@ -629,16 +666,14 @@ export default function CheckoutPage(): ReactElement {
             customerEmail: form.email,
           });
           if (activeScope.current !== scope) return;
-          if (session?.url) {
-            trackEvent('payment_session_opened', {
-              payment_method: paymentMethod,
-              value: amountDueNow,
-              currency: SITE.currency,
-            });
-
-            window.location.href = session.url;
-            return;
-          }
+          if (!session?.url) throw new Error('payment_session_missing');
+          trackEvent('payment_session_opened', {
+            payment_method: paymentMethod,
+            value: amountDueNow,
+            currency: SITE.currency,
+          });
+          window.location.href = session.url;
+          return;
         } catch (paymentError) {
           if (activeScope.current !== scope) return;
           reportClientError(paymentError, { source: 'checkout_payment_session' });
@@ -672,7 +707,7 @@ export default function CheckoutPage(): ReactElement {
               : 'order_awaiting_payment',
         { value: total, currency: SITE.currency, payment_plan: confirmation.paymentPlan },
       );
-      setOrderConfirmed({ ...confirmation, paymentMethod });
+      setOrderConfirmed({ ...confirmation, ...bank, verified });
       if (verified === 'paid' || verified === 'received' || verified === 'quote')
         settleCheckout(snapshot, number);
     } catch (error) {
@@ -697,6 +732,7 @@ export default function CheckoutPage(): ReactElement {
         }),
       );
     } finally {
+      submitting.current = false;
       setBusy(false);
     }
   };
@@ -729,25 +765,35 @@ export default function CheckoutPage(): ReactElement {
                   <strong>{String(orderConfirmed.number || '')}</strong>
                 </p>
                 <p>
-                  {orderConfirmed.shippingQuoteRequired
-                    ? pick(SHIPPING_MESSAGES.quoteRequired)
-                    : orderConfirmed.paymentMethod === 'cash'
-                      ? pick({
-                          en: 'Pay the outstanding balance when your order arrives.',
-                          ar: 'ادفع المبلغ المتبقي عند استلام طلبك.',
-                        })
-                      : orderConfirmed.paymentMethod === 'bank_transfer'
+                  {failed ||
+                    (orderConfirmed.shippingQuoteRequired
+                      ? pick(SHIPPING_MESSAGES.quoteRequired)
+                      : orderConfirmed.paymentMethod === 'cash'
                         ? pick({
-                            en: 'Open your order for bank details and upload your receipt. Payment is credited after review.',
-                            ar: 'افتح تفاصيل الطلب لعرض بيانات الحوالة ورفع الإيصال. يُحتسب الدفع بعد المراجعة.',
+                            en: 'Pay the outstanding balance when your order arrives.',
+                            ar: 'ادفع المبلغ المتبقي عند استلام طلبك.',
                           })
-                        : orderConfirmed.paymentMethod === 'gift'
-                          ? pick({ en: 'Paid with your gift card.', ar: 'تم الدفع ببطاقة الهدية.' })
-                          : pick({
-                              en: 'Staff will confirm the reservation after receiving the selected cash payment.',
-                              ar: 'يؤكد الفريق الحجز بعد استلام الدفعة النقدية المختارة.',
-                            })}
+                        : orderConfirmed.paymentMethod === 'bank_transfer'
+                          ? pick(
+                              bankConfirmation(orderConfirmed, orderConfirmed.verified === 'paid'),
+                            )
+                          : orderConfirmed.paymentMethod === 'gift'
+                            ? pick({
+                                en: 'Paid with your gift card.',
+                                ar: 'تم الدفع ببطاقة الهدية.',
+                              })
+                            : pick({
+                                en: 'Staff will confirm the reservation after receiving the selected cash payment.',
+                                ar: 'يؤكد الفريق الحجز بعد استلام الدفعة النقدية المختارة.',
+                              }))}
                 </p>
+                {orderConfirmed.paymentMethod === 'bank_transfer' &&
+                  Boolean(orderConfirmed.bankReference) && (
+                    <p>
+                      {pick({ en: 'Transfer reference', ar: 'مرجع الحوالة' })}{' '}
+                      <bdi dir="ltr">{String(orderConfirmed.bankReference)}</bdi>
+                    </p>
+                  )}
                 {!orderConfirmed.shippingQuoteRequired && (
                   <div className="payment-balance-card">
                     <div>
@@ -758,13 +804,15 @@ export default function CheckoutPage(): ReactElement {
                           : pick({ en: 'Due to confirm', ar: 'المطلوب للتأكيد' })}
                       </span>
                       <strong>
-                        {(Number(orderConfirmed.displayDueNow) || 0).toFixed(2)} {currency}
+                        {(Number(orderConfirmed.displayDueNow) || 0).toFixed(2)}{' '}
+                        {String(orderConfirmed.displayCurrency)}
                       </strong>
                     </div>
                     <div>
                       <span>{pick({ en: 'Remaining', ar: 'المتبقي' })}</span>
                       <strong>
-                        {(Number(orderConfirmed.displayRemaining) || 0).toFixed(2)} {currency}
+                        {(Number(orderConfirmed.displayRemaining) || 0).toFixed(2)}{' '}
+                        {String(orderConfirmed.displayCurrency)}
                       </strong>
                     </div>
                   </div>
@@ -774,7 +822,11 @@ export default function CheckoutPage(): ReactElement {
                     to={`/order-tracking/${encodeURIComponent(String(orderConfirmed.number || ''))}`}
                     className="btn-primary"
                   >
-                    {orderConfirmed.paymentMethod === 'bank_transfer'
+                    {orderConfirmed.paymentMethod === 'bank_transfer' &&
+                    !orderConfirmed.bankPending &&
+                    orderConfirmed.verified !== 'paid' &&
+                    orderConfirmed.bankStatus !== 'PAYMENT_EXPIRED' &&
+                    orderConfirmed.bankStatus !== 'UNDER_REVIEW'
                       ? pick({ en: 'Transfer details & receipt', ar: 'بيانات الحوالة والإيصال' })
                       : pick({ en: 'Track Order', ar: 'تتبع الطلب' })}
                   </Link>
@@ -959,6 +1011,7 @@ export default function CheckoutPage(): ReactElement {
                   <CheckoutPaymentStage
                     codEnabled={codEnabled}
                     bankAllowed={bankAllowed}
+                    bankPending={!bankConfigured}
                     depositEnabled={depositEnabled}
                     pick={pick}
                     isLibya={isLibya}
@@ -970,7 +1023,7 @@ export default function CheckoutPage(): ReactElement {
                     libyanCardConfigured={libyanCardConfigured}
                     stagedOrder={stagedOrder}
                     shippingQuoteRequired={shippingQuoteRequired}
-                    allowManualPlanChoice={allowManualPlanChoice}
+                    allowManualPlanChoice={canChoosePlan}
                     immediateDelivery={immediateLibyaOrder}
                     reservationOrder={hasReservation}
                   />
@@ -1015,7 +1068,7 @@ export default function CheckoutPage(): ReactElement {
                               ar: 'مدة توصيل الحجز داخل ليبيا متوقعة خلال 14–18 يومًا بعد التأكيد.',
                             })
                           : stagedOrder
-                            ? manualPayment && cashPlan === 'full'
+                            ? manualPayment && paymentPlan === 'full'
                               ? pick({
                                   en: 'Payment follows the confirmed order terms; production starts only after approval.',
                                   ar: 'يتم الدفع حسب شروط الطلب المؤكدة، ولا يبدأ الإنتاج إلا بعد الاعتماد.',

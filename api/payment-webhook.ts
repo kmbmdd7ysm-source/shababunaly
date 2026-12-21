@@ -2,6 +2,7 @@ import { configured, store } from './_store.js';
 import crypto from 'node:crypto';
 import { getPaymentAdapter } from './payments/registry.js';
 import { recordBusinessEvent } from './_business-events.js';
+import { isSecureDatabaseBase } from './_supabase-admin.js';
 
 export const config = { api: { bodyParser: false } };
 
@@ -63,7 +64,7 @@ async function readRawBody(req: ApiReq): Promise<Buffer> {
 async function applyEvent(event: Record<string, unknown>, payloadHash: string) {
   const url = clean(process.env.SUPABASE_URL, 1000).replace(/\/$/, '');
   const key = clean(process.env.SUPABASE_SERVICE_ROLE_KEY, 5000);
-  if (!url || !key)
+  if (!url || !key || !isSecureDatabaseBase(url))
     throw Object.assign(new Error('trusted_order_store_not_connected'), { status: 503 });
   const isQuote = event.entityType === 'quote' || Boolean(event.quoteNumber);
   if (isQuote && event.kind === 'refund')

@@ -1,7 +1,7 @@
-import { useState, type FormEvent } from 'react';
+import { useRef, useState, type FormEvent } from 'react';
 import { useLanguage } from '../context/LanguageContext';
 import { giftMoney, giftRequest, type GiftStatus } from '../services/giftCards';
-import { receiptPixels } from '../services/receiptPixels';
+import ReceiptUpload, { useExpired } from '../components/account/ReceiptUpload';
 import { Link } from 'react-router-dom';
 
 export function GiftBalance() {
@@ -76,11 +76,42 @@ export function GiftFunding({
   const tr = (en: string, ar: string) => (lang === 'ar' ? ar : en);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [file, setFile] = useState<File | null>(null);
-  const bank = card.bank;
-  const expired = !!bank && Date.parse(card.createdAt) + bank.hours * 3600000 < Date.now();
+  const refreshing = useRef(false);
+  const transfer = card.method === 'bank_transfer' && card.state === 'AWAITING_FUNDING';
+  const bank =
+    transfer &&
+    card.fundingState !== 'AWAITING_BANK_INSTRUCTIONS' &&
+    card.bank &&
+    card.bank.currency === card.currency &&
+    [
+      card.bank.bank,
+      card.bank.beneficiary,
+      card.bank.account,
+      card.bank.instructions,
+      card.bank.reference,
+    ].every((field) => typeof field === 'string' && field.trim())
+      ? card.bank
+      : undefined;
+  const deadline = card.expiresAt
+    ? Date.parse(card.expiresAt)
+    : bank
+      ? Date.parse(card.createdAt) + bank.hours * 3600000
+      : Number.NaN;
+  const elapsed = useExpired(deadline);
+  const expired =
+    transfer &&
+    (card.fundingState === 'PAYMENT_EXPIRED' || elapsed || (!!bank && !Number.isFinite(deadline)));
+  const expires =
+    Number.isFinite(deadline) &&
+    new Date(deadline).toLocaleString(lang === 'ar' ? 'ar-LY' : 'en-GB', {
+      timeZone: 'Africa/Tripoli',
+    });
   const state = {
-    AWAITING_FUNDING: tr('Awaiting payment', 'بانتظار الدفع'),
+    AWAITING_FUNDING: expired
+      ? tr('Payment window closed', 'انتهت مهلة الدفع')
+      : transfer && !bank
+        ? tr('Awaiting bank instructions', 'بانتظار بيانات التحويل المصرفي')
+        : tr('Awaiting payment', 'بانتظار الدفع'),
     UNDER_REVIEW: tr(
       'Receipt under review. Your balance is still pending.',
       'الإيصال قيد المراجعة. الرصيد لم يُفعّل بعد.',
@@ -98,29 +129,27 @@ export function GiftFunding({
     ),
     REFUNDED: tr('Funding refunded', 'تم ردّ قيمة البطاقة'),
   }[card.state];
-  async function update(upload = false) {
-    if (busy) return;
+  function accept(latest: GiftStatus) {
+    if (
+      latest.reference !== card.reference ||
+      latest.amount !== card.amount ||
+      latest.currency !== card.currency ||
+      latest.method !== card.method
+    )
+      throw new Error();
+    setCard(latest);
+  }
+  async function update() {
+    if (refreshing.current) return;
+    refreshing.current = true;
     setBusy(true);
     setError('');
     try {
-      const data =
-        upload && file
-          ? { action: 'submit', pixels: await receiptPixels(file) }
-          : { action: 'status' };
-      const latest = await giftRequest<GiftStatus>({ ...data, reference: card.reference }, owner);
-      if (latest.reference !== card.reference) throw new Error();
-      setCard(latest);
-      setFile(null);
+      accept(await giftRequest<GiftStatus>({ action: 'status', reference: card.reference }, owner));
     } catch {
-      setError(
-        upload
-          ? tr(
-              'Check the image and connection. You can retry without a new request.',
-              'تحقق من الصورة والاتصال. يمكنك إعادة المحاولة بنفس الطلب.',
-            )
-          : tr('Could not refresh this request. Try again.', 'تعذر تحديث الطلب. حاول مجدداً.'),
-      );
+      setError(tr('Could not refresh this request. Try again.', 'تعذر تحديث الطلب. حاول مجدداً.'));
     } finally {
+      refreshing.current = false;
       setBusy(false);
     }
   }
@@ -131,8 +160,13 @@ export function GiftFunding({
         {card.reference} · {giftMoney(card.amount, card.currency)}
       </bdi>
       <p role="status">{state}</p>
+      {card.rejection && (
+        <p role="alert">
+          {tr('Receipt rejected', 'رُفض الإيصال')} · <bdi>{card.rejection}</bdi>
+        </p>
+      )}
       {card.state === 'AWAITING_FUNDING' &&
-        (bank ? (
+        (transfer ? (
           expired ? (
             <p>
               {tr(
@@ -140,40 +174,55 @@ export function GiftFunding({
                 'انتهت مهلة التحويل. تواصل معنا قبل الدفع.',
               )}
             </p>
+          ) : !bank ? (
+            <>
+              <p>
+                {tr(
+                  'Your request has been received. Wait for verified bank instructions before paying. Refresh this request to check for updates.',
+                  'تم استلام طلبك. انتظر بيانات التحويل المصرفي المعتمدة قبل الدفع. حدّث حالة الطلب للاطلاع على المستجدات.',
+                )}
+              </p>
+              {expires && (
+                <p>
+                  {tr('Request expires', 'تنتهي المهلة')} {expires} · {tr('Tripoli', 'طرابلس')}
+                </p>
+              )}
+            </>
           ) : (
             <>
               <p>
                 {bank.bank} · {bank.beneficiary}
               </p>
               <bdi>{bank.account}</bdi>
+              {bank.identifier && (
+                <p>
+                  <bdi>{bank.identifier}</bdi>
+                </p>
+              )}
               <p>{bank.instructions}</p>
               <p>
                 {bank.reference} · <bdi>{card.reference}</bdi>
               </p>
               <p>
-                {tr('Transfer before', 'آخر موعد للتحويل')}{' '}
-                {new Date(Date.parse(card.createdAt) + bank.hours * 3600000).toLocaleString(lang)}
+                {tr('Transfer before', 'آخر موعد للتحويل')} {expires} · {tr('Tripoli', 'طرابلس')}
               </p>
-              <label>
-                {tr(
-                  'Transfer receipt · JPEG, PNG or WebP, up to 25 MB',
-                  'إيصال التحويل · JPEG أو PNG أو WebP حتى 25 ميغابايت',
-                )}
-                <input
-                  type="file"
-                  accept="image/jpeg,image/png,image/webp,image/heic,image/heif"
-                  disabled={busy}
-                  onChange={(e) => setFile(e.target.files?.[0] ?? null)}
-                />
-              </label>
-              <button
-                className="gc-submit"
-                type="button"
-                disabled={!file || busy}
-                onClick={() => void update(true)}
-              >
-                {tr('Submit receipt for review', 'أرسل الإيصال للمراجعة')}
-              </button>
+              <ReceiptUpload
+                key={card.reference}
+                disabled={busy}
+                buttonClassName="gc-submit"
+                onBusyChange={setBusy}
+                onUpload={async (pixels, control) => {
+                  setError('');
+                  const latest = await giftRequest<GiftStatus>(
+                    { action: 'submit', reference: card.reference, pixels },
+                    owner,
+                    control,
+                  );
+                  control.signal.throwIfAborted();
+                  if (latest.state !== 'UNDER_REVIEW') throw new Error();
+                  accept(latest);
+                }}
+              />
             </>
           )
         ) : (

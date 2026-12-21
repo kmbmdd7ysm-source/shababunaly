@@ -58,6 +58,13 @@ const clean = (s: unknown) =>
     .trim()
     .slice(0, 100);
 export default function AccountPage(): ReactElement {
+  const { user } = useAuth();
+  // Discard drafts, verification state and private child panels synchronously
+  // when the signed-in owner changes on this route.
+  return <AccountSession key={user?.id || 'guest'} />;
+}
+
+function AccountSession(): ReactElement {
   const { pick, lang } = useLanguage();
   const pickLoose = pick as (value: unknown) => string;
   type AuthLike = {

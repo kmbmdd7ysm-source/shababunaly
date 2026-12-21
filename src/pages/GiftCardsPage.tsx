@@ -52,6 +52,7 @@ function GiftBuilder({
   const [attempt, setAttempt] = useState(0);
   const [status, setStatus] = useState<'idle' | 'sending' | 'error'>('idle');
   const [method, setMethod] = useState('cash');
+  const [domestic, setDomestic] = useState(false);
   const [failed, setFailed] = useState(false);
   const [card, setCard] = useState<GiftStatus | null>(null);
   const storage = 'shababuna:gift:reference:' + (owner || 'guest');
@@ -63,11 +64,15 @@ function GiftBuilder({
     void giftRequest<GiftOptions>({ action: 'options', currency })
       .then((result) => {
         if (!current) return;
-        if (!result.limit?.denominations?.length) throw new Error();
+        const values = result.limit?.denominations;
+        if (
+          !Array.isArray(values) ||
+          !values.length ||
+          !values.every((value) => Number.isSafeInteger(value) && value > 0)
+        )
+          throw new Error();
         setOptions(result);
-        setAmount(
-          String((result.limit.denominations[1] ?? result.limit.denominations[0] ?? 0) / 100),
-        );
+        setAmount(String((values[1] ?? Number(values[0])) / 100));
       })
       .catch(() => {
         if (current) setFailed(true);
@@ -77,6 +82,7 @@ function GiftBuilder({
       if (reference)
         void giftRequest<GiftStatus>({ action: 'status', reference }, owner)
           .then((value) => {
+            if (value.reference !== reference) throw new Error();
             if (current) setCard(value);
           })
           .catch(() => {
@@ -101,6 +107,7 @@ function GiftBuilder({
   const valid =
     Boolean(token) &&
     validAmount &&
+    (method === 'cash' || (domestic && options?.bankAvailable)) &&
     (self || (form.recipientName.trim().length >= 2 && EMAIL_RE.test(form.recipientEmail))) &&
     form.senderName.trim().length >= 2 &&
     EMAIL_RE.test(form.senderEmail);
@@ -118,6 +125,7 @@ function GiftBuilder({
         amount: minor,
         currency,
         method,
+        ...(method === 'bank_transfer' ? { country: 'LY' } : {}),
       };
       const signature = JSON.stringify(details);
       if (last.current?.details !== signature)
@@ -134,6 +142,7 @@ function GiftBuilder({
       if (
         !/^GC-[A-F0-9]{16}$/.test(result.reference) ||
         result.amount !== minor ||
+        result.method !== method ||
         result.currency !== currency
       )
         throw new Error();
@@ -161,6 +170,8 @@ function GiftBuilder({
     last.current = null;
     setToken('');
     setCard(null);
+    setMethod('cash');
+    setDomestic(false);
     setFailed(false);
     setForm({
       recipientName: '',
@@ -403,11 +414,27 @@ function GiftBuilder({
                       />
                     </div>
                   </label>
+                  {options.bankAvailable && (
+                    <label className="gc-self">
+                      <input
+                        type="checkbox"
+                        checked={domestic}
+                        onChange={(e) => {
+                          setDomestic(e.target.checked);
+                          if (!e.target.checked) setMethod('cash');
+                        }}
+                      />
+                      {tr(
+                        'Gift delivery is in Libya (enables Bank Transfer)',
+                        'تسليم الهدية داخل ليبيا (يتيح الدفع بحوالة مصرفية)',
+                      )}
+                    </label>
+                  )}
                   <label className="gc-method">
                     {tr('Funding method', 'طريقة التمويل')}
                     <select value={method} onChange={(e) => setMethod(e.target.value)}>
                       <option value="cash">{tr('Cash', 'نقداً')}</option>
-                      {options.bankAvailable && (
+                      {options.bankAvailable && domestic && (
                         <option value="bank_transfer">{tr('Bank Transfer', 'حوالة مصرفية')}</option>
                       )}
                     </select>

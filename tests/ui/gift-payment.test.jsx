@@ -203,6 +203,7 @@ describe('Funding and balance privacy', () => {
     bank: {
       bank: 'Test bank',
       beneficiary: 'Fixture',
+      currency: 'USD',
       account: 'Test account',
       instructions: 'Include reference',
       reference: 'Fixture reference',
@@ -227,6 +228,8 @@ describe('Funding and balance privacy', () => {
     const input = screen.getByLabelText('Gift card code');
     expect(input).toHaveAttribute('autocomplete', 'off');
     expect(button('Check balance')).toBeDisabled();
+    fireEvent.submit(input.form);
+    expect(api).not.toHaveBeenCalled();
     inputCode(input);
     fireEvent.click(button('Check balance'));
     expect(await screen.findByRole('status')).toHaveTextContent('Check the code');
@@ -254,7 +257,7 @@ describe('Funding and balance privacy', () => {
     render(<Funding initial={cash} done={done} />);
     expect(screen.getByRole('status')).toHaveTextContent('Awaiting payment');
     expect(screen.getByText(/staff verify payment/)).toBeVisible();
-    expect(screen.queryByLabelText(/Transfer receipt/)).toBeNull();
+    expect(screen.queryByLabelText(/Receipt photo/)).toBeNull();
     expect(screen.getByRole('link', { name: 'Contact Shababuna' })).toHaveAttribute(
       'href',
       '/contact',
@@ -284,14 +287,15 @@ describe('Funding and balance privacy', () => {
     );
     expect(screen.getByText(/انتهت مهلة التحويل/)).toBeVisible();
     expect(screen.queryByText('Test account')).toBeNull();
-    expect(screen.queryByLabelText(/إيصال التحويل/)).toBeNull();
+    expect(screen.queryByLabelText(/صورة الإيصال/)).toBeNull();
     expect(button('تحديث الحالة')).toBeEnabled();
   });
 
   test('rejects invalid files, retries a lost receipt submission without reissuing a request and waits for a verified review', async () => {
+    vi.stubGlobal('XMLHttpRequest', undefined);
     const underReview = accepted({ ...transfer, state: 'UNDER_REVIEW' });
     const delayed = pending();
-    const api = mockApi({ ok: false }, delayed.promise, accepted({ ...cash, state: 'ACTIVE' }));
+    const api = mockApi({ ok: false }, delayed.promise, accepted({ ...transfer, state: 'ACTIVE' }));
     const close = vi.fn();
     vi.stubGlobal('createImageBitmap', vi.fn().mockResolvedValue({ width: 1, height: 1, close }));
     vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(() => ({
@@ -301,33 +305,37 @@ describe('Funding and balance privacy', () => {
     }));
     render(<Funding initial={transfer} owner="account-1" />);
     expect(screen.getByText('Test account')).toBeVisible();
-    const upload = screen.getByLabelText(/Transfer receipt/);
+    const upload = screen.getByLabelText(/Receipt photo/);
     const send = button('Submit receipt for review');
     expect(send).toBeDisabled();
     fireEvent.change(upload, {
       target: { files: [new File(['text'], 'fake.txt', { type: 'text/plain' })] },
     });
-    fireEvent.click(send);
-    expect(await screen.findByRole('alert')).toHaveTextContent('Check the image');
+    fireEvent.submit(send.closest('form'));
+    expect(await screen.findByText(/Upload not confirmed/)).toBeVisible();
     expect(api).not.toHaveBeenCalled();
     fireEvent.change(upload, {
       target: { files: [new File(['image'], 'receipt.png', { type: 'image/png' })] },
     });
-    fireEvent.click(send);
-    expect(await screen.findByRole('alert')).toHaveTextContent('retry without a new request');
+    await waitFor(() =>
+      expect(screen.getByText('Preview receipt').closest('details')).not.toHaveAttribute('hidden'),
+    );
+    fireEvent.submit(send.closest('form'));
+    expect(await screen.findByText(/Upload not confirmed/)).toBeVisible();
     expect(body(api)).toEqual({
       action: 'submit',
       accountId: 'account-1',
       reference,
       pixels: btoa(String.fromCharCode(0, 1, 0, 1, 12, 24, 36)),
     });
-    fireEvent.click(send);
+    fireEvent.submit(send.closest('form'));
     await waitFor(() => expect(api).toHaveBeenCalledTimes(2));
     expect(send).toBeDisabled();
     expect(upload).toBeDisabled();
     expect(button('New gift card')).toBeDisabled();
     expect(body(api, 1)).toEqual(body(api));
-    expect(close).toHaveBeenCalledTimes(2);
+    expect(close).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('progressbar')).toBeVisible();
     await act(async () => {
       delayed.resolve(underReview);
       await delayed.promise;
@@ -335,9 +343,51 @@ describe('Funding and balance privacy', () => {
     expect(screen.getByRole('status')).toHaveTextContent(
       'Receipt under review. Your balance is still pending.',
     );
-    expect(screen.queryByLabelText(/Transfer receipt/)).toBeNull();
+    expect(screen.queryByLabelText(/Receipt photo/)).toBeNull();
     fireEvent.click(button('Refresh status'));
     await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Funded.'));
     expect(body(api, 2)).toEqual({ action: 'status', accountId: 'account-1', reference });
+  });
+  test('duplicate refresh clicks use one request and reject malformed status payloads', async () => {
+    const wait = pending();
+    const api = mockApi(wait.promise);
+    render(<Funding initial={cash} />);
+    const refresh = button('Refresh status');
+    act(() => {
+      refresh.click();
+      refresh.click();
+    });
+    expect(api).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      wait.resolve(accepted(null));
+      await wait.promise;
+    });
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not refresh');
+    expect(screen.getByRole('status')).toHaveTextContent('Awaiting payment');
+  });
+  test('an upload conflict or unexpected funded response cannot grant a gift card', async () => {
+    vi.stubGlobal('XMLHttpRequest', undefined);
+    vi.stubGlobal(
+      'createImageBitmap',
+      vi.fn().mockResolvedValue({ width: 1, height: 1, close: vi.fn() }),
+    );
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({
+      drawImage() {},
+      fillRect() {},
+      getImageData: () => ({ data: new Uint8ClampedArray([1, 2, 3, 255]) }),
+    });
+    const api = mockApi({ ok: false, status: 409 }, accepted({ ...transfer, state: 'ACTIVE' }));
+    render(<Funding initial={transfer} />);
+    const input = screen.getByLabelText(/Receipt photo/);
+    fireEvent.change(input, {
+      target: { files: [new File(['fixture'], 'receipt.png', { type: 'image/png' })] },
+    });
+    fireEvent.submit(input.form);
+    expect(await screen.findByText(/receipt was already used/)).toBeVisible();
+    fireEvent.submit(input.form);
+    expect(await screen.findByText(/Upload not confirmed/)).toBeVisible();
+    expect(api).toHaveBeenCalledTimes(2);
+    expect(screen.queryByText(/Funded\./)).toBeNull();
+    expect(screen.getByText('Awaiting payment')).toBeVisible();
   });
 });

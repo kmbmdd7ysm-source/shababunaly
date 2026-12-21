@@ -88,7 +88,7 @@ assert.equal(allBrands.includes('LHA'), true);
 const checkout = readFileSync('src/pages/CheckoutPage.tsx', 'utf8');
 assert.match(
   checkout,
-  /const paymentPlan = shippingQuoteRequired\s*\?\s*'pending_shipping_quote'[\s\S]{0,220}: manualPayment[\s\S]{0,180}\? allowManualPlanChoice[\s\S]{0,120}\? cashPlan[\s\S]{0,120}: 'full'[\s\S]{0,120}: 'full'/,
+  /const paymentPlan = shippingQuoteRequired\s*\?\s*'pending_shipping_quote'[\s\S]{0,220}: manualPayment[\s\S]{0,180}\? canChoosePlan && !paidByGift\s*\? cashPlan[\s\S]{0,120}: 'full'[\s\S]{0,120}: 'full'/,
 );
 assert.match(
   checkout,
@@ -97,6 +97,10 @@ assert.match(
 assert.match(
   checkout,
   /const allowManualPlanChoice = isLibya && \(hasReservation \|\| stagedOrder\)/,
+);
+assert.match(
+  checkout,
+  /const canChoosePlan =\s*allowManualPlanChoice &&\s*!\(\s*paymentMethod === 'bank_transfer' &&\s*bankConfigured &&\s*capabilities.bankDepositPercent === 100\s*\)/,
 );
 const migration = [
   readFileSync('supabase/migrations/20260731040000_shababuna_b2b_operations.sql', 'utf8'),

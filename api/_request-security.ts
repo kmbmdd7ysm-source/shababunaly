@@ -1,4 +1,5 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
+import { isSecureDatabaseBase } from './_supabase-admin.js';
 
 export type ApiRequest = {
   method?: string;
@@ -70,6 +71,7 @@ async function consumeDurableLimit({
   const base = clean(process.env.SUPABASE_URL, 1000).replace(/\/$/, '');
   const key = clean(process.env.SUPABASE_SERVICE_ROLE_KEY, 5000);
   if (!base || !key) return null;
+  if (!isSecureDatabaseBase(base)) throw new Error('invalid_database');
   const upstream = await fetch(`${base}/rest/v1/rpc/consume_edge_rate_limit`, {
     method: 'POST',
     headers: {

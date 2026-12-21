@@ -82,14 +82,29 @@ const browseOnly = {
   internationalQuote: false,
   onlineMethods: [] as string[],
   bankTransfer: false,
+  bankRequests: false,
+  bankConfiguredKinds: [] as string[],
+  bankDepositPercent: 50 as 50 | 100,
   bankCurrency: '',
   bankKinds: [] as string[],
   channelRevision: undefined as number | undefined,
 };
-function releaseControls(value: unknown) {
+function releaseControls(value: unknown): typeof browseOnly {
   const raw = asRecord(value);
   const cart = raw.cart === true;
   const checkout = cart && raw.checkout === true;
+  const bankTransfer = checkout && raw.bankTransfer === true;
+  const bankRequests = bankTransfer && raw.bankRequests === true;
+  const bankKinds = Array.isArray(raw.bankKinds)
+    ? raw.bankKinds.filter((x): x is string => typeof x === 'string')
+    : [];
+  // The original service only returned bankKinds for configured accounts.
+  const bankConfiguredKinds = Array.isArray(raw.bankConfiguredKinds)
+    ? raw.bankConfiguredKinds.filter((x): x is string => typeof x === 'string')
+    : bankRequests
+      ? []
+      : bankKinds;
+  const bankDepositPercent = raw.bankDepositPercent === 100 ? 100 : 50;
   return {
     cart,
     checkout,
@@ -103,11 +118,12 @@ function releaseControls(value: unknown) {
             (x): x is string => x === 'online_card' || x === 'libyan_bank_card',
           )
         : [],
-    bankTransfer: checkout && raw.bankTransfer === true,
+    bankTransfer,
+    bankRequests,
     bankCurrency: typeof raw.bankCurrency === 'string' ? raw.bankCurrency : '',
-    bankKinds: Array.isArray(raw.bankKinds)
-      ? raw.bankKinds.filter((x): x is string => typeof x === 'string')
-      : [],
+    bankKinds,
+    bankConfiguredKinds,
+    bankDepositPercent,
     channelRevision: typeof raw.channelRevision === 'number' ? raw.channelRevision : undefined,
   };
 }

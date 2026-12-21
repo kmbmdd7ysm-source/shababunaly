@@ -126,26 +126,29 @@ export function outcome(data: Record<string, unknown>, number: string): Outcome 
   )
     return 'unknown';
   if (data.paymentStatus === 'paid') return 'paid';
+  if (!['pending', 'unpaid', 'partially_paid'].includes(String(data.paymentStatus)))
+    return 'unknown';
   if (
     ['cash', 'cash_deposit', 'bank_transfer'].includes(String(data.method)) &&
-    ['received', 'confirmed'].includes(String(data.orderStatus)) &&
-    ['pending', 'unpaid', 'partially_paid'].includes(String(data.paymentStatus))
+    ['received', 'confirmed'].includes(String(data.orderStatus))
   )
     return 'received';
-  if (data.plan === 'half') return 'deposit';
-  return ['pending', 'unpaid', 'partially_paid'].includes(String(data.paymentStatus))
-    ? 'pending'
-    : 'unknown';
+  return data.plan === 'half' ? 'deposit' : 'pending';
 }
+
+export type CheckoutVerification = {
+  state: Outcome;
+  bank?: { bankPending: boolean; bankReference: string; bankStatus: string };
+};
 
 // A native session cookie may have changed in a different tab since submission.
 // Check it again against the exact accepted request before revealing a receipt.
-export async function verifyCheckout(
+export async function verifyCheckoutDetails(
   pending: Pick<Snapshot, 'owner' | 'requestId'> & { number: string },
   accountId: string | null,
   signal?: AbortSignal,
-): Promise<Outcome> {
-  if (pending.owner !== checkoutOwner(accountId) || !pending.requestId) return 'unknown';
+): Promise<CheckoutVerification> {
+  if (pending.owner !== checkoutOwner(accountId) || !pending.requestId) return { state: 'unknown' };
   try {
     const response = await fetch('/api/checkout-verification', {
       method: 'POST',
@@ -160,10 +163,30 @@ export async function verifyCheckout(
         guestContext: accountId ? undefined : guestContext(),
       }),
     });
-    if (!response.ok) return 'unknown';
+    if (!response.ok) return { state: 'unknown' };
     const data = await response.json();
-    return signal?.aborted ? 'unknown' : outcome(data, pending.number);
+    const state = signal?.aborted ? 'unknown' : outcome(data, pending.number);
+    if (
+      state === 'unknown' ||
+      data.method !== 'bank_transfer' ||
+      typeof data.bankPending !== 'boolean'
+    )
+      return { state };
+    return {
+      state,
+      bank: {
+        bankPending: data.bankPending,
+        bankReference: String(data.bankReference || pending.number),
+        bankStatus: String(data.bankStatus || ''),
+      },
+    };
   } catch {
-    return 'unknown';
+    return { state: 'unknown' };
   }
+}
+
+export async function verifyCheckout(
+  ...args: Parameters<typeof verifyCheckoutDetails>
+): Promise<Outcome> {
+  return (await verifyCheckoutDetails(...args)).state;
 }

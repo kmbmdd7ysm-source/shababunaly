@@ -87,8 +87,13 @@ function formatDate(value: unknown, lang?: string): string {
 }
 
 export default function OrganizationWorkspace(): ReactElement {
-  const { pick, lang } = useLanguage();
   const auth = useAuth();
+  // Drafts and in-flight responses belong to exactly one signed-in customer.
+  return <MemberWorkspace key={auth.user?.id} auth={auth} />;
+}
+
+function MemberWorkspace({ auth }: { auth: ReturnType<typeof useAuth> }): ReactElement {
+  const { pick, lang } = useLanguage();
   const userMeta = ((auth.user as { user_metadata?: Row } | null)?.user_metadata || {}) as Row;
   const [tab, setTab] = useState('designs');
   const [selectedOrganization, setSelectedOrganization] = useState('');
@@ -126,17 +131,15 @@ export default function OrganizationWorkspace(): ReactElement {
   const isOrganization = accountType === 'organization';
 
   const load = useCallback(async () => {
-    if (!auth.user?.id) return;
+    if (!auth.user?.id || !isOrganization) return;
     setState((current) => ({ ...current, loading: true, error: '' }));
     try {
-      if (isOrganization) {
-        await ensureOrganization({
-          userId: String(auth.user.id),
-          name: String(userMeta.organization_name || ''),
-          type: String(userMeta.organization_type || 'club'),
-          countryCode: String(userMeta.country_code || 'LY'),
-        });
-      }
+      await ensureOrganization({
+        userId: String(auth.user.id),
+        name: String(userMeta.organization_name || ''),
+        type: String(userMeta.organization_type || 'club'),
+        countryCode: String(userMeta.country_code || 'LY'),
+      });
       const [designsRaw, rostersRaw, quotesRaw, productionRaw, enterpriseRaw] = await Promise.all([
         listSavedDesigns(String(auth.user.id)),
         listRosters(String(auth.user.id)),
@@ -472,6 +475,7 @@ function DesignWorkspaceCard({
 }): ReactElement {
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState('');
+  const [failed, setFailed] = useState(false);
   const preview = asRecord(item.preview_data);
   const designData = asRecord(item.design_data);
   const proofData = asRecord(item.proof_data);
@@ -481,9 +485,12 @@ function DesignWorkspaceCard({
   const actionable = item.status === 'proof_ready';
   const respond = async (decision: string) => {
     setBusy(decision);
+    setFailed(false);
     try {
       await respondToDesign({ designId: String(item.id || ''), decision, note });
       await onSaved();
+    } catch {
+      setFailed(true);
     } finally {
       setBusy('');
     }
@@ -579,6 +586,14 @@ function DesignWorkspaceCard({
                 {pick({ en: 'Request Changes', ar: 'طلب تعديلات' })}
               </button>
             </div>
+            {failed && (
+              <p className="form-status" role="alert">
+                {pick({
+                  en: 'Your response could not be saved. Please try again.',
+                  ar: 'تعذّر حفظ ردّك. حاول مرة أخرى.',
+                })}
+              </p>
+            )}
           </div>
         )}
       </div>
@@ -607,6 +622,9 @@ function QuoteWorkspaceRow({
   const [busy, setBusy] = useState('');
   const [message, setMessage] = useState('');
   const requestData = asRecord(item.request_data);
+  const currency = String(item.currency || 'USD');
+  const amount = (value: number) =>
+    currency === 'USD' ? `$${value.toFixed(2)}` : `${value.toFixed(2)} ${currency}`;
   const actionable = ['quote_sent', 'awaiting_approval'].includes(String(item.status || ''));
   const payable =
     ['deposit_required', 'final_payment_required'].includes(String(item.status || '')) &&
@@ -712,19 +730,21 @@ function QuoteWorkspaceRow({
           </p>
           <div className="quote-payment-breakdown">
             <small>
-              {pick({ en: 'Paid', ar: 'مدفوع' })}: ${Number(item.amount_paid || 0).toFixed(2)}
+              {pick({ en: 'Paid', ar: 'مدفوع' })}: {amount(Number(item.amount_paid || 0))}
             </small>
             <small>
-              {pick({ en: 'Due now', ar: 'مطلوب الآن' })}: $
-              {Number(item.amount_due_now || 0).toFixed(2)}
+              {pick({ en: 'Due now', ar: 'مطلوب الآن' })}:{' '}
+              {amount(Number(item.amount_due_now || 0))}
             </small>
             <small>
-              {pick({ en: 'Later', ar: 'لاحقًا' })}: $
-              {Math.max(
-                0,
-                Number(item.outstanding_balance ?? item.remaining_balance ?? 0) -
-                  Number(item.amount_due_now || 0),
-              ).toFixed(2)}
+              {pick({ en: 'Later', ar: 'لاحقًا' })}:{' '}
+              {amount(
+                Math.max(
+                  0,
+                  Number(item.outstanding_balance ?? item.remaining_balance ?? 0) -
+                    Number(item.amount_due_now || 0),
+                ),
+              )}
             </small>
           </div>
           {actionable && (

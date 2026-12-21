@@ -6,7 +6,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 const here = dirname(fileURLToPath(import.meta.url));
 const self = basename(fileURLToPath(import.meta.url));
 const files = (await readdir(here))
-  .filter((name) => name.endsWith('.test.js') && name !== self)
+  .filter((name) => /\.test\.[jt]s$/.test(name) && name !== self)
   .sort();
 
 for (const file of files) {

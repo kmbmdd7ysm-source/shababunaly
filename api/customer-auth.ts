@@ -112,6 +112,15 @@ async function loadAccountById(id: string): Promise<Account | null> {
   return value || null;
 }
 
+// The email index can outlive a change if object deletion is unavailable.
+// Check the current private record before signing in or requesting a reset.
+async function currentAccountByEmail(email: string): Promise<Account | null> {
+  const index = await loadAccountByEmail(email);
+  if (!index?.id || emailKey(index.email) !== email) return null;
+  const account = await loadAccountById(index.id);
+  return account?.id === index.id && emailKey(account.email) === email ? account : null;
+}
+
 async function saveAccount(account: Account, options: { create?: boolean } = {}): Promise<void> {
   const next = { ...account, updatedAt: new Date().toISOString() };
   await writeBlobJson(accountIdPath(account.id), next, {
@@ -227,7 +236,7 @@ export default async function handler(req: ApiReq, res: ApiRes) {
       const email = emailKey(body.email);
       const password = String(body.password || '');
       if (!EMAIL.test(email) || !password) return invalidCredentials(res);
-      const account = await loadAccountByEmail(email);
+      const account = await currentAccountByEmail(email);
       if (!account || !verifyPassword(password, account.passwordHash)) {
         return invalidCredentials(res);
       }
@@ -239,7 +248,7 @@ export default async function handler(req: ApiReq, res: ApiRes) {
     if (action === 'reset') {
       const email = emailKey(body.email);
       if (!EMAIL.test(email)) return res.status(200).json({ ok: true, requested: true });
-      const account = await loadAccountByEmail(email);
+      const account = await currentAccountByEmail(email);
       if (account) {
         await sendInternalFormNotification(
           {

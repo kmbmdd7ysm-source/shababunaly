@@ -1,5 +1,5 @@
 import type { ReactElement } from 'react';
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useLanguage } from '../../context/LanguageContext';
 import { useCart, cartKey } from '../../context/CartContext';
@@ -65,6 +65,8 @@ export default function ProductCard({
   const wishlist = useWishlist();
   const navigate = useNavigate();
   const [sheetOpen, setSheetOpen] = useState(false);
+  // Cart updates re-render this card while the chosen option is being added.
+  const closeSheet = useCallback(() => setSheetOpen(false), []);
   const [addState, setAddState] = useState<'idle' | 'adding' | 'added'>('idle');
 
   const stockPending = capabilities.cart && (p.displayOnly === true || p.legacyLha === true);
@@ -278,7 +280,7 @@ export default function ProductCard({
         </div>
       </div>
 
-      <QuickAddSheet product={p} open={sheetOpen && ordering} onClose={() => setSheetOpen(false)} />
+      <QuickAddSheet product={p} open={sheetOpen && ordering} onClose={closeSheet} />
     </article>
   );
 }

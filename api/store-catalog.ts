@@ -3,6 +3,16 @@ import { artworkReady } from './_store-artwork.js';
 import { products } from './_store-products.js';
 import { applyApiHeaders } from './_request-security.js';
 import { configured, object, store, type Request, type Response } from './_store.js';
+
+const bankKinds = (value: unknown): string[] =>
+  Array.isArray(value)
+    ? value.filter(
+        (x): x is string =>
+          typeof x === 'string' &&
+          ['ready', 'reservation', 'wholesale', 'custom', 'gift'].includes(x),
+      )
+    : [];
+
 export default async function handler(req: Request, res: Response) {
   applyApiHeaders(res);
   res.setHeader('Cache-Control', 'no-store');
@@ -11,8 +21,9 @@ export default async function handler(req: Request, res: Response) {
   try {
     const reference = products.flatMap((p) => p.skus);
     const { variants, policy, capabilities, site } = await store('catalog', { reference });
+    const flags = object(capabilities);
     const onlineMethods =
-      object(capabilities).onlinePayment === true &&
+      flags.onlinePayment === true &&
       process.env.SHABABUNA_PROVIDER_READY === 'true' &&
       process.env.SHABABUNA_PAYMENT_CALLBACKS_ENABLED === 'true'
         ? ['online_card', 'libyan_bank_card'].filter((method) => {
@@ -26,7 +37,25 @@ export default async function handler(req: Request, res: Response) {
       variants,
       policy,
       capabilities: {
-        ...object(capabilities),
+        // Only eligibility is public. Transfer instructions belong to verified orders.
+        cart: flags.cart === true,
+        checkout: flags.checkout === true,
+        cod: flags.cod === true,
+        internationalQuote: flags.internationalQuote === true,
+        sharedStock: flags.sharedStock === true,
+        bankTransfer: flags.bankTransfer === true,
+        bankRequests: flags.bankRequests === true,
+        bankCurrency:
+          flags.bankCurrency === 'LYD' || flags.bankCurrency === 'USD' ? flags.bankCurrency : null,
+        bankKinds: bankKinds(flags.bankKinds),
+        bankConfiguredKinds:
+          flags.bankConfiguredKinds === undefined
+            ? undefined
+            : bankKinds(flags.bankConfiguredKinds),
+        bankDepositPercent: flags.bankDepositPercent === 100 ? 100 : 50,
+        channelRevision: Number.isSafeInteger(flags.channelRevision)
+          ? flags.channelRevision
+          : undefined,
         onlinePayment: onlineMethods.length > 0,
         onlineMethods,
         artwork: artworkReady(),

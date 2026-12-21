@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useLanguage } from '../../context/LanguageContext';
 import { guestContext } from '../../services/checkoutRecovery';
-import { receiptPixels } from '../../services/receiptPixels';
+import { postWithProgress } from '../../services/privateUploads';
+import ReceiptUpload, { useExpired } from './ReceiptUpload';
 import './bank-transfer.css';
 
 type Props = {
@@ -15,120 +15,111 @@ function record(value: unknown): Record<string, unknown> {
     ? Object.fromEntries(Object.entries(value))
     : {};
 }
+function receiptGuest(accountId: string | null, accessToken: string) {
+  if (accountId) return undefined;
+  try {
+    return guestContext();
+  } catch (error) {
+    // A verified guest link also works on devices with blocked Web Storage.
+    if (accessToken) return undefined;
+    throw error;
+  }
+}
+
 export default function BankTransfer({ order, accountId, accessToken, refresh }: Props) {
   const { lang } = useLanguage();
   const tr = (en: string, ar: string) => (lang === 'ar' ? ar : en);
-  const [file, setFile] = useState<File | null>(null);
-  const [message, setMessage] = useState('');
-  const [busy, setBusy] = useState(false);
-  const sending = useRef(false);
-  const active = useRef<AbortController | null>(null);
-  useEffect(() => () => active.current?.abort(), []);
   const info = record(order.bank);
   const receipts = Array.isArray(order.transfer_receipts)
     ? order.transfer_receipts.map(record)
     : [];
   const number = String(order.orderNumber || '');
-  const currency = String(info.currency || '');
+  const awaiting = order.bankPending === true || order.bankStatus === 'AWAITING_BANK_INSTRUCTIONS';
+  const bankExpired = order.bankStatus === 'PAYMENT_EXPIRED';
+  const reference = String(order.bankReference || number);
+  const currency = String(order.displayCurrency);
   const pending = receipts
     .filter((r) => r.status === 'pending')
     .reduce((n, r) => n + Number(r.minor), 0);
   const cents = (x: unknown) => Math.round(Number(x || 0) * 100);
-  const outstanding = Math.max(
-    0,
-    cents(order.displayTotal) - cents(order.displayAmountPaid) - pending,
-  );
+  // Keep already submitted proofs out of the available upload amount, while
+  // OrderDetailPage continues to show the verified (uncredited) balance.
+  const balance =
+    order.displayOutstandingBalance == null
+      ? cents(order.displayTotal) - cents(order.displayAmountPaid)
+      : cents(order.displayOutstandingBalance);
+  const outstanding = Math.max(0, balance - pending);
   const due = cents(order.displayAmountDueNow);
-  const deadline = Date.parse(String(info.deadline));
+  const deadline = Date.parse(String(awaiting ? order.bankDeadline : info.deadline));
+  const elapsed = useExpired(deadline);
   const closed = ['cancelled', 'completed'].includes(String(order.orderStatus));
-  const expired = due > 0 && deadline < Date.now();
+  const settled =
+    ['paid', 'refunded', 'partially_refunded'].includes(String(order.paymentStatus)) ||
+    ['FULLY_PAID', 'REFUNDED', 'PARTIALLY_REFUNDED'].includes(String(order.bankStatus));
+  const historyOnly = settled && receipts.length > 0;
+  const cancelled = order.paymentStatus === 'cancelled' || order.bankStatus === 'CANCELLED';
+  const expired = bankExpired || (!settled && (awaiting || due > 0) && elapsed);
   if (
     order.paymentMethod !== 'bank_transfer' ||
-    !info.account ||
-    !Number.isFinite(deadline) ||
-    closed ||
-    currency !== order.displayCurrency
+    !number ||
+    order.shippingQuoteRequired ||
+    (closed && !bankExpired && !historyOnly) ||
+    (!awaiting &&
+      !bankExpired &&
+      !historyOnly &&
+      (![info.account, info.beneficiary, info.bank, info.instructions, info.reference].every(
+        (field) => typeof field === 'string' && field.trim(),
+      ) ||
+        !Number.isFinite(deadline) ||
+        !['USD', 'LYD'].includes(currency) ||
+        info.currency !== order.displayCurrency))
   )
     return null;
-  async function submit(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    if (!file || sending.current) return;
-    const value = String(new FormData(e.currentTarget).get('amount'));
-    const minor = cents(value);
-    if (!/^\d+(\.\d{1,2})?$/.test(value) || minor < 1 || minor > outstanding) {
-      setMessage(tr('Check the amount transferred.', 'راجع قيمة الحوالة.'));
-      return;
-    }
-    const controller = new AbortController();
-    active.current = controller;
-    sending.current = true;
-    setBusy(true);
-    setMessage('');
-    try {
-      const pixels = await receiptPixels(file);
-      const response = await fetch('/api/bank-receipt', {
-        method: 'POST',
-        credentials: 'same-origin',
-        cache: 'no-store',
-        headers: { 'Content-Type': 'application/json' },
-        signal: controller.signal,
-        body: JSON.stringify({
-          number,
-          minor,
-          currency,
-          pixels,
-          accountId,
-          guestContext: accountId ? undefined : guestContext(),
-          accessToken,
-        }),
-      });
-      if (response.status === 409) {
-        setMessage(
-          tr(
-            'Check the deadline, remaining balance and whether this receipt was already used.',
-            'راجع المهلة والرصيد المتبقي وتأكد أن الإيصال لم يُستخدم مسبقاً.',
-          ),
-        );
-        return;
-      }
-      if (!response.ok || !(await response.json()).ok) throw new Error('submission_failed');
-      setFile(null);
-      setMessage(
-        tr(
-          'Received for review. Your balance changes only after approval.',
-          'استلمنا الإيصال للمراجعة. يتغيّر الرصيد بعد الاعتماد فقط.',
-        ),
-      );
-      await refresh();
-    } catch {
-      setMessage(
-        controller.signal.aborted
-          ? tr(
-              'Upload stopped. Check the order before retrying.',
-              'توقف الرفع. راجع الطلب قبل إعادة المحاولة.',
-            )
-          : tr(
-              'Upload not confirmed. Check your photo and connection, then retry.',
-              'لم يتأكد الرفع. راجع الصورة والاتصال وأعد المحاولة.',
-            ),
-      );
-    } finally {
-      setBusy(false);
-      sending.current = false;
-      active.current = null;
-    }
-  }
+  const title = tr('Bank Transfer', 'حوالة مصرفية');
+  const date = (time: number) =>
+    new Date(time).toLocaleString(lang === 'ar' ? 'ar-LY' : 'en-GB', {
+      timeZone: 'Africa/Tripoli',
+    });
+  const canPay =
+    !awaiting &&
+    !settled &&
+    !cancelled &&
+    !expired &&
+    outstanding > 0 &&
+    order.centerVisionSynced !== false;
   return (
-    <section className="sh-bank" aria-label={tr('Bank Transfer', 'حوالة مصرفية')}>
-      <h2>{tr('Bank Transfer', 'حوالة مصرفية')}</h2>
-      {outstanding > 0 && !expired && (
+    <section className="sh-bank" aria-label={title}>
+      <h2>{title}</h2>
+      {awaiting && !settled && !cancelled && !expired && (
+        <>
+          <p role="status">
+            {tr(
+              'Your order has been received. Bank transfer instructions will be provided separately.',
+              'تم استلام طلبك. سيتم تزويدك ببيانات التحويل المصرفي.',
+            )}
+          </p>
+          <p>
+            {tr('Transfer reference', 'مرجع الحوالة')} · <bdi dir="ltr">{reference}</bdi>
+          </p>
+          {Number.isFinite(deadline) && (
+            <p>
+              {tr('Reservation expires', 'انتهاء الحجز')} · {date(deadline)} ·{' '}
+              {tr('Tripoli', 'طرابلس')}
+            </p>
+          )}
+        </>
+      )}
+      {canPay && (
         <>
           <dl>
             {[
               [tr('Bank', 'المصرف'), info.bank],
               [tr('Beneficiary', 'المستفيد'), info.beneficiary],
               [tr('Account', 'الحساب'), info.account],
-              [tr('Transfer reference', 'مرجع الحوالة'), number],
+              ...(info.identifier
+                ? [[tr('Account identifier', 'معرّف الحساب'), info.identifier]]
+                : []),
+              [tr('Transfer reference', 'مرجع الحوالة'), reference],
               [tr('Currency', 'العملة'), currency],
             ].map(([key, value]) => (
               <div key={String(key)}>
@@ -142,10 +133,7 @@ export default function BankTransfer({ order, accountId, accessToken, refresh }:
               <div>
                 <dt>{tr('Pay by', 'آخر موعد')}</dt>
                 <dd>
-                  {new Date(deadline).toLocaleString(lang === 'ar' ? 'ar-LY' : 'en-GB', {
-                    timeZone: 'Africa/Tripoli',
-                  })}{' '}
-                  · {tr('Tripoli', 'طرابلس')}
+                  {date(deadline)} · {tr('Tripoli', 'طرابلس')}
                 </dd>
               </div>
             )}
@@ -154,7 +142,7 @@ export default function BankTransfer({ order, accountId, accessToken, refresh }:
           <p>{String(info.instructions)}</p>
         </>
       )}
-      {expired && outstanding > 0 && (
+      {expired && (bankExpired || outstanding > 0) && (
         <p>
           {tr(
             'The transfer deadline has passed. Contact the store before paying.',
@@ -171,58 +159,52 @@ export default function BankTransfer({ order, accountId, accessToken, refresh }:
           {r.status === 'approved'
             ? tr('Approved', 'معتمد')
             : r.status === 'rejected'
-              ? tr('Rejected · submit a replacement', 'مرفوض · أرسل إيصالاً بديلاً')
+              ? canPay
+                ? tr('Rejected · submit a replacement', 'مرفوض · أرسل إيصالاً بديلاً')
+                : tr('Rejected', 'مرفوض')
               : tr('Under review', 'قيد المراجعة')}
           {typeof r.note === 'string' && r.note ? ' · ' + r.note : ''}
+          {typeof r.reviewedAt === 'string' && Number.isFinite(Date.parse(r.reviewedAt)) && (
+            <>
+              {' '}
+              ·{' '}
+              <time dateTime={r.reviewedAt}>
+                {date(Date.parse(r.reviewedAt))} · {tr('Tripoli', 'طرابلس')}
+              </time>
+            </>
+          )}
         </p>
       ))}
-      {outstanding > 0 && !expired && (
-        <form onSubmit={(event) => void submit(event)}>
-          <label>
-            {tr('Amount transferred', 'قيمة الحوالة')} · {currency}
-            <input
-              name="amount"
-              type="number"
-              min="0.01"
-              step="0.01"
-              max={(outstanding / 100).toFixed(2)}
-              inputMode="decimal"
-              required
-              defaultValue={(
-                (Math.min(outstanding, Math.max(0, due - pending)) || outstanding) / 100
-              ).toFixed(2)}
-              disabled={busy}
-            />
-          </label>
-          <label>
-            {tr(
-              'Receipt photo · JPEG, PNG, WebP or supported HEIC · up to 25 MB',
-              'صورة الإيصال · JPEG أو PNG أو WebP أو HEIC المدعوم · حتى 25 ميغابايت',
-            )}
-            <input
-              type="file"
-              accept="image/jpeg,image/png,image/webp,image/heic,image/heif"
-              required
-              disabled={busy}
-              onChange={(e) => {
-                setFile(e.target.files?.[0] ?? null);
-                setMessage('');
-              }}
-            />
-          </label>
-          <button className="btn-primary" type="submit" disabled={busy || !file}>
-            {busy
-              ? tr('Uploading…', 'جارٍ الرفع…')
-              : tr('Submit receipt for review', 'إرسال الإيصال للمراجعة')}
-          </button>
-          {busy && (
-            <button type="button" className="btn-secondary" onClick={() => active.current?.abort()}>
-              {tr('Cancel', 'إلغاء')}
-            </button>
-          )}
-        </form>
+      {canPay && (
+        <ReceiptUpload
+          key={JSON.stringify([number, accountId, reference, currency])}
+          amount={{
+            currency,
+            outstanding,
+            suggested: Math.min(outstanding, Math.max(0, due - pending)) || outstanding,
+          }}
+          onSuccess={refresh}
+          onUpload={async (pixels, control, minor) => {
+            const response = await postWithProgress(
+              '/api/bank-receipt',
+              { 'Content-Type': 'application/json' },
+              JSON.stringify({
+                number,
+                minor,
+                currency,
+                pixels,
+                accountId,
+                guestContext: receiptGuest(accountId, accessToken),
+                accessToken,
+              }),
+              control,
+            );
+            if (response.status === 409) throw new Error('receipt_conflict');
+            if (!response.ok || (await response.json()).ok !== true)
+              throw new Error('submission_failed');
+          }}
+        />
       )}
-      <p role="status">{message}</p>
     </section>
   );
 }

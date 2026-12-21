@@ -91,6 +91,7 @@ export default function QuickAddSheet({
   );
   const [size, setSize] = useState(String(sizes[0] || ''));
   const [status, setStatus] = useState<'idle' | 'adding' | 'added'>('idle');
+  const confirmationTimer = useRef<number | undefined>(undefined);
 
   useEffect(() => {
     if (!open) return undefined;
@@ -103,6 +104,7 @@ export default function QuickAddSheet({
     document.addEventListener('keydown', onKey);
     panelRef.current?.focus();
     return () => {
+      window.clearTimeout(confirmationTimer.current);
       document.removeEventListener('keydown', onKey);
       unlock();
     };
@@ -122,7 +124,7 @@ export default function QuickAddSheet({
   const image = colors.find((entry) => entry.key === color)?.image || product.image || '';
 
   const commit = () => {
-    if (!selected || status === 'adding' || !Number.isFinite(unitPrice) || unitPrice <= 0) return;
+    if (!selected || status !== 'idle' || !Number.isFinite(unitPrice) || unitPrice <= 0) return;
     setStatus('adding');
     addItem({
       key: cartKey('product', String(product.id || ''), `${color}-${size}-retail`),
@@ -163,9 +165,9 @@ export default function QuickAddSheet({
             ? 'ready'
             : 'standard',
     });
-    window.setTimeout(() => {
+    confirmationTimer.current = window.setTimeout(() => {
       setStatus('added');
-      window.setTimeout(() => onClose(), 700);
+      confirmationTimer.current = window.setTimeout(() => onClose(), 700);
     }, 180);
   };
 
@@ -253,7 +255,7 @@ export default function QuickAddSheet({
           <button
             type="button"
             className="gw-btn gw-btn--primary"
-            disabled={!selected || status === 'adding'}
+            disabled={!selected || status !== 'idle'}
             onClick={commit}
           >
             {status === 'adding'

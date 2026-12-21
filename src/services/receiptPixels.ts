@@ -1,23 +1,57 @@
-// Only fixed-width RGB samples are submitted. The server rejects malformed dimensions.
-export async function receiptPixels(file: File): Promise<string> {
+// Decode locally. A browser without native HEIC support must not send the original
+// document or its metadata as a fallback.
+const supported = /^image\/(png|jpeg|webp|heic|heif)$/i;
+const extension = /\.(png|jpe?g|webp|heic|heif)$/i;
+
+async function decodePhoto(file: File) {
+  if (typeof createImageBitmap === 'function') {
+    try {
+      const image = await createImageBitmap(file, { imageOrientation: 'from-image' });
+      return { image, width: image.width, height: image.height, release: () => image.close() };
+    } catch {
+      // Safari can support HEIC in <img> before it supports ImageBitmap.
+      if (!/^image\/hei[cf]$/i.test(file.type) && !/\.hei[cf]$/i.test(file.name))
+        throw new Error('invalid_photo');
+    }
+  }
+  const image = new Image();
+  const url = URL.createObjectURL(file);
+  try {
+    image.src = url;
+    await image.decode();
+    return {
+      image,
+      width: image.naturalWidth,
+      height: image.naturalHeight,
+      release: () => URL.revokeObjectURL(url),
+    };
+  } catch (error) {
+    URL.revokeObjectURL(url);
+    throw error;
+  }
+}
+
+// The customer previews the exact raster being reviewed. Only dimensions and
+// bounded RGB samples leave the browser, without original name or EXIF data.
+export async function receiptPixels(
+  file: File,
+  preview?: HTMLCanvasElement | null,
+  signal?: AbortSignal,
+): Promise<string> {
   if (
-    !/^image\/(png|jpeg|webp|heic|heif)$/.test(file.type) ||
+    !(file.type ? supported.test(file.type) : extension.test(file.name)) ||
     file.size < 1 ||
     file.size > 25 * 1024 * 1024
   )
     throw new Error('invalid_photo');
-  const image = await createImageBitmap(file, { imageOrientation: 'from-image' });
+  const { image, width: w, height: h, release } = await decodePhoto(file);
   try {
-    if (!image.width || !image.height || image.width * image.height > 90000000)
-      throw new Error('invalid_photo');
-    const scale = Math.min(
-      1,
-      1800 / Math.max(image.width, image.height),
-      Math.sqrt(885000 / (image.width * image.height)),
-    );
-    const canvas = document.createElement('canvas');
-    const width = (canvas.width = Math.max(1, Math.floor(image.width * scale)));
-    const height = (canvas.height = Math.max(1, Math.floor(image.height * scale)));
+    signal?.throwIfAborted();
+    if (!w || !h || w * h > 90000000) throw new Error('invalid_photo');
+    const scale = Math.min(1, 1800 / Math.max(w, h), Math.sqrt(885000 / (w * h)));
+    const canvas = preview ?? document.createElement('canvas');
+    const width = (canvas.width = Math.max(1, Math.floor(w * scale)));
+    const height = (canvas.height = Math.max(1, Math.floor(h * scale)));
     const context = canvas.getContext('2d', { alpha: false });
     if (!context) throw new Error('invalid_photo');
     context.fillStyle = 'white';
@@ -37,6 +71,6 @@ export async function receiptPixels(file: File): Promise<string> {
       bytes += String.fromCharCode(...data.subarray(i, i + 8192));
     return btoa(bytes);
   } finally {
-    image.close();
+    release();
   }
 }

@@ -5,10 +5,11 @@ import { useCart } from '../context/CartContext';
 import { useAuth } from '../context/AuthContext';
 import {
   checkoutOwner,
-  verifyCheckout,
+  verifyCheckoutDetails,
   pendingCheckout,
-  type Outcome,
+  type CheckoutVerification,
 } from '../services/checkoutRecovery';
+import { bankConfirmation } from './checkout/bankConfirmation';
 import Seo from '../components/common/Seo.tsx';
 import Icon from '../components/icons/Icon';
 import '../styles/composition.css';
@@ -33,12 +34,14 @@ export default function CheckoutStatusPage({ status = 'success' }) {
   const owner = checkoutOwner(accountId);
   const [params] = useSearchParams();
   const ref = params.get('ref') || '';
-  const [result, setResult] = useState<{
-    state: Outcome;
-    owner: string;
-    number: string;
-    ref: string;
-  } | null>(null);
+  const [result, setResult] = useState<
+    | (CheckoutVerification & {
+        owner: string;
+        number: string;
+        ref: string;
+      })
+    | null
+  >(null);
   const cancelled = status === 'cancelled';
   useEffect(() => {
     setResult(null);
@@ -48,9 +51,10 @@ export default function CheckoutStatusPage({ status = 'success' }) {
     void (async () => {
       const pending = await pendingCheckout(owner);
       if (controller.signal.aborted || !pending || pending.number !== ref) return;
-      const state = await verifyCheckout(pending, accountId, controller.signal);
+      const details = await verifyCheckoutDetails(pending, accountId, controller.signal);
+      const { state } = details;
       if (controller.signal.aborted || state === 'unknown') return;
-      setResult({ owner, state, number: pending.number, ref });
+      setResult({ ...details, owner, number: pending.number, ref });
       if (state === 'paid' || state === 'received') settleCheckout(pending, pending.number);
     })();
     return () => controller.abort();
@@ -80,7 +84,9 @@ export default function CheckoutStatusPage({ status = 'success' }) {
           <h1 className="gw-terminal-title">{title}</h1>
           <p className="gw-terminal-copy">
             {state === 'received'
-              ? pick({ en: 'Awaiting cash confirmation.', ar: 'في انتظار تأكيد الدفع النقدي.' })
+              ? verified?.bank
+                ? pick(bankConfirmation(verified.bank))
+                : pick({ en: 'Awaiting cash confirmation.', ar: 'في انتظار تأكيد الدفع النقدي.' })
               : state === 'paid'
                 ? pick({ en: 'You can track your order below.', ar: 'تقدر تتابع طلبك من هنا.' })
                 : pick({
@@ -91,6 +97,13 @@ export default function CheckoutStatusPage({ status = 'success' }) {
           {verified && (
             <p className="gw-terminal-ref">
               <bdi dir="ltr">{verified.number}</bdi>
+              {verified.bank && verified.bank.bankReference !== verified.number && (
+                <>
+                  {' '}
+                  · {pick({ en: 'Transfer reference', ar: 'مرجع الحوالة' })}{' '}
+                  <bdi dir="ltr">{verified.bank.bankReference}</bdi>
+                </>
+              )}
             </p>
           )}
           <div className="gw-terminal-actions">

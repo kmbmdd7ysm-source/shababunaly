@@ -7,7 +7,7 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const reportDir = resolve(root, 'reports/tests');
 mkdirSync(reportDir, { recursive: true });
 const testFiles = readdirSync(resolve(root, 'tests'))
-  .filter((name) => name.endsWith('.test.js') && name !== 'all-node-coverage.test.js')
+  .filter((name) => /\.test\.[jt]s$/.test(name) && name !== 'all-node-coverage.test.js')
   .sort()
   .map((name) => `tests/${name}`);
 const typescriptImportResolver = new URL('./resolve-typescript-imports.mjs', import.meta.url).href;

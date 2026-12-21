@@ -6,13 +6,42 @@ import {
   normalizeGuestOrderNumber,
   verifyGuestOrderToken,
 } from './_guest-order-token.js';
-import { publicShipment } from './_store.js';
+import { object, publicShipment } from './_store.js';
 import { readNativeOrder } from './_native-orders.js';
 
-const clean = (value: unknown, max = 5000): string =>
-  String(value ?? '')
-    .trim()
-    .slice(0, max);
+// Project only the details the verified guest needs. Keep any future account
+// settings, staff identifiers and private proof references off the wire.
+function publicTransfer(row: Record<string, unknown>) {
+  if (row.payment_method !== 'bank_transfer') return {};
+  const bank = object(row.bank);
+  const pending = row.bankPending === true || row.bankStatus === 'AWAITING_BANK_INSTRUCTIONS';
+  const details =
+    pending || row.bankStatus === 'PAYMENT_EXPIRED' || !bank.account
+      ? undefined
+      : {
+          bank: bank.bank,
+          beneficiary: bank.beneficiary,
+          account: bank.account,
+          identifier: bank.identifier,
+          currency: bank.currency,
+          reference: bank.reference,
+          instructions: bank.instructions,
+          deadline: bank.deadline,
+        };
+  return {
+    bankPending: pending,
+    bankStatus: row.bankStatus,
+    bankReference: row.bankReference ?? row.transfer_reference,
+    bankDeadline: row.bankDeadline,
+    bank: details,
+    transfer_receipts: Array.isArray(row.transfer_receipts)
+      ? row.transfer_receipts.map((entry) => {
+          const { minor, createdAt, reviewedAt, status, note } = object(entry);
+          return { minor, createdAt, reviewedAt, status, note };
+        })
+      : [],
+  };
+}
 
 function publicOrder(row: Record<string, unknown>) {
   const fields = [
@@ -21,8 +50,6 @@ function publicOrder(row: Record<string, unknown>) {
     'fulfillment_status',
     'payment_status',
     'payment_method',
-    'transfer_receipts',
-    'bank',
     'display_amount_paid',
     'display_outstanding_balance',
     'display_amount_refunded',
@@ -70,6 +97,7 @@ function publicOrder(row: Record<string, unknown>) {
     : [];
   return {
     ...safe,
+    ...publicTransfer(row),
     items,
     shipment: publicShipment(row.shipment),
     shipments: Array.isArray(row.shipments)
@@ -130,7 +158,9 @@ export default async function handler(req: ApiReq, res: ApiRes) {
     if (!order || order.user_id || order.owner_kind === 'account')
       return res.status(200).json({ ok: true, order: null });
 
-    const existing = verifyGuestOrderToken(body.accessToken, orderNumber);
+    const token =
+      typeof body.accessToken === 'string' ? body.accessToken.trim().slice(0, 8000) : '';
+    const existing = verifyGuestOrderToken(token, orderNumber);
     const storedEmail = orderEmail(order);
     if (!storedEmail) return res.status(200).json({ ok: true, order: null });
 
@@ -141,7 +171,7 @@ export default async function handler(req: ApiReq, res: ApiRes) {
       return res.status(200).json({
         ok: true,
         order: publicOrder(order),
-        accessToken: clean(body.accessToken, 8000),
+        accessToken: token,
         expiresAt: new Date(existing.exp * 1000).toISOString(),
       });
     }

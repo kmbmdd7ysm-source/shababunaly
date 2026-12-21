@@ -76,7 +76,11 @@ export function normalizeOrder(order: Row = {}): Row {
         : displayCurrency !== currency && canonicalShippingTotal > 0 && originalShippingAmount > 0
           ? originalShippingAmount / canonicalShippingTotal
           : 1;
+  // Modern split tenders supply exact display amounts. For example a 100 LYD
+  // balance after an 800 LYD gift can coincide with the original 100 USD price.
   const needsLegacyDisplayRepair = (displayValue: unknown, canonicalValue: unknown): boolean =>
+    order.giftExpectedDebit === undefined &&
+    order.gift == null &&
     displayCurrency !== currency &&
     inferredDisplayRate > 1.01 &&
     Math.abs(safeNumber(displayValue) - safeNumber(canonicalValue)) < 0.01;
@@ -142,6 +146,10 @@ export function normalizeOrder(order: Row = {}): Row {
     : [];
   return {
     bank: order.bank,
+    bankPending: order.bankPending === true || order.bankStatus === 'AWAITING_BANK_INSTRUCTIONS',
+    bankStatus: clean(order.bankStatus),
+    bankReference: clean(order.bankReference || order.transfer_reference),
+    bankDeadline: clean(order.bankDeadline),
     transfer_receipts: order.transfer_receipts,
     gift: order.gift,
     schemaVersion: SCHEMA_VERSION,

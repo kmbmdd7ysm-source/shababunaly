@@ -119,18 +119,20 @@ export async function prepareArtwork(files: File[], allowQuarantine = true) {
 
 export type UploadControl = { signal: AbortSignal; report: (value: number) => void };
 export function postWithProgress(
-  url: '/api/public-quote-request' | '/api/special-request',
+  url:
+    '/api/public-quote-request' | '/api/special-request' | '/api/bank-receipt' | '/api/gift-card',
   headers: Record<string, string>,
   body: string,
   control?: UploadControl,
 ) {
-  if (!control)
+  if (!control || typeof XMLHttpRequest === 'undefined')
     return fetch(url, {
       method: 'POST',
       headers,
       body,
       credentials: 'same-origin',
       cache: 'no-store',
+      ...(control && { signal: control.signal }),
     });
   return new Promise<Response>((resolve, reject) => {
     const xhr = new XMLHttpRequest();
@@ -144,11 +146,20 @@ export function postWithProgress(
     xhr.timeout = 90000;
     Object.entries(headers).forEach(([key, value]) => xhr.setRequestHeader(key, value));
     xhr.upload.onprogress = (e) => {
-      if (e.lengthComputable) control.report(Math.round((100 * e.loaded) / e.total));
+      if (e.lengthComputable && e.total > 0) control.report(Math.round((100 * e.loaded) / e.total));
     };
     xhr.onerror = xhr.ontimeout = () => reject(new Error('artwork_interrupted'));
     xhr.onabort = cancelled;
-    xhr.onload = () => resolve(new Response(xhr.responseText, { status: xhr.status }));
+    xhr.onload = () => {
+      let response: Response;
+      try {
+        response = new Response(xhr.responseText || null, { status: xhr.status });
+      } catch (error) {
+        reject(error);
+        return;
+      }
+      resolve(response);
+    };
     xhr.onloadend = () => control.signal.removeEventListener('abort', stop);
     control.signal.addEventListener('abort', stop, { once: true });
     xhr.send(body);

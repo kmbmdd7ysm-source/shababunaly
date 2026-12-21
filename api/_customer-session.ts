@@ -89,12 +89,23 @@ export function hashPassword(password: string): string {
 }
 
 export function verifyPassword(password: string, stored: unknown): boolean {
-  const [scheme, saltPart, hashPart, extra] = clean(stored, 1000).split('$');
-  if (scheme !== 'scrypt' || !saltPart || !hashPart || extra) return false;
+  if (typeof stored !== 'string' || stored.length > 1000 || !password || password.length > 200)
+    return false;
+  const fields = stored.trim().split('$');
+  const [scheme, saltPart, hashPart] = fields;
+  if (fields.length !== 3 || scheme !== 'scrypt' || !saltPart || !hashPart) return false;
   try {
     const salt = Buffer.from(saltPart, 'base64url');
     const expected = Buffer.from(hashPart, 'base64url');
-    const derived = crypto.scryptSync(String(password || ''), salt, expected.length, {
+    // Only compare records in the format written by hashPassword above.
+    if (
+      salt.length !== 16 ||
+      expected.length !== 64 ||
+      salt.toString('base64url') !== saltPart ||
+      expected.toString('base64url') !== hashPart
+    )
+      return false;
+    const derived = crypto.scryptSync(password, salt, 64, {
       N: 16384,
       r: 8,
       p: 1,
