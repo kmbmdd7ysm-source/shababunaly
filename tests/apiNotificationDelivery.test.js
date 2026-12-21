@@ -574,7 +574,10 @@ describe('Order notices and worker acknowledgements', () => {
         else assert.match(built.title, /\p{Script=Arabic}/u);
         assert.ok(built.customerMessage.includes(number));
         assert.ok(built.customerMessage.includes('0 LYD'));
-        assert.ok(built.customerMessage.includes('https://account.invalid'));
+        assert.equal(
+          built.customerMessage.split('\n').at(-1),
+          (locale === 'ar' ? 'الرابط الآمن' : 'Secure link') + ': https://account.invalid',
+        );
         assert.ok(!built.customerMessage.includes('tracking.invalid'));
         assert.ok(!built.customerMessage.includes('private'));
         assert.ok(!built.customerMessage.includes(email));
@@ -620,7 +623,10 @@ describe('Order notices and worker acknowledgements', () => {
     });
     assert.equal(generic.title, 'تحديث من شبابنا');
     assert.ok(generic.customerMessage.includes('0 USD'));
-    assert.ok(generic.customerMessage.includes('https://recovery.invalid'));
+    assert.equal(
+      generic.customerMessage.split('\n').at(-1),
+      'الرابط الآمن: https://recovery.invalid',
+    );
   });
   test('internal forms choose the customer reply address, bound object fields and avoid forwarding empty keys', async () => {
     for (const source of ['customerEmail', 'customer_email', 'email']) {

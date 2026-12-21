@@ -170,7 +170,7 @@ describe('Customer sessions, drafts, profile and order recovery', () => {
       const body = JSON.parse(opts.body);
       storeCalls.push({ op, body });
       assert.ok(storeReply, 'unplanned Center call');
-      return storeReply(op, body);
+      return storeReply(op);
     }
     if (url.origin === 'https://formspree.io' && method === 'POST') {
       // Never dispatch notifications, simulate local provider refusal.
@@ -182,7 +182,7 @@ describe('Customer sessions, drafts, profile and order recovery', () => {
       const key = url.pathname.slice(1);
       assert.equal(opts.cache, 'no-store');
       if (intercept) {
-        const res = intercept(method, key, h);
+        const res = intercept(method, key);
         if (res) return res;
       }
       const row = fixture.get(key);
@@ -193,7 +193,7 @@ describe('Customer sessions, drafts, profile and order recovery', () => {
         const del = new URL(target);
         assert.equal(del.origin, blobOrigin);
         if (intercept) {
-          const res = intercept('DELETE', del.pathname.slice(1), h);
+          const res = intercept('DELETE', del.pathname.slice(1));
           if (res) return res;
         }
         fixture.delete(del.pathname.slice(1));
@@ -205,7 +205,7 @@ describe('Customer sessions, drafts, profile and order recovery', () => {
       const key = url.searchParams.get('pathname');
       assert.match(key, /^(accounts|users|proofs)\/[\w/-]+\.json$/);
       if (intercept) {
-        const res = intercept(method, key, h);
+        const res = intercept(method, key);
         if (res) return res;
       }
       const old = fixture.get(key);
