@@ -83,6 +83,29 @@ describe('shared accessible UI primitives', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
+  test('releases the size guide when focus started on an SVG and the trigger disappeared', () => {
+    const close = vi.fn();
+    const { rerender } = render(<svg role="button" tabIndex={0} aria-label="Open size guide" />);
+    const icon = screen.getByRole('button', { name: 'Open size guide' });
+    icon.focus();
+    expect(icon).toHaveFocus();
+    rerender(
+      <>
+        <svg role="button" tabIndex={0} aria-label="Open size guide" />
+        <Modal open title="Size guide" onClose={close} />
+      </>,
+    );
+    expect(screen.getByRole('dialog')).toHaveFocus();
+    expect(document.body).toHaveClass('scroll-locked');
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(close).toHaveBeenCalledOnce();
+    rerender(<button>Back to products</button>);
+    expect(document.body).not.toHaveClass('scroll-locked');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(close).toHaveBeenCalledOnce();
+  });
+
   test('empty and loading states expose meaningful status text', () => {
     render(
       <>

@@ -175,10 +175,12 @@ async function mockOrder(page, capture, overrides = {}) {
 test.describe('shop video and sticky product controls', () => {
   test.use({ serviceWorkers: 'block', reducedMotion: 'no-preference' });
 
-  for (const [width, height, lang] of [
-    [1440, 900, 'en'],
-    [780, 990, 'en'],
-    [390, 844, 'ar'],
+  for (const [width, height, lang, heroHeight, section] of [
+    [1440, 900, 'en', 423, 'footwear'],
+    [1366, 768, 'ar', 361, 'accessories'],
+    [780, 990, 'en', 400, 'basketballs'],
+    [430, 932, 'en', 330, 'equipment'],
+    [390, 844, 'ar', 304, ''],
   ]) {
     test(`category filters reach the top and return below the video at ${width}px`, async ({
       page,
@@ -188,16 +190,25 @@ test.describe('shop video and sticky product controls', () => {
         localStorage.setItem('shababuna-language', language);
         localStorage.setItem('shababuna-commerce-welcome-v1', 'done');
       }, lang);
-      await page.goto('/shop/clothing');
       const bar = page.locator('.s2-plp-toolbar-wrap');
-      const film = page.locator('.s2-category-banner > video');
-      await expect(film).toBeVisible();
-      await expect(bar.locator('nav')).toHaveCount(2);
-      await page.evaluate(() => document.fonts.ready);
       const top = () => bar.evaluate((el) => el.getBoundingClientRect().top);
+      for (const category of [section, 'clothing']) {
+        await page.goto(category ? `/shop/${category}` : '/shop');
+        const banner = page.locator(category ? '.s2-category-banner' : '.s2-shop-hero');
+        const film = banner.locator('> video');
+        await expect(film).toBeVisible();
+        await expect(film).toHaveCSS('object-fit', 'cover');
+        await expect(banner.locator('h1')).toBeInViewport({ ratio: 1 });
+        if (category) await expect(banner.locator('.s2-plp-head__count')).toBeInViewport();
+        await page.evaluate(() => document.fonts.ready);
+        const video = await film.boundingBox();
+        expect(Math.round(video.height)).toBe(heroHeight);
+        expect(video.width).toBe(width);
+        expect(video).toEqual(await banner.boundingBox());
+        expect(await top()).toBeCloseTo(video.y + video.height, 0);
+      }
+      await expect(bar.locator('nav')).toHaveCount(2);
       const initialTop = await top();
-      const video = await film.boundingBox();
-      expect(initialTop).toBeCloseTo(video.y + video.height, 0);
 
       await page.evaluate(() => window.scrollTo({ top: 700, behavior: 'instant' }));
       await expect.poll(top).toBe(0);
@@ -208,7 +219,6 @@ test.describe('shop video and sticky product controls', () => {
       await expect.poll(top).toBe(0);
       await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
       await expect.poll(top).toBeCloseTo(initialTop, 0);
-      expect(video.height).toBeGreaterThanOrEqual(width > 800 ? 250 : 180);
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
         width,
       );

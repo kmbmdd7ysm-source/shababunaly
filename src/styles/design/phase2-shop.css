@@ -7,9 +7,6 @@
   overflow: hidden;
   color: var(--sh-chalk);
 }
-.s2-shop-hero:has(> video) {
-  min-height: clamp(188px, 28svh, 312px);
-}
 .s2-shop-hero picture,
 .s2-shop-hero img,
 .s2-shop-hero video,
@@ -88,8 +85,21 @@
   overflow: hidden;
   color: var(--sh-chalk);
 }
+.s2-shop-hero:has(> video),
 .s2-category-banner:has(> video) {
-  min-height: clamp(196px, 29svh, 320px);
+  min-height: clamp(340px, 47svh, 480px);
+}
+@media (max-width: 1024px) {
+  .s2-shop-hero:has(> video),
+  .s2-category-banner:has(> video) {
+    min-height: clamp(300px, 42svh, 400px);
+  }
+}
+@media (max-width: 600px) {
+  .s2-shop-hero:has(> video),
+  .s2-category-banner:has(> video) {
+    min-height: clamp(260px, 36svh, 330px);
+  }
 }
 .s2-category-banner picture,
 .s2-category-banner img,
@@ -423,9 +433,6 @@
   .s2-shop-hero {
     min-height: 144px;
   }
-  .s2-shop-hero:has(> video) {
-    min-height: 180px;
-  }
   .s2-shop-hero__copy {
     margin: 20px 18px;
   }
@@ -464,9 +471,6 @@
   .s2-category-banner {
     min-height: 156px;
     padding-block: 20px;
-  }
-  .s2-category-banner:has(> video) {
-    min-height: 188px;
   }
   .s2-plp {
     padding-top: 34px;

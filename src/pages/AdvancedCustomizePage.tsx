@@ -178,7 +178,13 @@ function StudioWorkspace(): ReactElement {
     studio: createDefaultStudio(asRecord(DEFAULT_CUSTOM_DESIGN)),
   });
   const [firstPlayer] = useState(() => emptyPlayer(0));
-  const [roster, setRoster] = useState<Array<Record<string, unknown>>>([]);
+  const [roster, commitRoster] = useState<Array<Record<string, unknown>>>([]);
+  const rosterRevision = useRef(0);
+  // A restored design or manual edit supersedes any file still being decoded.
+  const setRoster = (next: Parameters<typeof commitRoster>[0]) => {
+    rosterRevision.current += 1;
+    commitRoster(next);
+  };
   const [productFamily, setProductFamily] = useState<string | null>(null);
   const [files, setFiles] = useState<File[]>([]);
   const [attachedLogo, setAttachedLogo] = useState<(AttachedLogo & { file: File }) | null>(null);
@@ -385,9 +391,11 @@ function StudioWorkspace(): ReactElement {
     setRoster((current) => current.filter((row) => row.id !== id));
 
   const importRoster = async (file: File | null | undefined) => {
+    const revision = ++rosterRevision.current;
     if (!file) return;
     try {
       const parsed = await parseRosterFile(file);
+      if (revision !== rosterRevision.current) return;
       const parsedRecord =
         parsed && typeof parsed === 'object' && !Array.isArray(parsed)
           ? (parsed as { players?: unknown[] })
@@ -410,6 +418,7 @@ function StudioWorkspace(): ReactElement {
             }),
       );
     } catch (error) {
+      if (revision !== rosterRevision.current) return;
       const code = String(error instanceof Error ? error.message : '');
       setStatus(
         pick({

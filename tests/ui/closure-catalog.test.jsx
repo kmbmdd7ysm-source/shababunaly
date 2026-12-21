@@ -45,6 +45,7 @@ import {
   relatedProducts,
 } from '../../src/data/products';
 import HelpPage from '../../src/pages/HelpPage';
+import LegalPage from '../../src/pages/LegalPage';
 import ReleasesPage from '../../src/pages/ReleasesPage';
 import ShoeFinderPage from '../../src/pages/ShoeFinderPage';
 import ComparePage from '../../src/pages/ComparePage';
@@ -972,6 +973,29 @@ describe('Cart review and pooled inventory', () => {
       extra,
     ]);
   });
+  it('shows only the selected size and price for a size-only listing with an untranslated swatch', () => {
+    const item = { ...lines[0], slug: 'kit', size: 'S', quantity: 1 };
+    store.cart.items = [item];
+    store.catalog.products = [
+      shoe('kit', {
+        variants: [
+          { sku: 'KIT-S', size: 'S', unitPrice: 60, stock: 2 },
+          { sku: 'KIT-M', size: 'M', unitPrice: 65, stock: 3 },
+        ],
+        colors: [{ name: { ar: 'موحّد' } }],
+      }),
+    ];
+    page(<BagOptions item={item} />);
+    fireEvent.click(screen.getByText('Change size or color'));
+    const size = screen.getByRole('option', { name: 'M · 65.00 USD' });
+    expect(size).toHaveValue('KIT-M');
+    change(screen.getByRole('combobox'), size.value);
+    expect(store.cart.replaceItems).not.toHaveBeenCalled();
+    click('Update bag');
+    expect(store.cart.replaceItems).toHaveBeenCalledExactlyOnceWith([
+      expect.objectContaining({ sku: 'KIT-M', size: 'M', price: 65, quantity: 1 }),
+    ]);
+  });
   it('keeps save-for-later available without a list of variants or a wishlist provider', () => {
     store.userData = {};
     store.catalog.products = [shoe('kit', { variants: undefined })];
@@ -1074,6 +1098,28 @@ describe('Site pricing and search', () => {
   });
 });
 
+it('replaces the previous policy and its search metadata when a withdrawn policy is requested', () => {
+  function policy(key) {
+    return (
+      <MemoryRouter>
+        <LanguageProvider>
+          <LegalPage docKey={key} />
+        </LanguageProvider>
+      </MemoryRouter>
+    );
+  }
+  const { rerender } = render(policy('refund-policy'));
+  const heading = screen.getByRole('heading', { level: 1 });
+  const canonical = () => document.head.querySelector('link[rel="canonical"]').href;
+  expect(canonical()).toMatch(/\/refund-policy$/);
+  rerender(policy('old-refund-policy'));
+  expect(heading).not.toBeInTheDocument();
+  expect(screen.getByText('404')).toBeVisible();
+  expect(canonical()).toMatch(/\/404$/);
+  expect(document.head.querySelector('meta[name="robots"]').content).toContain('noindex');
+  expect(screen.getByRole('link', { name: /shop/i })).toHaveAttribute('href', '/shop');
+});
+
 describe('Shop routing and filtering', () => {
   function shop(path = '/shop') {
     return page(
@@ -1146,6 +1192,23 @@ describe('Shop routing and filtering', () => {
     expect(order()).toEqual(['Arabic', 'Ace', 'Zulu']);
     change(sort, 'name-desc');
     expect(order()).toEqual(['Zulu', 'Ace', 'Arabic']);
+    expect(store.cart.addItem).not.toHaveBeenCalled();
+  });
+  it('keeps an unnamed quote attached to its product when sorting a brand filter by name', () => {
+    store.catalog.products = [
+      shoe('Trainer'),
+      shoe('custom-kit', { name: undefined, quoteOnly: true, price: 0 }),
+      shoe('Other', { brand: 'Other' }),
+    ];
+    shop('/shop?brand=Court&sort=name-asc');
+    const cards = screen.getAllByRole('article');
+    expect(cards.map((card) => card.dataset.productId)).toEqual(['custom-kit', 'Trainer']);
+    const quote = within(cards[0]);
+    expect(quote.getByText('Price on request')).toBeVisible();
+    fireEvent.click(quote.getByRole('button', { name: 'Request price' }));
+    expect(screen.getByTestId('route')).toHaveTextContent(
+      '/teams-wholesale?product=custom-kit#team-quote',
+    );
     expect(store.cart.addItem).not.toHaveBeenCalled();
   });
   it('filters incomplete attributes out of a deep-linked search, including price boundaries', () => {

@@ -180,6 +180,26 @@ test('a guest can attach a pending logo for the same request, without claiming a
   assert.ok(!('privateFiles' in inquiry));
 });
 
+test('unreadable quote fields never forward a partial request or expose conversion errors', async (t) => {
+  const calls = isolate(t, cfg, saved);
+  // The quantity must be a scalar. Object fields from another client can
+  // survive the JSON round trip without supporting numeric conversion.
+  const body = submission({ quantity: { value: 20, toString: '20' } });
+  const failed = await invoke(quote, { body });
+  assert.equal(failed.code, 503);
+  assert.deepEqual(failed.data, { ok: false, error: 'quote_request_unavailable' });
+  assert.deepEqual(
+    calls.map((call) => call.path),
+    ['/rest/v1/rpc/consume_edge_rate_limit'],
+  );
+
+  const retry = await invoke(quote, { body: submission() });
+  assert.equal(retry.code, 201);
+  const forwarded = calls.filter((call) => call.path === inbox);
+  assert.equal(forwarded.length, 1);
+  assert.equal(JSON.parse(forwarded[0].init.body).details.desiredQuantity, payload.quantity);
+});
+
 test('malformed attachments, conflicts and failed acknowledgements never become successful quotes', async (t) => {
   const replies = [
     () => new Response('duplicate', { status: 409 }),

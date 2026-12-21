@@ -286,6 +286,27 @@ describe('Publication and marketplace product selection', () => {
     );
     assert.deepEqual(mergeMarketplaceItems([], []), []);
   });
+  test('a listing with only a localized name cannot absorb a named offer without a SKU', async () => {
+    routes({
+      search: { hits: [goatHit({ sku: '' })] },
+      stock: stockRow({ title: 'Kobe 6 South', styleId: '' }),
+    });
+    const { items } = await scrapeMarketplaceSeries(6);
+    const [named, other] = items;
+    assert.deepEqual(
+      items.map((item) => item.sourceSku),
+      ['', ''],
+    );
+    const localized = { ...other, name: { en: '', ar: 'كوبي 6' } };
+    const merged = mergeMarketplaceItems([named], [localized]);
+    assert.deepEqual(
+      merged.map((item) => item.sourceMarketplaces),
+      [['GOAT'], ['StockX']],
+    );
+    assert.equal(merged[0].image, named.image);
+    assert.equal(merged[1].sourceUrl, other.sourceUrl);
+    assert.equal(merged[1].name.ar, localized.name.ar);
+  });
   test('A.D. and Exodus models are collected in series twelve and the search uses its named model', async () => {
     routes({
       search: {

@@ -511,6 +511,24 @@ it('handles a request list failure without surfacing an unstructured database re
   );
 });
 
+it('does not offer the old quote again if the session expires during the decision refresh', async () => {
+  requests([{ id: 'offer', request_number: 'SR-29', status: 'quoted' }]);
+  const accept = await screen.findByRole('button', { name: 'Accept quote' });
+  boundary.client.from.mockImplementationOnce(() => {
+    throw new Error('session_expired');
+  });
+  await userEvent.click(accept);
+  expect(await screen.findByRole('alert')).toHaveTextContent('session_expired');
+  expect(screen.queryByText('SR-29')).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Accept quote' })).toBeNull();
+  expect(boundary.client.rpc).toHaveBeenCalledExactlyOnceWith('customer_respond_special_request', {
+    p_request_id: 'offer',
+    p_decision: 'accepted',
+    p_note: '',
+  });
+  expect(post).not.toHaveBeenCalled();
+});
+
 it('shows the empty state for a malformed list response and no quote actions', async () => {
   requests({ count: 1 });
   expect(await screen.findByText(/You have no special requests/)).toBeVisible();
@@ -527,14 +545,78 @@ it('keeps incomplete or unrecognized request records read-only', async () => {
   expect(screen.queryByText(/undefined|null/)).toBeNull();
 });
 
-it('prevents sending a quote decision without a request ID', async () => {
-  requests([{ request_number: 'SR-14', status: 'quoted' }]);
-  const note = await screen.findByLabelText('Optional response note');
-  change(note, 'Check price');
-  expect(note).toHaveValue('Check price');
-  expect(button('Accept quote')).toBeDisabled();
-  expect(button('Reject')).toBeDisabled();
-  expect(boundary.client.rpc).not.toHaveBeenCalled();
+it.each([undefined, '   ', 27])(
+  'prevents sending a quote decision with invalid ID %s',
+  async (id) => {
+    requests([{ id, request_number: 'SR-14', status: 'quoted' }]);
+    const note = await screen.findByLabelText('Optional response note');
+    change(note, 'Check price');
+    expect(note).toHaveValue('Check price');
+    expect(button('Accept quote')).toBeDisabled();
+    expect(button('Reject')).toBeDisabled();
+    expect(boundary.client.rpc).not.toHaveBeenCalled();
+  },
+);
+
+it.each([
+  ['quoted', 'Accept quote', 'awaiting_payment', 'Libyan bank card'],
+  ['awaiting_payment', 'Libyan bank card', 'quoted', 'Reject'],
+])(
+  'keeps an unbound %s request locked while another request is pending',
+  async (status, action, pendingStatus, pendingAction) => {
+    const pending = Promise.withResolvers();
+    const payment = pendingStatus === 'awaiting_payment';
+    const transport = payment ? post : boundary.client.rpc;
+    transport.mockReturnValueOnce(pending.promise);
+    requests([
+      { status, request_number: 'SR-older', customer_email: email },
+      { id: 'recent', status: pendingStatus, request_number: 'SR-recent', customer_email: email },
+    ]);
+    const unbound = await screen.findByRole('button', { name: action });
+    const linked = button(pendingAction);
+    expect(unbound).toBeDisabled();
+    fireEvent.click(linked);
+    await waitFor(() => expect(transport).toHaveBeenCalledOnce());
+    expect(linked).toBeDisabled();
+    expect(unbound).toBeDisabled();
+    await userEvent.click(unbound);
+    await act(async () => pending.reject(new Error('retry_required')));
+    expect(screen.getByRole('alert')).toHaveTextContent('retry_required');
+    expect(linked).toBeEnabled();
+    expect(unbound).toBeDisabled();
+    expect(transport).toHaveBeenCalledOnce();
+    expect(payment ? boundary.client.rpc : post).not.toHaveBeenCalled();
+  },
+);
+
+it('does not let a second request unlock or duplicate a pending quote decision', async () => {
+  const pending = Promise.withResolvers();
+  boundary.client.rpc.mockReturnValueOnce(pending.promise);
+  requests([
+    { id: 'first', status: 'quoted', request_number: 'SR-first' },
+    { id: 'second', status: 'quoted', request_number: 'SR-second' },
+  ]);
+  const [first, second] = await screen.findAllByRole('button', { name: 'Accept quote' });
+  const notes = screen.getAllByLabelText('Optional response note');
+  change(notes[0], 'first note');
+  change(notes[1], 'second note');
+  await userEvent.click(first);
+  await userEvent.click(second);
+  await userEvent.click(first);
+  expect(boundary.client.rpc).toHaveBeenCalledExactlyOnceWith('customer_respond_special_request', {
+    p_request_id: 'first',
+    p_decision: 'accepted',
+    p_note: 'first note',
+  });
+  await act(async () => pending.resolve({ error: new Error('review_pending') }));
+  expect(second).toBeEnabled();
+  await userEvent.click(second);
+  await waitFor(() => expect(boundary.client.rpc).toHaveBeenCalledTimes(2));
+  expect(boundary.client.rpc).toHaveBeenLastCalledWith('customer_respond_special_request', {
+    p_request_id: 'second',
+    p_decision: 'accepted',
+    p_note: 'second note',
+  });
 });
 
 it('disables unbound card actions and resets the pending state on a rejected payment request', async () => {

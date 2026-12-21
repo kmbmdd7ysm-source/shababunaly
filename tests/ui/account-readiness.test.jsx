@@ -542,6 +542,22 @@ describe('Optional identity provider lifecycle', () => {
     await expect(result.current.listMfaFactors()).resolves.toEqual({ factors: [], aal });
   });
 
+  it('keeps the original session when the provider rejects a cleared authenticator code', async () => {
+    const { auth } = provider();
+    const { result } = await readyAuth();
+    const initialSession = result.current.session;
+    auth.mfa.challengeAndVerify.mockResolvedValue({ error: new Error('missing_code') });
+    await expect(result.current.verifyMfaTotp('registered', '')).rejects.toThrow('missing_code');
+    expect(auth.mfa.challengeAndVerify).toHaveBeenCalledExactlyOnceWith({
+      factorId: 'registered',
+      code: '',
+    });
+    expect(auth.refreshSession).not.toHaveBeenCalled();
+    expect(result.current.session).toBe(initialSession);
+    expect(result.current.user).toEqual(saved.user);
+    expect(request).not.toHaveBeenCalled();
+  });
+
   it('replaces the earlier customer when the account refresh supplies a user and then loses the session', async () => {
     const { auth } = provider();
     const { result } = await readyAuth();
