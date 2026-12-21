@@ -286,14 +286,15 @@ function StudioWorkspace(): ReactElement {
         };
         const names = Array.isArray(loaded.roster)
           ? loaded.roster.map((item: unknown, index: number) => {
-              const row = asRecord(item);
+              // Consume legacy aliases once so clearing an input cannot restore an old print value.
+              const { playerName, printName, size, ...row } = asRecord(item);
               return {
                 ...row,
                 id: `saved-player-${index}`,
-                name: row.name ?? row.playerName ?? '',
-                jerseyName: row.jerseyName ?? row.printName ?? '',
-                jerseySize: row.jerseySize ?? row.size ?? '',
-                shortsSize: row.shortsSize ?? row.size ?? '',
+                name: row.name ?? playerName ?? '',
+                jerseyName: row.jerseyName ?? printName ?? '',
+                jerseySize: row.jerseySize ?? size ?? '',
+                shortsSize: row.shortsSize ?? size ?? '',
               };
             })
           : [];

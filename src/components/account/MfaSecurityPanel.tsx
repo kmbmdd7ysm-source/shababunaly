@@ -1,5 +1,6 @@
 import type { FormEvent, ReactElement } from 'react';
 import { useCallback, useEffect, useState } from 'react';
+import { mapError } from '../../utils/errors';
 
 type LocalePick = (value: { en?: string; ar?: string } | string) => string;
 
@@ -20,12 +21,11 @@ type Enrollment = Record<string, unknown> & {
   totp?: { qr_code?: string; secret?: string };
 };
 
-function errMsg(error: unknown): string {
-  if (error instanceof Error) return error.message;
-  if (typeof error === 'object' && error && 'message' in error) {
-    return String((error as { message?: unknown }).message || '');
-  }
-  return String(error || '');
+function errMsg(error: unknown, pick: LocalePick): string {
+  if (error instanceof Error || error instanceof DOMException)
+    return error.message.trim() || error.name;
+  const message = error && typeof error === 'object' && 'message' in error ? error.message : error;
+  return typeof message === 'string' && message.trim() ? message : pick(mapError(null).message);
 }
 
 export default function MfaSecurityPanel({
@@ -59,8 +59,7 @@ export default function MfaSecurityPanel({
       return;
     }
     try {
-      const result = await (auth.listMfaFactors?.() ??
-        Promise.resolve({ factors: [], aal: null }));
+      const result = await (auth.listMfaFactors?.() ?? Promise.resolve({ factors: [], aal: null }));
       setState({
         loading: false,
         factors: Array.isArray(result.factors)
@@ -70,7 +69,7 @@ export default function MfaSecurityPanel({
         error: '',
       });
     } catch (error) {
-      setState({ loading: false, factors: [], aal: null, error: errMsg(error) || String(error) });
+      setState({ loading: false, factors: [], aal: null, error: errMsg(error, pick) });
     }
   }, [auth, pick]);
 
@@ -81,12 +80,13 @@ export default function MfaSecurityPanel({
   const begin = async () => {
     setBusy(true);
     try {
-      const result = (await (auth.enrollMfaTotp?.() ?? Promise.reject(new Error('MFA unavailable')))) as Enrollment;
+      const result = (await (auth.enrollMfaTotp?.() ??
+        Promise.reject(new Error('MFA unavailable')))) as Enrollment;
       setEnrollment(result);
       setCode('');
       setState((current) => ({ ...current, error: '' }));
     } catch (error) {
-      setState((current) => ({ ...current, error: errMsg(error) || String(error) }));
+      setState((current) => ({ ...current, error: errMsg(error, pick) }));
     } finally {
       setBusy(false);
     }
@@ -102,7 +102,7 @@ export default function MfaSecurityPanel({
       setCode('');
       await load();
     } catch (error) {
-      setState((current) => ({ ...current, error: errMsg(error) || String(error) }));
+      setState((current) => ({ ...current, error: errMsg(error, pick) }));
     } finally {
       setBusy(false);
     }
@@ -120,7 +120,7 @@ export default function MfaSecurityPanel({
       await auth.unenrollMfaFactor?.(factorId);
       await load();
     } catch (error) {
-      setState((current) => ({ ...current, error: errMsg(error) || String(error) }));
+      setState((current) => ({ ...current, error: errMsg(error, pick) }));
     } finally {
       setBusy(false);
     }
@@ -132,7 +132,9 @@ export default function MfaSecurityPanel({
     <section className="mfa-security-panel" aria-labelledby="mfa-title">
       <div className="section-heading-row">
         <div>
-          <p className="section-label">{pick({ en: 'MULTI-FACTOR AUTHENTICATION', ar: 'المصادقة متعددة العوامل' })}</p>
+          <p className="section-label">
+            {pick({ en: 'MULTI-FACTOR AUTHENTICATION', ar: 'المصادقة متعددة العوامل' })}
+          </p>
           <h2 id="mfa-title">
             {pick({ en: 'Authenticator protection', ar: 'حماية تطبيق المصادقة' })}
           </h2>
@@ -153,7 +155,9 @@ export default function MfaSecurityPanel({
       {state.factors.map((factor) => (
         <article className="mfa-factor-row" key={String(factor.id)}>
           <div>
-            <strong>{String(factor.friendly_name || pick({ en: 'Authenticator', ar: 'تطبيق المصادقة' }))}</strong>
+            <strong>
+              {String(factor.friendly_name || pick({ en: 'Authenticator', ar: 'تطبيق المصادقة' }))}
+            </strong>
             <small>{String(factor.status || '')}</small>
           </div>
           <button
