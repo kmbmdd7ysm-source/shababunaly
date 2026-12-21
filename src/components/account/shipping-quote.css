@@ -1,0 +1,28 @@
+.shipping-quote {
+  display: grid;
+  gap: 12px;
+  padding-block: 20px;
+  border-block: 1px solid currentcolor;
+  overflow-wrap: anywhere;
+}
+
+.shipping-quote :is(p, dl, dd, h3) {
+  margin: 0;
+}
+
+.shipping-quote dl > div {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 6px 12px;
+  padding-block: 5px;
+}
+
+.shipping-quote dl > div:last-child {
+  font-weight: 700;
+}
+
+.shipping-quote summary {
+  cursor: pointer;
+  padding-block: 10px;
+}

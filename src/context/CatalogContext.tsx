@@ -80,6 +80,11 @@ const browseOnly = {
   checkout: false,
   cod: false,
   internationalQuote: false,
+  onlineMethods: [] as string[],
+  bankTransfer: false,
+  bankCurrency: '',
+  bankKinds: [] as string[],
+  channelRevision: undefined as number | undefined,
 };
 function releaseControls(value: unknown) {
   const raw = asRecord(value);
@@ -91,7 +96,19 @@ function releaseControls(value: unknown) {
     inbox: raw.inbox === true,
     artwork: raw.artwork === true && raw.inbox === true,
     cod: checkout && raw.cod === true,
-    internationalQuote: checkout && raw.internationalQuote === true,
+    internationalQuote: cart && raw.internationalQuote === true,
+    onlineMethods:
+      checkout && raw.onlinePayment === true && Array.isArray(raw.onlineMethods)
+        ? raw.onlineMethods.filter(
+            (x): x is string => x === 'online_card' || x === 'libyan_bank_card',
+          )
+        : [],
+    bankTransfer: checkout && raw.bankTransfer === true,
+    bankCurrency: typeof raw.bankCurrency === 'string' ? raw.bankCurrency : '',
+    bankKinds: Array.isArray(raw.bankKinds)
+      ? raw.bankKinds.filter((x): x is string => typeof x === 'string')
+      : [],
+    channelRevision: typeof raw.channelRevision === 'number' ? raw.channelRevision : undefined,
   };
 }
 
@@ -555,11 +572,32 @@ export function storeProducts(base: CatalogProduct[], feed: unknown[]): CatalogP
     records.set(key, row);
   }
   return base.flatMap((product): CatalogProduct[] => {
-    if (product.legacyLha) return [failClosedTrackedInventory(product)];
+    // A reviewed merchant identity replaces the historical colour pool only
+    // for exact SKU + size + colour matches. Unmapped sizes stay unavailable.
+    const shared = product.legacyLha === true;
     const variants = (product.variants || []).flatMap((variant) => {
       const offer = records.get(product.slug + ':' + variant.sku);
       if (!offer || (offer.preorder && !product.reservationAvailable) || variant.active === false)
         return [];
+      if (shared) {
+        if (
+          offer.sharedStock !== true ||
+          offer.merchantVariant !== product.id + ':' + variant.sku ||
+          !variant.size ||
+          !variant.color ||
+          offer.size !== variant.size ||
+          offer.color !== variant.color ||
+          offer.preorder ||
+          offer.displayOnly ||
+          offer.quoteOnly ||
+          offer.wholesale ||
+          offer.minimum ||
+          product.comingSoon ||
+          product.quoteOnly ||
+          !Number.isFinite(offer.price)
+        )
+          return [];
+      } else if (offer.sharedStock) return [];
       const displayOnly = offer.displayOnly === true;
       if (
         displayOnly &&
@@ -570,6 +608,9 @@ export function storeProducts(base: CatalogProduct[], feed: unknown[]): CatalogP
       return [
         {
           ...variant,
+          size: variant.size,
+          color: variant.color,
+          ...(shared ? { inventoryPoolKey: undefined, inventoryPoolStock: undefined } : {}),
           sku: variant.sku,
           stock,
           unitPrice: Number(offer.price),
@@ -584,6 +625,7 @@ export function storeProducts(base: CatalogProduct[], feed: unknown[]): CatalogP
         },
       ];
     });
+    if (shared && !variants.length) return [failClosedTrackedInventory(product)];
     if (!variants.length) return [];
     const stock = variants.reduce((sum, v) => sum + v.stock, 0);
     const preorder = variants.some((v) => v.availabilityState === 'preorder');
@@ -600,6 +642,19 @@ export function storeProducts(base: CatalogProduct[], feed: unknown[]): CatalogP
     return [
       {
         ...product,
+        ...(shared
+          ? {
+              legacyLha: false,
+              sharedStock: true,
+              inventorySource: 'center_vision',
+              stockByColor: undefined,
+              stockPerColor: undefined,
+              sizes: product.sizes?.filter((size) => variants.some((v) => v.size === size)),
+              colors: product.colors?.filter((color) =>
+                variants.some((v) => v.color === color.key),
+              ),
+            }
+          : {}),
         variants,
         reservationAvailable: preorder,
         quoteOnly: quoteOnly || product.quoteOnly === true,

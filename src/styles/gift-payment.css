@@ -1,0 +1,47 @@
+.gift-payment {
+  padding-block: 14px;
+  border-block: 1px solid var(--sh-rule);
+  line-height: 1.45;
+}
+.gift-payment summary {
+  padding-block: 10px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.gift-payment label {
+  display: grid;
+  gap: 6px;
+  margin-block: 8px;
+  font-size: 0.875rem;
+}
+.gift-payment input {
+  width: 100%;
+  min-width: 0;
+  border: 1px solid #787875;
+  border-radius: 12px;
+  padding: 10px 12px;
+  background: #fff;
+  color: #111;
+  font-size: 1rem;
+}
+.gift-payment button {
+  min-height: 44px;
+  padding: 8px 18px;
+  border-radius: 28px;
+  border: 1px solid currentColor;
+  color: inherit;
+  background: transparent;
+}
+.gift-payment button:disabled {
+  opacity: 0.62;
+}
+.gift-payment p {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  justify-content: space-between;
+  font-size: 0.875rem;
+}
+.gift-payment p[role='alert'] {
+  color: #8f2920;
+}

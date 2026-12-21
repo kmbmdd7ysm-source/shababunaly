@@ -41,7 +41,19 @@ export default function CheckoutContactStage({
       </label>
       <label className="field">
         <span>{pick({ en: 'Phone / WhatsApp', ar: 'الهاتف / واتساب' })}</span>
-        <input value={form.phone} onChange={setField('phone')} autoComplete="tel" />
+        <input
+          type="tel"
+          inputMode="tel"
+          value={form.phone}
+          onChange={setField('phone')}
+          autoComplete="tel"
+          {...fieldA11y('phone')}
+        />
+        {errors.phone && (
+          <span id="checkout-phone-error" className="form-error">
+            {errors.phone}
+          </span>
+        )}
       </label>
     </fieldset>
   );

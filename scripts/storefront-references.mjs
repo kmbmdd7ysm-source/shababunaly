@@ -4,8 +4,10 @@ import { products } from '../src/data/products.ts';
 import { writeFileSync } from 'node:fs';
 import { strict as assert } from 'node:assert';
 
+// Academy identities may be offered only through a confirmed Center Vision stock mapping.
+// The generated list carries no prices, availability or permission to allocate.
 export const references = products
-  .filter((p) => !p.legacyLha && !p.quoteOnly && !p.comingSoon && p.available !== false)
+  .filter((p) => !p.quoteOnly && !p.comingSoon && p.available !== false)
   .map((p) => ({
     id: p.id,
     slug: p.slug,

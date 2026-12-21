@@ -359,6 +359,9 @@ export default function AccountPage(): ReactElement {
           last_name: lastName,
           display_name: normalizedName,
           account_type: accountType,
+          ...(!auth.cloudConfigured && new FormData(e.currentTarget).has('registration_notice')
+            ? { registration_notice: true }
+            : {}),
           organization_name: accountType === 'organization' ? clean(organizationName) : '',
           organization_type: accountType === 'organization' ? organizationType : '',
         });
@@ -708,6 +711,15 @@ export default function AccountPage(): ReactElement {
                     value={confirmPassword}
                     onChange={(e) => setConfirmPassword(e.target.value)}
                   />
+                </label>
+              )}
+              {mode === 'signup' && !auth.cloudConfigured && (
+                <label className="account-registration-notice">
+                  <input type="checkbox" name="registration_notice" />
+                  {pick({
+                    en: 'Let the store team know I joined. Only my account reference is shared.',
+                    ar: 'أبلغ فريق المتجر بانضمامي. تتم مشاركة مرجع حسابي فقط.',
+                  })}
                 </label>
               )}
               <button className="btn-primary" type="submit" disabled={busy}>

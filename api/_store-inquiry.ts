@@ -1,3 +1,4 @@
+import type { PrivateFile } from './_store-artwork.js';
 import { createHash } from 'node:crypto';
 import { store, configured } from './_store.js';
 
@@ -19,11 +20,9 @@ const detailsFields = [
   'whatsapp',
   'consent',
   'artworkReference',
-  'attachments',
   'fabric',
   'placement',
   'roster',
-  'designId',
   'currency',
   'subject',
   'product',
@@ -37,11 +36,16 @@ const detailsFields = [
   'recipientName',
   'deliveryDate',
 ];
-export async function saveInquiry(data: Record<string, unknown>) {
+export async function saveInquiry(
+  data: Record<string, unknown>,
+  privateFiles?: PrivateFile[],
+  ownedDesignId?: string | null,
+) {
   const text = (value: unknown) => String(value ?? '').trim();
   const details = Object.fromEntries(
     detailsFields.filter((name) => text(data[name])).map((name) => [name, text(data[name])]),
   );
+  if (ownedDesignId) details.designId = ownedDesignId;
   const row = {
     fullName: text(data.customer_name || data.customerName || data.name) || 'Website visitor',
     email: text(data.customer_email || data.customerEmail || data.email).toLowerCase() || undefined,
@@ -63,7 +67,7 @@ export async function saveInquiry(data: Record<string, unknown>) {
       ]),
     )
     .digest('hex');
-  const saved = await store('inquiry', { ...row, key });
+  const saved = await store('inquiry', { ...row, key, ...(privateFiles ? { privateFiles } : {}) });
   if (saved.publicId !== 'SH-INQ-' + key || typeof saved.createdAt !== 'string')
     throw new Error('inquiry_unavailable');
   return {

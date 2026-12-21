@@ -1,3 +1,5 @@
+import BankTransfer from '../components/account/BankTransfer';
+import ShippingQuote from '../components/account/ShippingQuote';
 import { readPrivateSession, savePrivateSession } from '../services/privateSession';
 import OrderShipments from '../components/account/OrderShipments';
 import type { ReactElement } from 'react';
@@ -186,7 +188,9 @@ function VerifiedDetail(): ReactElement {
     : null;
   const canRetryPayment = Boolean(
     order &&
-    !['cash', 'cash_on_delivery', 'cod'].includes(String(order.paymentMethod || '')) &&
+    !['cash', 'gift', 'bank_transfer', 'cash_deposit', 'cash_on_delivery', 'cod'].includes(
+      String(order.paymentMethod || ''),
+    ) &&
     payableStatuses.has(String(order.paymentStatus || '')) &&
     payableOrderStatuses.has(String(order.orderStatus || '')) &&
     !order.shippingQuoteRequired &&
@@ -347,46 +351,64 @@ function VerifiedDetail(): ReactElement {
                   shipment={order.shipment}
                   shipments={order.shipments}
                 />
-                <div>
-                  <dt>{pick({ en: 'Payment method', ar: 'طريقة الدفع' })}</dt>
-                  <dd>
-                    {['cash', 'cash_on_delivery', 'cod'].includes(String(order.paymentMethod || ''))
-                      ? pick({ en: 'Cash in Libya', ar: 'الدفع النقدي في ليبيا' })
-                      : order.paymentMethod === 'libyan_bank_card'
-                        ? pick({ en: 'Libyan bank card', ar: 'بطاقة مصرفية ليبية' })
-                        : pick({ en: 'Online payment', ar: 'الدفع الإلكتروني' })}
-                  </dd>
-                </div>
-                <div>
-                  <dt>{pick({ en: 'Paid', ar: 'المدفوع' })}</dt>
-                  <dd>
-                    {(Number(order.displayAmountPaid ?? order.amountPaid) || 0).toFixed(2)}{' '}
-                    {String(order.displayCurrency || order.currency || '')}
-                  </dd>
-                </div>
-                <div>
-                  <dt>{pick({ en: 'Outstanding balance', ar: 'الرصيد غير المدفوع' })}</dt>
-                  <dd>
-                    {(
-                      Number(order.displayOutstandingBalance ?? order.outstandingBalance) || 0
-                    ).toFixed(2)}{' '}
-                    {String(order.displayCurrency || order.currency || '')}
-                  </dd>
-                </div>
-                <div>
-                  <dt>
-                    {['cash', 'cash_on_delivery', 'cod'].includes(
-                      String(order.paymentMethod || ''),
-                    ) && String(order.deliveryProfile || '') === 'ready'
-                      ? pick({ en: 'Pay on delivery', ar: 'الدفع عند الاستلام' })
-                      : pick({ en: 'Due now', ar: 'المستحق الآن' })}
-                  </dt>
-                  <dd>
-                    {(Number(order.displayAmountDueNow ?? order.amountDueNow) || 0).toFixed(2)}{' '}
-                    {String(order.displayCurrency || order.currency || '')}
-                  </dd>
-                </div>
+                {!order.shippingQuoteRequired && (
+                  <>
+                    <div>
+                      <dt>{pick({ en: 'Payment method', ar: 'طريقة الدفع' })}</dt>
+                      <dd>
+                        {['cash', 'cash_on_delivery', 'cod'].includes(
+                          String(order.paymentMethod || ''),
+                        )
+                          ? pick({ en: 'Cash on Delivery', ar: 'الدفع عند الاستلام' })
+                          : order.paymentMethod === 'bank_transfer'
+                            ? pick({ en: 'Bank Transfer', ar: 'حوالة مصرفية' })
+                            : order.paymentMethod === 'cash_deposit'
+                              ? pick({ en: 'Advance cash payment', ar: 'دفعة نقدية مسبقة' })
+                              : order.paymentMethod === 'gift'
+                                ? pick({ en: 'Gift card', ar: 'بطاقة هدية' })
+                                : order.paymentMethod === 'libyan_bank_card'
+                                  ? pick({ en: 'Libyan bank card', ar: 'بطاقة مصرفية ليبية' })
+                                  : pick({ en: 'Online payment', ar: 'الدفع الإلكتروني' })}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt>{pick({ en: 'Paid', ar: 'المدفوع' })}</dt>
+                      <dd>
+                        {(Number(order.displayAmountPaid ?? order.amountPaid) || 0).toFixed(2)}{' '}
+                        {String(order.displayCurrency || order.currency || '')}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt>{pick({ en: 'Outstanding balance', ar: 'الرصيد غير المدفوع' })}</dt>
+                      <dd>
+                        {(
+                          Number(order.displayOutstandingBalance ?? order.outstandingBalance) || 0
+                        ).toFixed(2)}{' '}
+                        {String(order.displayCurrency || order.currency || '')}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt>
+                        {['cash', 'cash_on_delivery', 'cod'].includes(
+                          String(order.paymentMethod || ''),
+                        ) && String(order.deliveryProfile || '') === 'ready'
+                          ? pick({ en: 'Pay on delivery', ar: 'الدفع عند الاستلام' })
+                          : pick({ en: 'Due now', ar: 'المستحق الآن' })}
+                      </dt>
+                      <dd>
+                        {(Number(order.displayAmountDueNow ?? order.amountDueNow) || 0).toFixed(2)}{' '}
+                        {String(order.displayCurrency || order.currency || '')}
+                      </dd>
+                    </div>
+                  </>
+                )}
               </dl>
+              <BankTransfer
+                order={order}
+                accountId={auth.user?.id ? String(auth.user.id) : null}
+                accessToken={accessToken}
+                refresh={() => load()}
+              />
               {canRetryPayment && (
                 <section className="payment-recovery-card" aria-labelledby="payment-recovery-title">
                   <h2 id="payment-recovery-title">
@@ -449,29 +471,38 @@ function VerifiedDetail(): ReactElement {
                   );
                 })}
               </ul>
-              <dl className="order-totals">
-                <div>
-                  <dt>{pick({ en: 'Subtotal', ar: 'المجموع الفرعي' })}</dt>
-                  <dd>
-                    {(Number(order.displaySubtotal ?? order.subtotal) || 0).toFixed(2)}{' '}
-                    {String(order.displayCurrency || '')}
-                  </dd>
-                </div>
-                <div>
-                  <dt>{pick({ en: 'Shipping', ar: 'الشحن' })}</dt>
-                  <dd>
-                    {(Number(order.displayShippingTotal ?? order.shippingTotal) || 0).toFixed(2)}{' '}
-                    {String(order.displayCurrency || '')}
-                  </dd>
-                </div>
-                <div>
-                  <dt>{pick({ en: 'Total', ar: 'الإجمالي' })}</dt>
-                  <dd>
-                    {(Number(order.displayTotal ?? order.total) || 0).toFixed(2)}{' '}
-                    {String(order.displayCurrency || '')}
-                  </dd>
-                </div>
-              </dl>
+              {order.shippingQuoteRequired === true ? (
+                <ShippingQuote
+                  number={orderNumber}
+                  accountId={auth.user?.id ? String(auth.user.id) : null}
+                  accessToken={accessToken}
+                  refreshOrder={() => load()}
+                />
+              ) : (
+                <dl className="order-totals">
+                  <div>
+                    <dt>{pick({ en: 'Subtotal', ar: 'المجموع الفرعي' })}</dt>
+                    <dd>
+                      {(Number(order.displaySubtotal ?? order.subtotal) || 0).toFixed(2)}{' '}
+                      {String(order.displayCurrency || '')}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>{pick({ en: 'Shipping', ar: 'الشحن' })}</dt>
+                    <dd>
+                      {(Number(order.displayShippingTotal ?? order.shippingTotal) || 0).toFixed(2)}{' '}
+                      {String(order.displayCurrency || '')}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>{pick({ en: 'Total', ar: 'الإجمالي' })}</dt>
+                    <dd>
+                      {(Number(order.displayTotal ?? order.total) || 0).toFixed(2)}{' '}
+                      {String(order.displayCurrency || '')}
+                    </dd>
+                  </div>
+                </dl>
+              )}
             </article>
           )}
           <Link className="link-btn" to="/order-tracking">

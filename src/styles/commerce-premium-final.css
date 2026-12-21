@@ -1131,3 +1131,14 @@
   line-height: 1.5;
   overflow-wrap: anywhere;
 }
+
+.sb-auth-form > label.account-registration-notice {
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  text-transform: none !important;
+  letter-spacing: normal !important;
+  font-size: 0.875rem !important;
+  font-weight: 500 !important;
+  line-height: 1.45;
+  cursor: pointer;
+}

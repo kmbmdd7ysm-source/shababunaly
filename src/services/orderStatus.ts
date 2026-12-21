@@ -9,6 +9,7 @@ interface StatusItem {
 
 const STATUS_MAP = {
   payment: {
+    shipping_quote_pending: { category: 'pending', en: 'No payment due', ar: 'لا دفعة مستحقة' },
     pending: { category: 'pending', en: 'Payment Pending', ar: 'الدفع قيد الانتظار' },
     partially_paid: { category: 'warning', en: 'Partially Paid', ar: 'مدفوع جزئياً' },
     partially_refunded: {
@@ -23,6 +24,7 @@ const STATUS_MAP = {
     cancelled: { category: 'error', en: 'Payment Cancelled', ar: 'تم إلغاء الدفع' },
   },
   order: {
+    pending_shipping_quote: { category: 'pending', en: 'Shipping quote', ar: 'عرض الشحن' },
     draft: { category: 'pending', en: 'Draft Order', ar: 'طلب مسودة' },
     pending: { category: 'pending', en: 'Pending', ar: 'قيد الانتظار' },
     received: { category: 'pending', en: 'Order Received', ar: 'تم استلام الطلب' },

@@ -1,3 +1,4 @@
+import { prepareArtwork, postWithProgress, type UploadControl } from './privateUploads.ts';
 import { requestRetry } from './requestRetry';
 import { getSupabase } from './supabase.ts';
 
@@ -67,30 +68,42 @@ export async function submitSpecialRequest({
   additionalFiles = [],
   turnstileToken,
   accessToken = '',
+  upload,
 }: {
   payload: Record<string, unknown>;
   productImage?: File | null;
   additionalFiles?: File[];
   turnstileToken?: string;
   accessToken?: string;
+  upload?: UploadControl;
 }): Promise<unknown> {
-  const entries = validateSpecialRequestFiles(productImage, additionalFiles);
-  const files = await Promise.all(entries.map(({ file, role }) => encodeFile(file, role)));
+  const original = [...(productImage ? [productImage] : []), ...additionalFiles];
+  const prepared = await prepareArtwork(original, false);
+  const entries = validateSpecialRequestFiles(
+    productImage ? prepared[0] : null,
+    prepared.slice(productImage ? 1 : 0),
+  );
+  const files = await Promise.all(
+    entries.map(async ({ file, role }, idx) => ({
+      ...(await encodeFile(file, role)),
+      originalName: original[idx]?.name,
+    })),
+  );
   const retry = await requestRetry([payload, files]);
-  const response = await fetch('/api/special-request', {
-    method: 'POST',
-    credentials: 'same-origin',
-    headers: {
-      'Content-Type': 'application/json',
-      ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
-    },
-    body: JSON.stringify({
-      ...payload,
-      files,
-      turnstileToken,
-      idempotencyKey: retry.id,
-    }),
-  });
+  const headers = {
+    'Content-Type': 'application/json',
+    ...(accessToken ? { Authorization: 'Bearer ' + accessToken } : {}),
+  };
+  const body = JSON.stringify({ ...payload, files, turnstileToken, idempotencyKey: retry.id });
+  const response = upload
+    ? await postWithProgress('/api/special-request', headers, body, upload)
+    : await fetch('/api/special-request', {
+        method: 'POST',
+        headers,
+        body,
+        credentials: 'same-origin',
+        cache: 'no-store',
+      });
   const data = (await response.json().catch(() => ({}))) as {
     ok?: boolean;
     error?: string;

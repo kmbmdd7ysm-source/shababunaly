@@ -34,7 +34,9 @@ describe('Phase 2 destruction-pass regressions', () => {
   it('keeps gift-card submission gated until request verification resolves', () => {
     const gift = read('src/pages/GiftCardsPage.tsx');
     expect(gift.replace(/\s+/g, ' ')).toContain('const valid = Boolean(token) && validAmount');
-    expect(gift).toContain('<TurnstileWidget onToken={setToken}');
+    expect(gift.replace(/\s+/g, ' ')).toContain('<TurnstileWidget onToken={setToken}');
+    expect(gift).toContain('if (!valid || sending.current) return;');
+    expect(gift).toContain("disabled={!valid || status === 'sending'}");
   });
 
   it('keeps every Kobe reservation as preorder semantics in storefront and trusted catalog rows', () => {

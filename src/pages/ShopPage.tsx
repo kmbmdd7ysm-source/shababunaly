@@ -31,7 +31,7 @@ export default function ShopPage(): ReactElement {
   const { category, subcategory } = useParams();
   const [params, setParams] = useSearchParams();
   const navigate = useNavigate();
-  const { t, pick } = useLanguage();
+  const { t, pick, lang } = useLanguage();
   const common = (t.common || {}) as Record<string, string>;
   const shopCopy = (t.shop || {}) as Record<string, string>;
   const { countryCode } = useCommerce();
@@ -39,8 +39,32 @@ export default function ShopPage(): ReactElement {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const drawerRef = useRef<HTMLDivElement | null>(null);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
+  const toolbarRef = useRef<HTMLDivElement>(null);
   const cat = category ? getCategory(category) : null;
   const sub = cat && subcategory ? getSubcategory(String(category), String(subcategory)) : null;
+
+  useEffect(() => {
+    // A category route can remount its rails. Move only the rail, keeping the
+    // page at its restored vertical position for both RTL and LTR navigation.
+    const revealSelection = () => {
+      toolbarRef.current?.querySelectorAll('nav button[aria-current="true"]').forEach((button) => {
+        const rail = button.parentElement;
+        if (!rail || rail.scrollWidth <= rail.clientWidth) return;
+        const viewport = rail.getBoundingClientRect();
+        const item = button.getBoundingClientRect();
+        if (item.left < viewport.left || item.right > viewport.right) {
+          rail.scrollBy({ left: item.left - viewport.left + (item.width - viewport.width) / 2 });
+        }
+      });
+    };
+    revealSelection();
+    window.addEventListener('resize', revealSelection);
+    document.fonts?.addEventListener('loadingdone', revealSelection);
+    return () => {
+      window.removeEventListener('resize', revealSelection);
+      document.fonts?.removeEventListener('loadingdone', revealSelection);
+    };
+  }, [category, subcategory, lang]);
 
   const filters = useMemo(
     () => ({
@@ -76,11 +100,12 @@ export default function ShopPage(): ReactElement {
     (patch: Record<string, unknown>) => {
       if ('category' in patch || 'subcategory' in patch) {
         const nextCategory = 'category' in patch ? String(patch.category || '') : filters.category;
-        const nextSubcategory = 'subcategory' in patch
-          ? String(patch.subcategory || '')
-          : 'category' in patch
-            ? ''
-            : filters.subcategory;
+        const nextSubcategory =
+          'subcategory' in patch
+            ? String(patch.subcategory || '')
+            : 'category' in patch
+              ? ''
+              : filters.subcategory;
         const query = new URLSearchParams(params);
         if (nextCategory !== 'ready-to-ship') query.delete('ready');
         let path = '/shop';
@@ -91,11 +116,18 @@ export default function ShopPage(): ReactElement {
       }
       updateParams((query) => {
         Object.entries(patch).forEach(([key, value]) => {
-          const arrayMap: Record<string, string> = { sizes: 'size', colors: 'color', brands: 'brand', productTypes: 'type' };
+          const arrayMap: Record<string, string> = {
+            sizes: 'size',
+            colors: 'color',
+            brands: 'brand',
+            productTypes: 'type',
+          };
           if (arrayMap[key]) {
             const param = arrayMap[key];
             query.delete(param);
-            (Array.isArray(value) ? value : []).forEach((entry) => query.append(param, String(entry)));
+            (Array.isArray(value) ? value : []).forEach((entry) =>
+              query.append(param, String(entry)),
+            );
             return;
           }
           if (key === 'priceMin' || key === 'priceMax') {
@@ -105,7 +137,11 @@ export default function ShopPage(): ReactElement {
             return;
           }
           const booleanMap: Record<string, string> = {
-            inStock: 'instock', readyOnly: 'ready', newOnly: 'new', bestOnly: 'best', customizableOnly: 'custom',
+            inStock: 'instock',
+            readyOnly: 'ready',
+            newOnly: 'new',
+            bestOnly: 'best',
+            customizableOnly: 'custom',
           };
           const param = booleanMap[key];
           if (param) {
@@ -119,12 +155,14 @@ export default function ShopPage(): ReactElement {
   );
 
   const baseProducts = useMemo(
-    () => (products as CatalogProduct[]).filter((product) => {
-      if (category === 'ready-to-ship') return isReadyToShipEligible(asProductLike(product), 'LY');
-      if (category && product.category !== category) return false;
-      if (subcategory && product.subcategory !== subcategory) return false;
-      return true;
-    }),
+    () =>
+      (products as CatalogProduct[]).filter((product) => {
+        if (category === 'ready-to-ship')
+          return isReadyToShipEligible(asProductLike(product), 'LY');
+        if (category && product.category !== category) return false;
+        if (subcategory && product.subcategory !== subcategory) return false;
+        return true;
+      }),
     [category, subcategory, products],
   );
 
@@ -133,46 +171,81 @@ export default function ShopPage(): ReactElement {
     const max = numberOrNull(filters.priceMax);
     const query = filters.q.trim().toLowerCase();
     let list = baseProducts.filter((product) => {
-      if (filters.sizes.length && !(product.sizes || []).some((size) => filters.sizes.includes(String(size)))) return false;
-      if (filters.colors.length && !(product.colors || []).some((color) => filters.colors.includes(String(color.key)))) return false;
-      if (filters.brands.length && !filters.brands.includes(String(product.brand || ''))) return false;
-      if (filters.productTypes.length && !filters.productTypes.includes(String(product.productType || ''))) return false;
+      if (
+        filters.sizes.length &&
+        !(product.sizes || []).some((size) => filters.sizes.includes(String(size)))
+      )
+        return false;
+      if (
+        filters.colors.length &&
+        !(product.colors || []).some((color) => filters.colors.includes(String(color.key)))
+      )
+        return false;
+      if (filters.brands.length && !filters.brands.includes(String(product.brand || '')))
+        return false;
+      if (
+        filters.productTypes.length &&
+        !filters.productTypes.includes(String(product.productType || ''))
+      )
+        return false;
       if (product.quoteOnly === true && (min != null || max != null)) return false;
       if (min != null && Number(product.price || 0) < min) return false;
       if (max != null && Number(product.price || 0) > max) return false;
-      if (filters.inStock && !(product.inventoryVerified === true && product.inventoryTracking === true && Number(product.stock) > 0)) return false;
+      if (
+        filters.inStock &&
+        !(
+          product.inventoryVerified === true &&
+          product.inventoryTracking === true &&
+          Number(product.stock) > 0
+        )
+      )
+        return false;
       if (filters.readyOnly && !isReadyToShipEligible(asProductLike(product), 'LY')) return false;
       if (filters.newOnly && !product.newArrival) return false;
       if (filters.bestOnly && !product.bestSeller) return false;
       if (filters.customizableOnly && !product.customizable) return false;
       if (query) {
-        const haystack = `${nameEn(product.name)} ${pick(product.description as { en?: string; ar?: string })} ${product.brand || ''} ${product.productType || ''}`.toLowerCase();
+        const haystack =
+          `${nameEn(product.name)} ${pick(product.description as { en?: string; ar?: string })} ${product.brand || ''} ${product.productType || ''}`.toLowerCase();
         if (!haystack.includes(query)) return false;
       }
       return true;
     });
-    if (sort === 'price-asc') list = [...list].sort((a, b) => Number(a.price || 0) - Number(b.price || 0));
-    else if (sort === 'price-desc') list = [...list].sort((a, b) => Number(b.price || 0) - Number(a.price || 0));
-    else if (sort === 'name-asc') list = [...list].sort((a, b) => nameEn(a.name).localeCompare(nameEn(b.name)));
-    else if (sort === 'name-desc') list = [...list].sort((a, b) => nameEn(b.name).localeCompare(nameEn(a.name)));
-    else if (sort === 'newest') list = [...list].sort((a, b) => Number(b.newArrival) - Number(a.newArrival));
-    else list = [...list].sort((a, b) => Number(b.featured) - Number(a.featured) || Number(b.bestSeller) - Number(a.bestSeller));
+    if (sort === 'price-asc')
+      list = [...list].sort((a, b) => Number(a.price || 0) - Number(b.price || 0));
+    else if (sort === 'price-desc')
+      list = [...list].sort((a, b) => Number(b.price || 0) - Number(a.price || 0));
+    else if (sort === 'name-asc')
+      list = [...list].sort((a, b) => nameEn(a.name).localeCompare(nameEn(b.name)));
+    else if (sort === 'name-desc')
+      list = [...list].sort((a, b) => nameEn(b.name).localeCompare(nameEn(a.name)));
+    else if (sort === 'newest')
+      list = [...list].sort((a, b) => Number(b.newArrival) - Number(a.newArrival));
+    else
+      list = [...list].sort(
+        (a, b) =>
+          Number(b.featured) - Number(a.featured) || Number(b.bestSeller) - Number(a.bestSeller),
+      );
     return list;
   }, [baseProducts, filters, pick, sort]);
 
   useEffect(() => {
     if (!drawerOpen) return undefined;
     const unlock = lockDocumentScroll();
-    requestAnimationFrame(() => (drawerRef.current?.querySelector('button,input') as HTMLElement | null)?.focus());
+    requestAnimationFrame(() =>
+      (drawerRef.current?.querySelector('button,input') as HTMLElement | null)?.focus(),
+    );
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         setDrawerOpen(false);
         return;
       }
       if (event.key !== 'Tab' || !drawerRef.current) return;
-      const focusables = [...drawerRef.current.querySelectorAll<HTMLElement>(
-        'a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),[tabindex]:not([tabindex="-1"])',
-      )].filter((element) => !element.hidden && element.getAttribute('aria-hidden') !== 'true');
+      const focusables = [
+        ...drawerRef.current.querySelectorAll<HTMLElement>(
+          'a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),[tabindex]:not([tabindex="-1"])',
+        ),
+      ].filter((element) => !element.hidden && element.getAttribute('aria-hidden') !== 'true');
       const first = focusables[0];
       const last = focusables.at(-1);
       if (!first || !last) return;
@@ -195,12 +268,29 @@ export default function ShopPage(): ReactElement {
 
   const heading = sub ? pick(sub.name) : cat ? pick(cat.name) : pick({ en: 'Shop', ar: 'تسوق' });
   const path = sub ? `/shop/${category}/${subcategory}` : cat ? `/shop/${category}` : '/shop';
-  const activeCount = filters.sizes.length + filters.colors.length + filters.brands.length + filters.productTypes.length
-    + Number(filters.inStock) + Number(filters.readyOnly && category !== 'ready-to-ship') + Number(filters.newOnly)
-    + Number(filters.bestOnly) + Number(filters.customizableOnly) + Number(Boolean(filters.priceMin)) + Number(Boolean(filters.priceMax));
+  const activeCount =
+    filters.sizes.length +
+    filters.colors.length +
+    filters.brands.length +
+    filters.productTypes.length +
+    Number(filters.inStock) +
+    Number(filters.readyOnly && category !== 'ready-to-ship') +
+    Number(filters.newOnly) +
+    Number(filters.bestOnly) +
+    Number(filters.customizableOnly) +
+    Number(Boolean(filters.priceMin)) +
+    Number(Boolean(filters.priceMax));
   const world = CATEGORY_WORLDS.find((entry) => entry.slug === category);
-  const categoryHeroMap = { footwear: LOCAL_HERO_MEDIA.footwear, clothing: LOCAL_HERO_MEDIA.clothing, accessories: LOCAL_HERO_MEDIA.accessories, basketballs: LOCAL_HERO_MEDIA.basketballs, equipment: LOCAL_HERO_MEDIA.equipment } as const;
-  const categoryHero = category ? categoryHeroMap[category as keyof typeof categoryHeroMap] || null : null;
+  const categoryHeroMap = {
+    footwear: LOCAL_HERO_MEDIA.footwear,
+    clothing: LOCAL_HERO_MEDIA.clothing,
+    accessories: LOCAL_HERO_MEDIA.accessories,
+    basketballs: LOCAL_HERO_MEDIA.basketballs,
+    equipment: LOCAL_HERO_MEDIA.equipment,
+  } as const;
+  const categoryHero = category
+    ? categoryHeroMap[category as keyof typeof categoryHeroMap] || null
+    : null;
   const showShopHero = !category && activeCount === 0 && sort === 'featured';
   const featured = featuredProducts().slice(0, 4);
 
@@ -208,7 +298,10 @@ export default function ShopPage(): ReactElement {
     <>
       <Seo
         title={heading}
-        description={pick({ en: 'Shop basketball footwear, apparel, accessories, basketballs and equipment.', ar: 'تسوق أحذية وملابس وإكسسوارات وكرات ومعدات كرة السلة.' })}
+        description={pick({
+          en: 'Shop basketball footwear, apparel, accessories, basketballs and equipment.',
+          ar: 'تسوق أحذية وملابس وإكسسوارات وكرات ومعدات كرة السلة.',
+        })}
         path={path}
       />
 
@@ -245,39 +338,84 @@ export default function ShopPage(): ReactElement {
               <span className="s2-overline">{pick({ en: 'Shop', ar: 'تسوق' })}</span>
               <h1>{heading}</h1>
             </div>
-            <span className="s2-plp-head__count">{filtered.length} {filtered.length === 1 ? common.result : common.results}</span>
+            <span className="s2-plp-head__count">
+              {filtered.length} {filtered.length === 1 ? common.result : common.results}
+            </span>
           </div>
         </header>
       )}
 
-      <div className="s2-plp-toolbar-wrap">
+      <div ref={toolbarRef} className="s2-plp-toolbar-wrap">
         <div className="s2-plp-toolbar s2-container">
-          <nav className="s2-plp-categories" aria-label={pick({ en: 'Product categories', ar: 'فئات المنتجات' })}>
-            <button type="button" className={!category ? 'is-active' : ''} onClick={() => navigate('/shop')}>{common.all}</button>
-            {categories.filter((entry) => entry.slug !== 'ready-to-ship').map((entry) => (
-              <button key={entry.slug} type="button" className={category === entry.slug ? 'is-active' : ''} onClick={() => navigate(`/shop/${entry.slug}`)}>
-                {pick(entry.name)}
-              </button>
-            ))}
+          <nav
+            className="s2-plp-categories"
+            aria-label={pick({ en: 'Product categories', ar: 'فئات المنتجات' })}
+          >
+            <button
+              type="button"
+              aria-current={!category}
+              className={!category ? 'is-active' : ''}
+              onClick={() => navigate('/shop')}
+            >
+              {common.all}
+            </button>
+            {categories
+              .filter((entry) => entry.slug !== 'ready-to-ship')
+              .map((entry) => (
+                <button
+                  key={entry.slug}
+                  type="button"
+                  aria-current={category === entry.slug}
+                  className={category === entry.slug ? 'is-active' : ''}
+                  onClick={() => navigate(`/shop/${entry.slug}`)}
+                >
+                  {pick(entry.name)}
+                </button>
+              ))}
           </nav>
           <div className="s2-plp-actions">
-            <button ref={triggerRef} type="button" className="s2-filter-trigger" onClick={() => setDrawerOpen(true)}>
+            <button
+              ref={triggerRef}
+              type="button"
+              className="s2-filter-trigger"
+              onClick={() => setDrawerOpen(true)}
+            >
               <Icon name="filter" size={19} />
               <span>{common.filters}</span>
               {activeCount > 0 ? <b>{activeCount}</b> : null}
             </button>
             <SortSelect
               value={sort}
-              onChange={(value) => updateParams((query) => value === 'featured' ? query.delete('sort') : query.set('sort', value))}
+              onChange={(value) =>
+                updateParams((query) =>
+                  value === 'featured' ? query.delete('sort') : query.set('sort', value),
+                )
+              }
             />
           </div>
         </div>
 
         {cat?.subcategories?.length ? (
-          <nav className="s2-subcategory-row s2-container" aria-label={pick({ en: 'Product types', ar: 'أنواع المنتجات' })}>
-            <button type="button" className={!subcategory ? 'is-active' : ''} onClick={() => navigate(`/shop/${cat.slug}`)}>{pick({ en: 'All', ar: 'الكل' })}</button>
+          <nav
+            className="s2-subcategory-row s2-container"
+            aria-label={pick({ en: 'Product types', ar: 'أنواع المنتجات' })}
+          >
+            <button
+              type="button"
+              aria-current={!subcategory}
+              className={!subcategory ? 'is-active' : ''}
+              onClick={() => navigate(`/shop/${cat.slug}`)}
+            >
+              {pick({ en: 'All', ar: 'الكل' })}
+            </button>
             {cat.subcategories.map((entry) => (
-              <button key={entry.slug} type="button" className={subcategory === entry.slug ? 'is-active' : ''} onClick={() => navigate(`/shop/${cat.slug}/${entry.slug}`)}>
+              <button
+                key={entry.slug}
+                type="button"
+                aria-current={subcategory === entry.slug}
+                className={subcategory === entry.slug ? 'is-active' : ''}
+                onClick={() => navigate(`/shop/${cat.slug}/${entry.slug}`)}
+              >
                 {pick(entry.name)}
               </button>
             ))}
@@ -287,18 +425,28 @@ export default function ShopPage(): ReactElement {
 
       {category === 'ready-to-ship' && countryCode !== 'LY' ? (
         <div className="s2-ready-message s2-container">
-          {pick({ en: 'Ready-to-Ship inventory is held in Libya. International shipping is confirmed before fulfilment.', ar: 'مخزون التسليم الفوري موجود في ليبيا. يتم تأكيد الشحن الدولي قبل التنفيذ.' })}
+          {pick({
+            en: 'Ready-to-Ship inventory is held in Libya. International shipping is confirmed before fulfilment.',
+            ar: 'مخزون التسليم الفوري موجود في ليبيا. يتم تأكيد الشحن الدولي قبل التنفيذ.',
+          })}
         </div>
       ) : null}
 
       {showShopHero && featured.length > 0 ? (
         <section className="s2-section s2-section--compact">
           <div className="s2-section__head s2-container">
-            <div><span className="s2-overline">{pick({ en: 'Featured', ar: 'مختارات' })}</span><h2>{pick({ en: 'Start here', ar: 'ابدأ من هنا' })}</h2></div>
-            <Link className="s2-text-link" to="/discover/shababuna-selects">{pick({ en: 'Explore', ar: 'اكتشف' })}</Link>
+            <div>
+              <span className="s2-overline">{pick({ en: 'Featured', ar: 'مختارات' })}</span>
+              <h2>{pick({ en: 'Start here', ar: 'ابدأ من هنا' })}</h2>
+            </div>
+            <Link className="s2-text-link" to="/discover/shababuna-selects">
+              {pick({ en: 'Explore', ar: 'اكتشف' })}
+            </Link>
           </div>
           <div className="s2-product-rail s2-container">
-            {featured.map((product, index) => <ProductCard key={product.id} product={product} eager={index < 4} />)}
+            {featured.map((product, index) => (
+              <ProductCard key={product.id} product={product} eager={index < 4} />
+            ))}
           </div>
         </section>
       ) : null}
@@ -312,36 +460,85 @@ export default function ShopPage(): ReactElement {
           </div>
         ) : (
           <EmptyState
-            message={category === 'ready-to-ship' ? pick({ en: 'No verified ready-to-ship stock right now.', ar: 'لا يوجد مخزون موثق للتسليم الفوري حالياً.' }) : shopCopy.empty || pick({ en: 'No products found.', ar: 'لا توجد منتجات.' })}
-            hint={category === 'ready-to-ship' ? pick({ en: 'This collection only shows physically verified stock.', ar: 'هذه المجموعة تعرض فقط المخزون الموثق فعلياً.' }) : shopCopy.emptyHint || ''}
-            action={{ label: pick({ en: 'Shop all', ar: 'تسوق الكل' }), onClick: () => navigate('/shop') }}
+            message={
+              category === 'ready-to-ship'
+                ? pick({
+                    en: 'No verified ready-to-ship stock right now.',
+                    ar: 'لا يوجد مخزون موثق للتسليم الفوري حالياً.',
+                  })
+                : shopCopy.empty || pick({ en: 'No products found.', ar: 'لا توجد منتجات.' })
+            }
+            hint={
+              category === 'ready-to-ship'
+                ? pick({
+                    en: 'This collection only shows physically verified stock.',
+                    ar: 'هذه المجموعة تعرض فقط المخزون الموثق فعلياً.',
+                  })
+                : shopCopy.emptyHint || ''
+            }
+            action={{
+              label: pick({ en: 'Shop all', ar: 'تسوق الكل' }),
+              onClick: () => navigate('/shop'),
+            }}
           />
         )}
       </section>
 
       <aside className="s2-shop-request s2-container">
         <span>{pick({ en: 'Can’t find it?', ar: 'مش لاقيه؟' })}</span>
-        <Link to="/special-request">{pick({ en: 'Send a product request', ar: 'أرسل طلب منتج' })}<Icon name="arrow" size={18} /></Link>
+        <Link to="/special-request">
+          {pick({ en: 'Send a product request', ar: 'أرسل طلب منتج' })}
+          <Icon name="arrow" size={18} />
+        </Link>
       </aside>
 
-      {drawerOpen ? createPortal(
-        <div className="s2-filter-sheet" role="dialog" aria-modal="true" aria-label={common.filters}>
-          <button type="button" className="s2-filter-sheet__scrim" onClick={() => setDrawerOpen(false)} aria-label={common.close} />
-          <div ref={drawerRef} className="s2-filter-sheet__panel">
-            <div className="s2-filter-sheet__head">
-              <h2>{common.filters}</h2>
-              <button type="button" className="s2-icon-action" onClick={() => setDrawerOpen(false)} aria-label={common.close}><Icon name="close" /></button>
-            </div>
-            <div className="s2-filter-sheet__body">
-              <Filters filters={filters} onChange={onChange} onClear={() => navigate('/shop')} visibleProducts={baseProducts} />
-            </div>
-            <div className="s2-filter-sheet__foot">
-              <button type="button" onClick={() => setDrawerOpen(false)}>{pick({ en: `Show ${filtered.length} products`, ar: `عرض ${filtered.length} منتج` })}</button>
-            </div>
-          </div>
-        </div>,
-        document.body,
-      ) : null}
+      {drawerOpen
+        ? createPortal(
+            <div
+              className="s2-filter-sheet"
+              role="dialog"
+              aria-modal="true"
+              aria-label={common.filters}
+            >
+              <button
+                type="button"
+                className="s2-filter-sheet__scrim"
+                onClick={() => setDrawerOpen(false)}
+                aria-label={common.close}
+              />
+              <div ref={drawerRef} className="s2-filter-sheet__panel">
+                <div className="s2-filter-sheet__head">
+                  <h2>{common.filters}</h2>
+                  <button
+                    type="button"
+                    className="s2-icon-action"
+                    onClick={() => setDrawerOpen(false)}
+                    aria-label={common.close}
+                  >
+                    <Icon name="close" />
+                  </button>
+                </div>
+                <div className="s2-filter-sheet__body">
+                  <Filters
+                    filters={filters}
+                    onChange={onChange}
+                    onClear={() => navigate('/shop')}
+                    visibleProducts={baseProducts}
+                  />
+                </div>
+                <div className="s2-filter-sheet__foot">
+                  <button type="button" onClick={() => setDrawerOpen(false)}>
+                    {pick({
+                      en: `Show ${filtered.length} products`,
+                      ar: `عرض ${filtered.length} منتج`,
+                    })}
+                  </button>
+                </div>
+              </div>
+            </div>,
+            document.body,
+          )
+        : null}
     </>
   );
 }

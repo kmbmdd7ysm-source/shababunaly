@@ -1,3 +1,5 @@
+import PrivateArtwork, { usePrivateTransfer } from '../components/custom/PrivateArtwork';
+import type { PhotoPreview } from '../services/privateUploads';
 import { saveAccountDesign, manageProof } from '../services/accountDesigns';
 import type { ReactElement } from 'react';
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
@@ -177,6 +179,9 @@ function StudioWorkspace(): ReactElement {
   const [roster, setRoster] = useState<Array<Record<string, unknown>>>([]);
   const [productFamily, setProductFamily] = useState<string | null>(null);
   const [files, setFiles] = useState<File[]>([]);
+  const [teamLogo, setTeamLogo] = useState<File | null>(null);
+  const transfer = usePrivateTransfer();
+  const [preparing, setPreparing] = useState(false);
   const [contact, setContact] = useState({
     name: '',
     email: String(auth.user?.email || ''),
@@ -389,10 +394,10 @@ function StudioWorkspace(): ReactElement {
     }
   };
 
-  const uploadLogo = async (file: File | null | undefined) => {
+  const uploadLogo = async (file: File | null | undefined, preview?: PhotoPreview) => {
     if (!file) return;
     const allowedLogoTypes = new Set(['image/png', 'image/jpeg', 'image/webp']);
-    if (!allowedLogoTypes.has(file.type) || file.size > 2 * 1024 * 1024) {
+    if (!preview && (!allowedLogoTypes.has(file.type) || file.size > 2 * 1024 * 1024)) {
       setStatus(
         pick({
           en: 'Choose a PNG, JPG or WebP logo under 2 MB. SVG files are not accepted for security.',
@@ -401,8 +406,15 @@ function StudioWorkspace(): ReactElement {
       );
       return;
     }
-    const logoPreview = await readFileAsDataUrl(file);
-    const dimensions = await readImageDimensions(logoPreview);
+    const logoPreview = preview?.url ?? (await readFileAsDataUrl(file));
+    const dimensions = preview
+      ? {
+          width: preview.width,
+          height: preview.height,
+          pixelWidth: preview.width,
+          pixelHeight: preview.height,
+        }
+      : await readImageDimensions(logoPreview);
     const logoMetadata = {
       sourceFileName: file.name,
       sourceMimeType: file.type,
@@ -419,7 +431,11 @@ function StudioWorkspace(): ReactElement {
         studio: normalizeStudio(current.studio || createDefaultStudio(next), next),
       };
     });
-    setFiles((current) => [file, ...current.filter((item) => item.name !== file.name)].slice(0, 5));
+    if (preview) setTeamLogo(file);
+    else
+      setFiles((current) =>
+        [file, ...current.filter((item) => item.name !== file.name)].slice(0, 5),
+      );
     setStatus('');
   };
 
@@ -510,6 +526,26 @@ function StudioWorkspace(): ReactElement {
 
   const submit = async (event: { preventDefault: () => void }) => {
     event.preventDefault();
+    if (busy || preparing) return;
+    const uploads = teamLogo ? [teamLogo, ...files] : files;
+    if (uploads.length > 5) {
+      setStatus(
+        pick({
+          en: 'Choose up to five files including the team logo.',
+          ar: 'اختر حتى خمسة ملفات بما فيها شعار الفريق.',
+        }),
+      );
+      return;
+    }
+    if (uploads.length && capabilities.inbox && !capabilities.artwork) {
+      setStatus(
+        pick({
+          en: 'Upload is temporarily unavailable. Retry before sending.',
+          ar: 'تعذر الرفع مؤقتًا. حاول مجددًا قبل الإرسال.',
+        }),
+      );
+      return;
+    }
     setStatus('');
     if (quantityShortfall) {
       setStep('product');
@@ -626,13 +662,14 @@ ${design.notes || ''}`.trim() || `${selected.label.en} customization`,
       };
       const fingerprint = JSON.stringify([
         quotePayload,
-        files.map((f) => [f.name, f.size, f.lastModified]),
+        uploads.map((f) => [f.name, f.size, f.lastModified]),
       ]);
       if (requestKey.current.fingerprint !== fingerprint)
         requestKey.current = { fingerprint, key: globalThis.crypto.randomUUID() };
       const result = (await submitPublicQuote({
         payload: quotePayload,
-        files: capabilities.artwork ? files : [],
+        files: capabilities.artwork ? uploads : [],
+        ...(capabilities.artwork && uploads.length ? { upload: transfer.start() } : {}),
         organizationId: organization?.id ? String(organization.id) : null,
         turnstileToken,
         idempotencyKey: requestKey.current.key,
@@ -642,6 +679,7 @@ ${design.notes || ''}`.trim() || `${selected.label.en} customization`,
         notification?: string;
         provider?: string;
         artworkSaved?: boolean;
+        quarantined?: number;
       };
       const rosterFile = normalizedRoster.length
         ? new File([rosterToCsv(normalizedRoster)], 'shababuna-team-roster.csv', {
@@ -653,15 +691,20 @@ ${design.notes || ''}`.trim() || `${selected.label.en} customization`,
         setPendingSubmission(null);
         setStatus(
           pick(
-            files.length && !result.artworkSaved
+            result.quarantined
               ? {
-                  en: `Request ${result.quote.quote_number} saved. Files were not uploaded. Keep them for the team to review separately.`,
-                  ar: `تم حفظ الطلب ${result.quote.quote_number}. الملفات ما ترفعتش. احتفظ بيها للمراجعة مع الفريق.`,
+                  en: `Request ${result.quote.quote_number} saved. Files awaiting security review: ${result.quarantined}.`,
+                  ar: `تم حفظ الطلب ${result.quote.quote_number}. عدد الملفات بانتظار الفحص الأمني: ${result.quarantined}.`,
                 }
-              : {
-                  en: `Request ${result.quote.quote_number} saved for review.`,
-                  ar: `تم حفظ الطلب ${result.quote.quote_number} للمراجعة.`,
-                },
+              : uploads.length && !result.artworkSaved
+                ? {
+                    en: `Request ${result.quote.quote_number} saved. Files were not uploaded. Keep them for the team to review separately.`,
+                    ar: `تم حفظ الطلب ${result.quote.quote_number}. الملفات ما ترفعتش. احتفظ بيها للمراجعة مع الفريق.`,
+                  }
+                : {
+                    en: `Request ${result.quote.quote_number} saved for review.`,
+                    ar: `تم حفظ الطلب ${result.quote.quote_number} للمراجعة.`,
+                  },
           ),
         );
       } else if (result.persisted === false) {
@@ -691,19 +734,21 @@ ${design.notes || ''}`.trim() || `${selected.label.en} customization`,
         );
       }
       setStep('review');
-    } catch {
+    } catch (error) {
       setStatus(
-        persistedDesignId
-          ? pick({
-              en: 'The design is saved, but no quote was created. Retry the review request without duplicating the design.',
-              ar: 'تم حفظ التصميم، لكن لم يتم إنشاء عرض السعر. أعد محاولة طلب المراجعة دون تكرار التصميم.',
-            })
-          : pick({
-              en: 'The request could not be saved securely. No production quote was created.',
-              ar: 'تعذر حفظ الطلب بأمان. لم يتم إنشاء عرض سعر للإنتاج.',
-            }),
+        transfer.failure(error) ||
+          (persistedDesignId
+            ? pick({
+                en: 'The design is saved, but no quote was created. Retry the review request without duplicating the design.',
+                ar: 'تم حفظ التصميم، لكن لم يتم إنشاء عرض السعر. أعد محاولة طلب المراجعة دون تكرار التصميم.',
+              })
+            : pick({
+                en: 'The request could not be saved securely. No production quote was created.',
+                ar: 'تعذر حفظ الطلب بأمان. لم يتم إنشاء عرض سعر للإنتاج.',
+              })),
       );
     } finally {
+      transfer.finish();
       setBusy(false);
     }
   };
@@ -1036,23 +1081,44 @@ ${design.notes || ''}`.trim() || `${selected.label.en} customization`,
                   </label>
                 </div>
                 <div className="design-upload-grid">
-                  <label className="custom-upload">
-                    <span>{pick({ en: 'Upload team logo', ar: 'ارفع شعار الفريق' })}</span>
-                    <input
-                      type="file"
-                      accept="image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp"
-                      onChange={(event) => {
-                        void uploadLogo(event.target.files?.[0]);
+                  {capabilities.artwork ? (
+                    <PrivateArtwork
+                      label={pick({ en: 'Team logo', ar: 'شعار الفريق' })}
+                      busy={busy || lockedDesign}
+                      onPreparing={setPreparing}
+                      files={teamLogo ? [teamLogo] : []}
+                      onChange={async ([file], preview) => {
+                        if (file && preview) await uploadLogo(file, preview);
+                        else {
+                          setTeamLogo(null);
+                          setDesign((current) => ({
+                            ...current,
+                            logoName: '',
+                            logoPreview: '',
+                            logoMetadata: undefined,
+                          }));
+                        }
                       }}
                     />
-                    <small>
-                      {String(design.logoName || '') ||
-                        pick({
-                          en: 'PNG, JPG or WebP · max 2 MB',
-                          ar: 'PNG أو JPG أو WebP · بحد أقصى 2 ميجابايت',
-                        })}
-                    </small>
-                  </label>
+                  ) : (
+                    <label className="custom-upload">
+                      <span>{pick({ en: 'Upload team logo', ar: 'ارفع شعار الفريق' })}</span>
+                      <input
+                        type="file"
+                        accept="image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp"
+                        onChange={(event) => {
+                          void uploadLogo(event.target.files?.[0]);
+                        }}
+                      />
+                      <small>
+                        {String(design.logoName || '') ||
+                          pick({
+                            en: 'PNG, JPG or WebP · max 2 MB',
+                            ar: 'PNG أو JPG أو WebP · بحد أقصى 2 ميجابايت',
+                          })}
+                      </small>
+                    </label>
+                  )}
                   <label className="field">
                     <span>{pick({ en: 'Production notes', ar: 'ملاحظات الإنتاج' })}</span>
                     <textarea
@@ -1505,59 +1571,86 @@ ${design.notes || ''}`.trim() || `${selected.label.en} customization`,
                       />
                     </label>
                   </div>
-                  <label className="custom-upload">
-                    <span>
-                      {pick({
-                        en: 'Additional logos, references or ready design files',
-                        ar: 'شعارات أو مراجع أو ملفات تصميم إضافية',
-                      })}
-                    </span>
-                    <input
-                      type="file"
-                      multiple
-                      disabled={capabilities.inbox && !capabilities.artwork}
-                      accept=".jpg,.jpeg,.png,.webp,.pdf,.csv,.xlsx,image/jpeg,image/png,image/webp,application/pdf,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-                      onChange={(event) =>
-                        setFiles((current) =>
-                          [...current, ...Array.from(event.target.files || [])]
-                            .filter(
-                              (file) =>
-                                [
-                                  'image/jpeg',
-                                  'image/png',
-                                  'image/webp',
-                                  'application/pdf',
-                                  'text/csv',
-                                  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-                                ].includes(file.type) && file.size <= 2 * 1024 * 1024,
+                  {capabilities.artwork ? (
+                    <>
+                      {teamLogo && (
+                        <p>
+                          {pick({ en: 'Team logo', ar: 'شعار الفريق' })} ·{' '}
+                          <bdi>{teamLogo.name}</bdi>
+                        </p>
+                      )}
+                      <PrivateArtwork
+                        label={pick({
+                          en: 'Logos, references or size sheets',
+                          ar: 'الشعارات والمراجع وجداول المقاسات',
+                        })}
+                        multiple
+                        files={files}
+                        busy={busy}
+                        onPreparing={setPreparing}
+                        onChange={(items) => setFiles(items)}
+                      />
+                    </>
+                  ) : (
+                    <>
+                      {' '}
+                      <label className="custom-upload">
+                        <span>
+                          {pick({
+                            en: 'Additional logos, references or ready design files',
+                            ar: 'شعارات أو مراجع أو ملفات تصميم إضافية',
+                          })}
+                        </span>
+                        <input
+                          type="file"
+                          multiple
+                          disabled={capabilities.inbox && !capabilities.artwork}
+                          accept=".jpg,.jpeg,.png,.webp,.pdf,.csv,.xlsx,image/jpeg,image/png,image/webp,application/pdf,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                          onChange={(event) =>
+                            setFiles((current) =>
+                              [...current, ...Array.from(event.target.files || [])]
+                                .filter(
+                                  (file) =>
+                                    [
+                                      'image/jpeg',
+                                      'image/png',
+                                      'image/webp',
+                                      'application/pdf',
+                                      'text/csv',
+                                      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+                                    ].includes(file.type) && file.size <= 2 * 1024 * 1024,
+                                )
+                                .slice(0, 5),
                             )
-                            .slice(0, 5),
-                        )
-                      }
-                    />
-                    <small>
-                      {files.length
-                        ? files.map((file) => file.name).join(' · ')
-                        : capabilities.inbox && !capabilities.artwork
-                          ? pick({
-                              en: 'File uploads are closed. You can still request a quote.',
-                              ar: 'رفع الملفات متوقف. تقدر تطلب عرض سعر.',
-                            })
-                          : pick({
-                              en: 'Up to five files · 3 MB total',
-                              ar: 'حتى خمسة ملفات · 3 ميغابايت إجمالاً',
-                            })}
-                    </small>
-                  </label>
-                  {files.map((file, index) => (
-                    <button
-                      key={index}
-                      type="button"
-                      onClick={() => setFiles((current) => current.filter((_, i) => i !== index))}
-                    >
-                      {pick({ en: 'Remove', ar: 'إزالة' })} {file.name}
-                    </button>
-                  ))}
+                          }
+                        />
+                        <small>
+                          {files.length
+                            ? files.map((file) => file.name).join(' · ')
+                            : capabilities.inbox && !capabilities.artwork
+                              ? pick({
+                                  en: 'File uploads are closed. You can still request a quote.',
+                                  ar: 'رفع الملفات متوقف. تقدر تطلب عرض سعر.',
+                                })
+                              : pick({
+                                  en: 'Up to five files · 3 MB total',
+                                  ar: 'حتى خمسة ملفات · 3 ميغابايت إجمالاً',
+                                })}
+                        </small>
+                      </label>
+                      {files.map((file, index) => (
+                        <button
+                          key={index}
+                          type="button"
+                          onClick={() =>
+                            setFiles((current) => current.filter((_, i) => i !== index))
+                          }
+                        >
+                          {pick({ en: 'Remove', ar: 'إزالة' })} {file.name}
+                        </button>
+                      ))}
+                    </>
+                  )}
                   <label className="field">
                     <span>{pick({ en: 'Final notes', ar: 'الملاحظات النهائية' })}</span>
                     <textarea
@@ -1580,9 +1673,10 @@ ${design.notes || ''}`.trim() || `${selected.label.en} customization`,
                     language={lang}
                     optionalWhenUnconfigured
                   />
+                  {transfer.status}
                   <button
                     className="btn-primary block"
-                    disabled={busy || !productionPreflight.readyForQuote}
+                    disabled={busy || preparing || !productionPreflight.readyForQuote}
                   >
                     {busy
                       ? pick({ en: 'Sending…', ar: 'جاري الإرسال…' })
