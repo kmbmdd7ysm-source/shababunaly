@@ -141,12 +141,12 @@ export default function TeamsWholesalePage(): ReactElement {
       <div className="tw-page">
         <header className="tw-hero">
           <div className="tw-hero-copy">
-            <p>{pick({ en: 'SHABABUNA TEAM', ar: 'فريق شبابنا' })}</p>
-            <h1>{pick({ en: 'Build your program.', ar: 'جهّز فريقك.' })}</h1>
+            <p>{pick({ en: 'TEAMS & WHOLESALE', ar: 'الفرق والجملة' })}</p>
+            <h1>{pick({ en: 'Outfit your team.', ar: 'جهّز فريقك.' })}</h1>
             <span>
               {pick({
-                en: 'Uniforms, training, teamwear and equipment — handled through one Shababuna team.',
-                ar: 'أطقم لعب وتدريب وملابس فريق ومعدات — كلها عبر فريق شبابنا.',
+                en: 'Request a quote for uniforms, training gear or equipment.',
+                ar: 'اطلب عرض سعر لأطقم اللعب وملابس التدريب والمعدات.',
               })}
             </span>
             <a href="#team-quote" className="btn-primary">

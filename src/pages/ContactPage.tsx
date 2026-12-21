@@ -7,7 +7,6 @@ import Seo from '../components/common/Seo';
 import PublicPageHeader from '../components/content/PublicPageHeader';
 import '../styles/domain-content.css';
 import '../styles/composition.css';
-import Breadcrumbs from '../components/common/Breadcrumbs';
 import { sendFormspree } from '../services/formspree';
 import TurnstileWidget from '../components/security/TurnstileWidget';
 import CountrySelect from '../components/common/CountrySelect';
@@ -82,11 +81,7 @@ export default function ContactPage(): ReactElement {
           ar: 'طلبات الأفراد والتصميم الخاص وتجهيز الأندية والجملة ومعدات كرة السلة.',
         })}
         trail={[{ label: pick({ en: 'Contact', ar: 'تواصل' }) }]}
-        figure={{ value: types.length, label: pick({ en: 'routes', ar: 'مسارات' }) }}
       />
-      <div className="container">
-        <Breadcrumbs items={[{ label: pick({ en: 'Contact', ar: 'تواصل معنا' }) }]} />
-      </div>
       <section className="gw-contact gw-contact-desk">
         <div className="gw-contact-inner">
           <div className="contact-form-wrap">

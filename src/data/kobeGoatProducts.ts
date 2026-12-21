@@ -474,8 +474,8 @@ export const kobeGoatProducts = entries.map((entry) => {
     sku: entry.sku,
     name: { en: entry.name, ar: entry.name },
     description: {
-      en: `${entry.name}. Nike Kobe basketball shoe reference sourced from the GOAT listing. Retail price is set by Shababuna; availability is confirmed when ordering.`,
-      ar: `${entry.name}. إصدار كرة سلة من Nike Kobe بمرجع من قائمة GOAT. سعر البيع محدد من شبابنا، ويتم تأكيد التوفر عند الطلب.`,
+      en: 'Nike Kobe basketball shoe. Sizes shown in US men’s sizing.',
+      ar: 'حذاء كرة سلة من نايكي كوبي. المقاسات بالنظام الأمريكي للرجال.',
     },
     category: 'footwear',
     subcategory: 'in-court',

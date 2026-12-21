@@ -67,7 +67,8 @@ export default function ProductCard({
   const [sheetOpen, setSheetOpen] = useState(false);
   const [addState, setAddState] = useState<'idle' | 'adding' | 'added'>('idle');
 
-  const ordering = capabilities.cart && p.legacyLha !== true;
+  const stockPending = capabilities.cart && (p.displayOnly === true || p.legacyLha === true);
+  const ordering = capabilities.cart && !stockPending;
   const availability = resolveAvailabilityState(p, { countryCode });
   const comingSoon = availability === 'COMING_SOON';
   const reservationAvailable = p.reservationAvailable === true;
@@ -138,10 +139,12 @@ export default function ProductCard({
     }, 140);
   };
 
-  const primaryBadge = p.displayOnly
-    ? pick({ en: 'Preview', ar: 'للعرض' })
-    : comingSoon
-      ? availabilityCopy.label
+  const primaryBadge = comingSoon
+    ? null
+    : stockPending
+      ? pick({ en: 'Stock pending', ar: 'بانتظار التوفر' })
+      : p.displayOnly
+        ? pick({ en: 'Preview', ar: 'للعرض' })
       : soldOut
         ? availabilityCopy.label
         : !ordering && reservationAvailable

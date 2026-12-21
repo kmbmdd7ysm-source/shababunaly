@@ -98,14 +98,11 @@ export default function ComparePage(): ReactElement {
       <div className="cc-compare-page">
         <header className="cc-page-head">
           <div>
-            <p className="cc-eyebrow">
-              {pick({ en: 'Basketball intelligence', ar: 'ذكاء كرة السلة' })}
-            </p>
-            <h1>{pick({ en: 'Compare what matters.', ar: 'قارن ما يهم فعلًا.' })}</h1>
+            <h1>{pick({ en: 'Compare products', ar: 'مقارنة المنتجات' })}</h1>
             <p>
               {pick({
-                en: 'Up to four products. Performance rows stay blank unless the underlying data is verified.',
-                ar: 'حتى أربعة منتجات. بيانات الأداء تبقى غير موثقة ما لم توجد بيانات موثقة فعلًا.',
+                en: 'Compare up to four items. Only verified performance data is shown.',
+                ar: 'قارن حتى أربعة منتجات. نعرض فقط بيانات الأداء الموثّقة.',
               })}
             </p>
           </div>

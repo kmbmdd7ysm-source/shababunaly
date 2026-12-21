@@ -225,11 +225,21 @@ export default function ShopPage(): ReactElement {
           <div className="s2-shop-hero__copy">
             <span className="s2-overline">Shababuna</span>
             <h1 id="s2-shop-title">{pick({ en: 'Shop basketball.', ar: 'تسوق كرة السلة.' })}</h1>
-            <p>{pick(SHOP_CAMPAIGN.copy)}</p>
           </div>
         </section>
       ) : (
-        <header className="s2-plp-head">
+        <header className={world ? 's2-plp-head s2-category-banner' : 's2-plp-head'}>
+          {world && (
+            <>
+              <EditorialMedia
+                desktopMedia={world.desktopMedia}
+                mobileMedia={world.mobileMedia}
+                desktopVideo={categoryHero?.desktopVideo}
+                mobileVideo={categoryHero?.mobileVideo}
+              />
+              <span className="s2-category-banner__shade" />
+            </>
+          )}
           <div className="s2-container">
             <div>
               <span className="s2-overline">{pick({ en: 'Shop', ar: 'تسوق' })}</span>
@@ -239,19 +249,6 @@ export default function ShopPage(): ReactElement {
           </div>
         </header>
       )}
-
-      {world && category !== 'ready-to-ship' ? (
-        <Link to={`/shop/${world.slug}`} className="s2-category-banner">
-          <EditorialMedia
-            desktopMedia={world.desktopMedia}
-            mobileMedia={world.mobileMedia}
-            desktopVideo={categoryHero?.desktopVideo}
-            mobileVideo={categoryHero?.mobileVideo}
-          />
-          <span className="s2-category-banner__shade" />
-          <strong>{pick(world.title)}</strong>
-        </Link>
-      ) : null}
 
       <div className="s2-plp-toolbar-wrap">
         <div className="s2-plp-toolbar s2-container">

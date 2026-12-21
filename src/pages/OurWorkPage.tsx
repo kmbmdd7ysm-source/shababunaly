@@ -13,10 +13,10 @@ const stories = [
   {
     image: SHABABUNA_MEDIA.images.teamLineup,
     category: { en: 'Team identity', ar: 'هوية الفريق' },
-    title: { en: 'Build the look. Build the program.', ar: 'ابنِ الشكل. وابنِ البرنامج.' },
+    title: { en: 'Design your team kit.', ar: 'صمّم طقم فريقك.' },
     copy: {
-      en: 'A global basketball reference for thinking about uniforms, roster identity and presentation before production.',
-      ar: 'مرجع بصري عالمي لكرة السلة للتفكير في الأطقم وهوية الفريق وطريقة العرض قبل الإنتاج.',
+      en: 'Choose colors, player names and numbers for your uniforms.',
+      ar: 'اختر الألوان وأسماء اللاعبين وأرقامهم على الأطقم.',
     },
     to: '/customize',
   },
@@ -25,15 +25,15 @@ const stories = [
     category: { en: 'Performance', ar: 'الأداء' },
     title: { en: 'Shop basketball by how you play.', ar: 'تسوق كرة السلة حسب طريقة لعبك.' },
     copy: {
-      en: 'Performance discovery without invented ratings. Verified data when it exists, honest unknowns when it does not.',
-      ar: 'اكتشاف منتجات الأداء دون تقييمات مختلقة. بيانات موثقة عندما تتوفر ووضوح عندما لا تتوفر.',
+      en: 'Compare shoes by position, court surface and budget.',
+      ar: 'قارن الأحذية حسب مركزك ونوع الملعب وميزانيتك.',
     },
     to: '/basketball/shoe-finder',
   },
   {
     image: E.lameloChairB,
     category: { en: 'Programs', ar: 'البرامج' },
-    title: { en: 'One order. The whole program.', ar: 'طلب واحد. برنامج كامل.' },
+    title: { en: 'Club orders.', ar: 'طلبات الأندية.' },
     copy: {
       en: 'Uniforms, training, equipment and club supply organized as one basketball project.',
       ar: 'أطقم وتدريب ومعدات وتجهيز النادي ضمن مشروع كرة سلة واحد.',
@@ -71,8 +71,8 @@ export default function OurWorkPage(): ReactElement {
             <h1>{pick({ en: 'Basketball, seen closer.', ar: 'كرة السلة عن قرب.' })}</h1>
             <p>
               {pick({
-                en: 'Campaigns, product intelligence, custom work and the basketball culture around what we sell.',
-                ar: 'حملات ومعلومات منتجات وأعمال مخصصة وثقافة كرة السلة حول ما نقدمه.',
+                en: 'Explore team kits, basketball shoes and life off the court.',
+                ar: 'اكتشف أطقم الفرق وأحذية كرة السلة والحياة خارج الملعب.',
               })}
             </p>
           </div>
@@ -93,7 +93,6 @@ export default function OurWorkPage(): ReactElement {
               </div>
               <div className="story-card-meta">
                 <span>{pick(story.category)}</span>
-                <span>{pick({ en: 'Editorial reference', ar: 'مرجع بصري' })}</span>
               </div>
               <h2>{pick(story.title)}</h2>
               <p>{pick(story.copy)}</p>

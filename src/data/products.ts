@@ -166,8 +166,8 @@ const shababunaProducts = [
     sku: 'SHA-GAME-PRO',
     name: 'Shababuna Pro Game Set',
     description: {
-      en: 'Professional basketball jersey and pocket-free shorts engineered with an NBA-inspired performance fit. Available for single purchase and lower-priced team quantities.',
-      ar: 'طقم كرة سلة احترافي يتكون من سيريا وشورت بدون جيوب بقصة أداء مستوحاة من المقاسات الاحترافية. متوفر بالقطعة وبسعر أقل للكميات.',
+      en: 'Basketball jersey and pocket-free shorts. Team pricing available.',
+      ar: 'طقم كرة سلة يضم سيريا وشورت بدون جيوب. يتوفر بسعر خاص للفرق.',
     },
     category: 'clothing',
     subcategory: 'game-sets',
@@ -325,8 +325,8 @@ const shababunaProducts = [
     sku: 'SHA-HOOD-HVY',
     name: 'Shababuna Heavyweight Hoodie',
     description: {
-      en: 'Premium heavyweight hoodie available individually, wholesale and as a fully customized team product.',
-      ar: 'هودي ثقيل فاخر متوفر بالقطعة والجملة وكتصنيع مخصص كامل للفرق.',
+      en: 'Heavyweight hoodie sold individually or in bulk. Team customization available.',
+      ar: 'هودي ثقيل بالقطعة والجملة مع إمكانية التخصيص للفرق.',
     },
     category: 'clothing',
     subcategory: 'hoodies',
@@ -538,8 +538,8 @@ const shababunaProducts = [
       name,
       brand,
       description: {
-        en: `${brand} basketball footwear catalogue product. Final colourways, specifications and product media can be managed from the catalogue.`,
-        ar: `منتج أحذية كرة سلة من ${brand}. يمكن إدارة الألوان والمواصفات والصور النهائية من الكتالوج.`,
+        en: `${brand} basketball shoes.`,
+        ar: `أحذية كرة سلة من ${brand}.`,
       },
       category: 'footwear',
       subcategory,
@@ -792,8 +792,8 @@ const shababunaProducts = [
     sku: 'SHA-PAT-WOV',
     name: 'Custom Woven Team Patch',
     description: {
-      en: 'Premium woven patch for clubs, academies and branded apparel, produced from twenty pieces.',
-      ar: 'باتش منسوج فاخر للأندية والأكاديميات والملابس المخصصة، يبدأ من عشرين قطعة.',
+      en: 'Woven patch for clubs and academies. Minimum order of 20.',
+      ar: 'شارة منسوجة للأندية والأكاديميات. الحد الأدنى للطلب 20 قطعة.',
     },
     category: 'accessories',
     subcategory: 'stickers-patches',
@@ -902,7 +902,7 @@ const shababunaProducts = [
     sku: 'SHA-HOP-CMP',
     name: 'Competition Basketball Hoop System',
     description: {
-      en: 'Competition hoop system supplied by quotation. One unit minimum; shipping and installation are calculated separately.',
+      en: 'Competition hoop system. Minimum order of one. Shipping and installation quoted separately.',
       ar: 'منظومة سلة منافسات متوفرة بعرض سعر. الحد الأدنى وحدة واحدة، ويتم حساب الشحن والتركيب بشكل منفصل.',
     },
     category: 'equipment',
@@ -968,8 +968,8 @@ const shababunaProducts = [
     sku: 'SHA-CLK-24',
     name: '24-Second Shot Clock Set',
     description: {
-      en: 'Basketball shot-clock set supplied by quotation and prepared for future payment and shipping integration.',
-      ar: 'طقم ساعات 24 ثانية لكرة السلة متوفر بعرض سعر ومجهز للربط المستقبلي بالدفع والشحن.',
+      en: 'Basketball shot-clock set. Request a quote for pricing.',
+      ar: 'طقم ساعات 24 ثانية لكرة السلة متوفر بعرض سعر.',
     },
     category: 'equipment',
     subcategory: 'scoreboards-shot-clocks',

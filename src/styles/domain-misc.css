@@ -52,20 +52,21 @@
 
 #skip-link {
   position: fixed;
-  inset-inline-start: 50%;
-  inset-block-start: -60px;
-  transform: translateX(-50%);
+  inset-inline-start: 12px;
+  inset-block-start: 12px;
+  max-inline-size: calc(100% - 24px);
+  transform: translateY(calc(-100% - 24px));
   z-index: 2000;
   background: var(--black);
   color: var(--white);
   padding: 0.7em 1.4em;
   border-radius: var(--radius);
   font-weight: 700;
-  transition: inset-block-start 0.2s;
+  transition: transform 0.2s;
 }
 
 #skip-link:focus {
-  inset-block-start: 12px;
+  transform: none;
 }
 
 .tick-list {

@@ -49,12 +49,12 @@ export default function ShoeFinderPage(): ReactElement {
       <div className="bf-page">
         <header className="bf-hero bf-hero--editorial">
           <div className="bf-hero-copy">
-            <p className="bf-eyebrow">{pick({ en: 'Basketball intelligence', ar: 'ذكاء كرة السلة' })}</p>
+            <p className="bf-eyebrow">{pick({ en: 'Shoe finder', ar: 'دليل الأحذية' })}</p>
             <h1>{pick({ en: 'Find your next shoe.', ar: 'اعثر على حذائك القادم.' })}</h1>
             <p>
               {pick({
-                en: 'Tell us how you play. Only shoes with verified performance evidence enter the ranking — unknown data is excluded, never guessed.',
-                ar: 'حدد طريقة لعبك. لا يدخل الترتيب إلا الحذاء الذي عنده بيانات أداء موثقة — البيانات المجهولة تُستبعد ولا يتم تخمينها.',
+                en: 'Choose how you play. Results use verified shoe data.',
+                ar: 'حدد طريقة لعبك. تعتمد النتائج على بيانات الأحذية الموثّقة.',
               })}
             </p>
           </div>

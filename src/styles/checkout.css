@@ -238,7 +238,7 @@
 
 .gw-checkout--terminal .gw-checkout-inner {
   max-inline-size: 46rem;
-  padding-block: clamp(32px, 6vw, 72px);
+  padding-block: clamp(16px, 2.5vw, 32px);
 }
 
 .gw-checkout--terminal .order-confirmed {
