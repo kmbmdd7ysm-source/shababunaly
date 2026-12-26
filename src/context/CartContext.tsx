@@ -132,7 +132,9 @@ function reducer(state: CartItem[], action: CartAction): CartItem[] {
         line.key === action.key
           ? {
               ...line,
-              productRevision: action.offer.productRevision,
+              ...(action.offer.productRevision
+                ? { productRevision: action.offer.productRevision }
+                : {}),
               price: action.offer.price,
               quantity: action.offer.quantity,
               reservationAvailable: action.offer.preorder,
@@ -273,7 +275,11 @@ export function CartProvider({ children }: { children?: ReactNode }) {
           : undefined;
         dispatch({
           type: 'ADD',
-          item: { ...item, productRevision: publication?.revision, lineId: crypto.randomUUID() },
+          item: {
+            ...item,
+            ...(publication?.revision ? { productRevision: publication.revision } : {}),
+            lineId: crypto.randomUUID(),
+          },
         });
         trackEvent('add_to_cart', { item_id: item.id, item_type: item.type, value: item.price });
         if (openDrawer) setDrawerOpen(true);

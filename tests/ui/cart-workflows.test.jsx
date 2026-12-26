@@ -166,6 +166,7 @@ it('clamps pooled variants and wholesale minima, preserves the original line on 
   act(() => result.current.cart.addItem(pool, { openDrawer: false }));
   const first = result.current.cart.items[0];
   expect(first).toMatchObject({ quantity: 2 });
+  expect(first).not.toHaveProperty('productRevision');
   expect(result.current.cart.drawerOpen).toBe(false);
   act(() => result.current.cart.addItem({ ...pool, key: 'medium', minQuantity: 1 }));
   act(() => result.current.cart.addItem({ ...pool, quantity: 20 }));
@@ -214,6 +215,7 @@ it('accepts a lower live wholesale quantity and new price only after review', as
     offer: null,
     lineId: 'unchanged',
   });
+  expect(result.current.cart.items[0]).not.toHaveProperty('productRevision');
   expect(result.current.cart.subtotal).toBe(47);
   expect(page().getByRole('link', { name: 'Checkout' })).toHaveAttribute('href', '/checkout');
   expect(page().getByRole('button', { name: 'Add one' })).toBeDisabled();
