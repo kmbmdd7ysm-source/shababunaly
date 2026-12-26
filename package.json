@@ -140,7 +140,7 @@
     "globals": "16.5.0",
     "istanbul-lib-coverage": "3.2.2",
     "istanbul-lib-instrument": "6.0.3",
-    "jsdom": "26.1.0",
+    "jsdom": "27.4.0",
     "lighthouse": "13.9.1",
     "micromatch": "file:vendor/micromatch",
     "playwright": "1.61.1",

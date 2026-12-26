@@ -15,7 +15,7 @@
     "eslint-plugin-unicorn": "61.0.2",
     "vitest": "5.0.3",
     "@vitest/coverage-v8": "5.0.3",
-    "jsdom": "26.1.0",
+    "jsdom": "27.4.0",
     "@testing-library/react": "16.3.0",
     "@testing-library/user-event": "14.6.1",
     "@testing-library/jest-dom": "6.9.1",

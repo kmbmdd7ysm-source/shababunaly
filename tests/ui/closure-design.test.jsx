@@ -124,7 +124,7 @@ describe('Production layer controls', () => {
     expect(order()).toEqual(['Sponsor', 'Number']);
     click('Move up');
     expect(order()).toEqual(['Number', 'Sponsor']);
-    click(/Number number/);
+    click(/^●\s*Number\s*number$/);
     fireEvent.keyDown(button('Sponsor'), { key: 'Tab' });
     expect(screen.getByLabelText('Content')).toHaveValue('08');
     click('Hide');
@@ -135,7 +135,7 @@ describe('Production layer controls', () => {
     tab('front');
     expect(button('Front number')).toHaveTextContent('08');
     tab('side');
-    click(/○ Number/);
+    click(/^○\s*Number\s*number$/);
     click('Show');
     expect(order()).toEqual(['Number', 'Sponsor']);
     expect(button('Number')).toHaveTextContent('08');
@@ -314,7 +314,7 @@ describe('Design workflow navigation', () => {
   it('keeps the current family, print colors, and roster while going back through the garment picker', () => {
     studio();
     click('Gamewear');
-    click(/Min 10 Game Jersey/);
+    click(/^Min 10\s*Game Jersey$/);
     click('Continue to Design');
     change('Secondary', '#fafa12');
     change('Pattern', 'split');
@@ -326,7 +326,7 @@ describe('Design workflow navigation', () => {
     expect(screen.getByLabelText('Secondary')).toHaveValue('#fafa12');
     backFrom('Build the visual direction');
     backFrom('Concept 3D stage');
-    expect(button(/Min 10 Game Jersey/)).toHaveClass('is-active');
+    expect(button(/^Min 10\s*Game Jersey$/)).toHaveClass('is-active');
     click('All families');
     click('Training');
     click(/Practice Set/);
@@ -825,7 +825,7 @@ describe('Artwork in the design and review steps', () => {
     expect(screen.getByText(/SVG files are not accepted/)).toBeVisible();
     step('Product');
     click('Gamewear');
-    click(/Min 10 Game Jersey/);
+    click(/^Min 10\s*Game Jersey$/);
     click('Continue to Design');
     expect(screen.queryByText(/SVG files are not accepted/)).toBeNull();
     await act(async () => {
