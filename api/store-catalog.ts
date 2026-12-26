@@ -1,6 +1,6 @@
 import { getPaymentAdapter } from './payments/registry.js';
 import { artworkReady } from './_store-artwork.js';
-import { publication } from '../src/utils/centerVisionCatalog.js';
+import { publication } from './_catalog-publication.js';
 import { products } from './_store-products.js';
 import { applyApiHeaders } from './_request-security.js';
 import { configured, object, store, type Request, type Response } from './_store.js';

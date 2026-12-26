@@ -677,7 +677,16 @@ test('signed catalog lookup only returns approved merchandising fields and light
       ],
     },
     { revision: 'wrong', variants: [] },
-    { revision, variants: [bad] },
+    ...[
+      bad,
+      { ...currentPublication, product: { ...currentPublication.product, category: 'unknown' } },
+      { ...currentPublication, product: { ...currentPublication.product, stage: 'DRAFT' } },
+      {
+        ...currentPublication,
+        product: { ...currentPublication.product, name: { en: 'Shoe', ar: 'English' } },
+      },
+      { ...currentPublication, product: { ...currentPublication.product, brand: null } },
+    ].map((variant) => ({ revision, variants: [variant] })),
   ];
   const calls = isolate(t, isolatedStore, ({ path }) =>
     path.endsWith('/catalog-revision')
@@ -695,7 +704,7 @@ test('signed catalog lookup only returns approved merchandising fields and light
   assert.equal(calls[1].init.body, '{}');
   for (let i = 0; i < 2; i++) assert.equal((await get({ revision: '1' })).code, 503);
   assert.equal((await get()).data.revision, undefined);
-  assert.equal((await get()).code, 503);
+  for (let i = 0; i < 5; i++) assert.equal((await get()).code, 503);
 });
 
 test('a dynamic checkout sends identity, exact expected cents and revision to the locked pricing operation and allows replay without pre-fetching a new listing', async (t) => {
