@@ -625,3 +625,148 @@ test('only the original tab and scope can restore a valid checkout snapshot', as
   sessionStorage.clear();
   assert.notEqual(browserContext(), guest);
 });
+
+const currentPublication = {
+  slug: 'court-shirt',
+  sku: 'SH-COURT-L',
+  product: {
+    id: 'cv-SH-PRD-2026',
+    revision: 11,
+    name: { en: 'Court shirt', ar: 'قميص الملعب' },
+    description: { en: 'Training jersey', ar: 'قميص التمرين' },
+    category: 'clothing',
+    subcategory: 'practice-jerseys',
+    brand: 'Shababuna',
+    image: '/images/products/court.webp',
+  },
+  size: 'L',
+  color: 'Black',
+  colorHex: '#000000',
+  colorName: { en: 'Black', ar: 'أسود' },
+  available: 4,
+  preorder: false,
+  price: 69.99,
+  minimum: null,
+  wholesale: null,
+};
+
+test('signed catalog lookup only returns approved merchandising fields and lightweight committed revisions', async (t) => {
+  const revision = 'a'.repeat(64);
+  const bad = {
+    ...currentPublication,
+    product: { ...currentPublication.product, image: '/private/account.webp' },
+  };
+  const revisions = [revision, 123, 'bad'];
+  const rows = [
+    {
+      revision,
+      variants: [
+        {
+          ...currentPublication,
+          cost: 25,
+          attributes: { bank: 'private' },
+          warehouse: 'internal',
+          colorName: { ...currentPublication.colorName, private: true },
+          product: {
+            ...currentPublication.product,
+            cost: 25,
+            orders: ['private'],
+            name: { ...currentPublication.product.name, private: true },
+          },
+        },
+      ],
+    },
+    { revision: 'wrong', variants: [] },
+    { revision, variants: [bad] },
+  ];
+  const calls = isolate(t, isolatedStore, ({ path }) =>
+    path.endsWith('/catalog-revision')
+      ? Response.json({ version: 1, revision: revisions.shift(), variants: [bad] })
+      : Response.json({ version: 1, ...rows.shift() }),
+  );
+  const get = (query = {}) => invoke(catalog, { method: 'GET', query });
+  const live = await get();
+  assert.equal(live.code, 200);
+  assert.deepEqual(live.data.variants, [currentPublication]);
+  assert.equal(live.data.revision, revision);
+  const probe = await get({ revision: '1' });
+  assert.equal(probe.headers['cache-control'], 'no-store');
+  assert.deepEqual(probe.data, { ok: true, revision });
+  assert.equal(calls[1].init.body, '{}');
+  for (let i = 0; i < 2; i++) assert.equal((await get({ revision: '1' })).code, 503);
+  assert.equal((await get()).data.revision, undefined);
+  assert.equal((await get()).code, 503);
+});
+
+test('a dynamic checkout sends identity, exact expected cents and revision to the locked pricing operation and allows replay without pre-fetching a new listing', async (t) => {
+  const { sku, slug, product: published } = currentPublication;
+  const dynamic = {
+    ...item,
+    productId: published.id,
+    productRevision: published.revision,
+    slug,
+    variantId: published.id + ':' + sku,
+    quantity: 1,
+    priceMinor: 6999,
+    preorder: false,
+  };
+  const body = {
+    ...request,
+    items: [dynamic],
+    paymentMethod: 'cash',
+    shipping: { ...shipping, paymentPlan: 'full' },
+  };
+  const posted = {
+    ...row,
+    order_items: [{ sku, quantity: 1, unit_price: 69.99, line_total: 69.99 }],
+    payment_method: 'cash',
+    order_status: 'received',
+  };
+  const responses = [
+    reply(posted),
+    reply(posted, true),
+    new Response(null, { status: 409 }),
+    new Response(null, { status: 503 }),
+  ];
+  const calls = isolate(t, isolatedStore, ({ path }) =>
+    path.endsWith('/checkout') ? responses.shift() : undefined,
+  );
+  for (const patch of [
+    { productId: 1 },
+    { productId: 'cv-..:' },
+    { slug: null },
+    { slug: 'x'.repeat(161) },
+    { slug: '../secret' },
+    { variantId: null },
+    { variantId: 'cv-other:' + sku },
+    { productRevision: 0 },
+    { productRevision: '1' },
+    { variantId: published.id + ':BAD SKU' },
+    { slug: product.slug },
+    { variantId: published.id + ':' + product.skus[0] },
+  ]) {
+    await assert.rejects(
+      createNativeOrder(guest, { ...body, items: [{ ...dynamic, ...patch }] }),
+      /invalid_product/,
+    );
+  }
+  assert.equal(calls.length, 0);
+  const post = (items) => createNativeOrder(guest, { ...body, items });
+  assert.equal((await post(body.items)).duplicate, false);
+  assert.equal((await post(body.items)).duplicate, true);
+  assert.equal(calls[0].init.body, calls[1].init.body);
+  assert.deepEqual(JSON.parse(calls[0].init.body).items, [
+    {
+      sku,
+      slug,
+      productId: published.id,
+      productRevision: 11,
+      quantity: 1,
+      mode: 'retail',
+      priceMinor: 6999,
+      preorder: false,
+    },
+  ]);
+  await assert.rejects(post([{ ...dynamic, priceMinor: 1 }]), /order_conflict/);
+  await assert.rejects(post(body.items), /store_unavailable/);
+});

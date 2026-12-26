@@ -578,6 +578,8 @@ export default function CheckoutPage(): ReactElement {
             id: item.id,
             type: item.type,
             sku: item.sku,
+            slug: item.slug,
+            productRevision: item.productRevision,
             variantKey: item.key,
             size: String(item.size || ''),
             color: String(item.color || ''),

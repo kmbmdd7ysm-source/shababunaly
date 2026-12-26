@@ -1,7 +1,7 @@
 import type { ReactElement } from 'react';
 import { useLanguage } from '../../context/LanguageContext';
 import { useCommerce } from '../../context/CommerceContext';
-import { categories } from '../../data/categories.js';
+import { categories, findSubcategoryAnywhere } from '../../data/categories.js';
 import { useCatalog, type CatalogProduct } from '../../context/CatalogContext';
 import ColorSwatch from '../common/ColorSwatch';
 
@@ -30,7 +30,11 @@ export default function Filters({
 }): ReactElement {
   const catalog = useCatalog();
   const allSizes = (catalog.allSizes || []) as string[];
-  const allColors = (catalog.allColors || []) as Array<{ key: string; hex?: string; name?: { en?: string; ar?: string } }>;
+  const allColors = (catalog.allColors || []) as Array<{
+    key: string;
+    hex?: string;
+    name?: { en?: string; ar?: string };
+  }>;
   const allBrands = (catalog.allBrands || []) as string[];
   const allProductTypes = (catalog.allProductTypes || []) as string[];
   const { t, pick } = useLanguage();
@@ -173,7 +177,7 @@ export default function Filters({
                     checked={(filters.productTypes || []).includes(type)}
                     onChange={() => toggleArray('productTypes', type)}
                   />
-                  <span>{type}</span>
+                  <span>{pick(findSubcategoryAnywhere(type)?.name || type)}</span>
                 </label>
               ))}
           </div>

@@ -17,6 +17,7 @@ import ProductCard from '../components/shop/ProductCard';
 import { useCatalog } from '../context/CatalogContext';
 import { getCategory, getSubcategory } from '../data/categories';
 import { getSizeGuide } from '../data/sizeGuide';
+import LoadingScreen from '../components/common/LoadingScreen';
 import NotFoundPage from './NotFoundPage';
 import MediaLightbox from '../components/media/MediaLightbox';
 import { useCompare } from '../context/CompareContext';
@@ -72,7 +73,14 @@ const asFeatureList = (product: CatalogProduct | undefined, lang: string): strin
 
 export default function ProductPage(): ReactElement {
   const { slug } = useParams();
-  const { getProduct, relatedProducts, isLowStock, capabilities } = useCatalog();
+  const {
+    getProduct,
+    relatedProducts,
+    isLowStock,
+    capabilities,
+    status: catalogStatus,
+    error: catalogError,
+  } = useCatalog();
   const [searchParams, setSearchParams] = useSearchParams();
   const { t, pick, lang } = useLanguage();
   const productCopy = (t.product || {}) as Record<string, string>;
@@ -116,7 +124,7 @@ export default function ProductPage(): ReactElement {
     setActiveImg(0);
     setError('');
     // eslint-disable-next-line react-hooks/exhaustive-deps -- intentional dependency scope
-  }, [slug]);
+  }, [slug, product?.id, product?.revision]);
 
   /* Verified photography and a concept plate need different stage treatments:
      a photograph shot on white should read as a print laid on the stage, a
@@ -138,7 +146,8 @@ export default function ProductPage(): ReactElement {
       .filter((src, index, list) => list.indexOf(src) === index);
   }, [product, color]);
 
-  if (!product) return <NotFoundPage />;
+  if (!product)
+    return catalogStatus === 'static' && !catalogError ? <LoadingScreen /> : <NotFoundPage />;
 
   const colors = asColors(product);
   const sizes = asSizes(product);

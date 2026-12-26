@@ -17,6 +17,7 @@ import {
 } from '../data/products.ts';
 
 import { spaldingOfficialProducts } from '../data/spaldingOfficialProducts.ts';
+import { publishedProducts } from '../utils/centerVisionCatalog';
 import { getRelatedProducts } from '../utils/relatedProducts.ts';
 import {
   hasRealProductMedia,
@@ -32,6 +33,7 @@ type LocaleText = { en?: string; ar?: string } | string | null | undefined;
 
 export type CatalogProduct = Record<string, unknown> & {
   id: string;
+  revision?: number;
   slug?: string | undefined;
   price?: number | undefined;
   compareAt?: number | null | undefined;
@@ -153,7 +155,8 @@ export type CatalogContextValue = {
 };
 
 const CatalogContext = createContext<CatalogContextValue | null>(null);
-const REFRESH_MS = 5 * 60 * 1000;
+const LEGACY_REFRESH_MS = 5 * 60 * 1000;
+const REVISION_INTERVAL_MS = 2500;
 const BASE_PRODUCTS: CatalogProduct[] = [
   ...(staticProducts as unknown as readonly CatalogProduct[]),
   ...(spaldingOfficialProducts as unknown as readonly CatalogProduct[]),
@@ -322,8 +325,8 @@ function overlayProduct(product: CatalogProduct, rows: CatalogRow[]): CatalogPro
           en: String(data.nameEn || asRecord(product.name).en || product.name || ''),
           ar: String(
             data.nameAr ||
-              data.nameEn ||
               asRecord(product.name).ar ||
+              data.nameEn ||
               asRecord(product.name).en ||
               product.name ||
               '',
@@ -336,8 +339,8 @@ function overlayProduct(product: CatalogProduct, rows: CatalogRow[]): CatalogPro
           en: String(data.descriptionEn || asRecord(product.description).en || ''),
           ar: String(
             data.descriptionAr ||
-              data.descriptionEn ||
               asRecord(product.description).ar ||
+              data.descriptionEn ||
               asRecord(product.description).en ||
               '',
           ),
@@ -561,7 +564,7 @@ function mergeMarketplaceProducts(
   return merged;
 }
 
-// Match only products with reviewed local media and an explicit online listing.
+// Only explicit listings with approved public media can join the curated assortment.
 // No SKU or inventory is inferred from a third-party product name.
 export function storeProducts(base: CatalogProduct[], feed: unknown[]): CatalogProduct[] {
   const records = new Map<string, Record<string, unknown>>();
@@ -587,7 +590,8 @@ export function storeProducts(base: CatalogProduct[], feed: unknown[]): CatalogP
     if (records.has(key)) throw new Error('duplicate_variant');
     records.set(key, row);
   }
-  return base.flatMap((product): CatalogProduct[] => {
+  const assortment = [...base, ...publishedProducts(base, records.values())];
+  return assortment.flatMap((product): CatalogProduct[] => {
     // A reviewed merchant identity replaces the historical colour pool only
     // for exact SKU + size + colour matches. Unmapped sizes stay unavailable.
     const shared = product.legacyLha === true;
@@ -727,6 +731,8 @@ export function CatalogProvider({ children }: { children?: ReactNode }) {
   const [updatedAt, setUpdatedAt] = useState<string | null>(null);
   const published = useRef<CatalogProduct[] | null>(null);
   const revision = useRef(0);
+  const release = useRef('');
+  const retryNeeded = useRef(false);
   const marketplaceProductsRef = useRef<CatalogProduct[]>([]);
 
   const refresh = useCallback(
@@ -747,6 +753,8 @@ export function CatalogProvider({ children }: { children?: ReactNode }) {
         const content = readEdition(result.site);
         setEdition((previous) => (previous.revision >= content.revision ? previous : content));
         setCapabilities(releaseControls(result.capabilities));
+        release.current = typeof result.revision === 'string' ? result.revision : '';
+        retryNeeded.current = false;
         published.current = merged;
         const withMarketplace = mergeMarketplaceProducts(merged, marketplaceProductsRef.current);
         setSourceProducts(withMarketplace);
@@ -758,6 +766,7 @@ export function CatalogProvider({ children }: { children?: ReactNode }) {
         );
       } catch (nextError) {
         if (current !== revision.current) return published.current ?? SAFE_FALLBACK_PRODUCTS;
+        retryNeeded.current = true;
         // During an outage retain the last confirmed assortment, including an empty one.
         const browsing =
           published.current?.map(failClosedTrackedInventory) ?? SAFE_FALLBACK_PRODUCTS;
@@ -822,13 +831,38 @@ export function CatalogProvider({ children }: { children?: ReactNode }) {
     let cancelled = false;
     let timer: number | undefined;
     let idleId = 0;
-    const start = () => {
+    // Revision-capable releases only fetch a complete assortment after a
+    // change. Serialize probes, ignore stale responses and back off on failure.
+    let backoff = REVISION_INTERVAL_MS;
+    const check = async () => {
       if (cancelled) return;
-      void refresh({ quiet: true });
-      timer = window.setInterval(() => {
-        if (document.visibilityState === 'visible') void refresh({ quiet: true });
-      }, REFRESH_MS);
+      if (document.visibilityState === 'visible') {
+        const generation = revision.current;
+        try {
+          let reload = retryNeeded.current || !release.current;
+          if (!reload) {
+            const probe = await fetch('/api/store-catalog?revision=1', {
+              cache: 'no-store',
+              signal: AbortSignal.timeout(4000),
+            });
+            if (!probe.ok) throw new Error('catalog_unavailable');
+            const next = await probe.json();
+            if (typeof next.revision !== 'string') throw new Error('invalid_revision');
+            reload = next.revision !== release.current;
+          }
+          if (reload && !cancelled && generation === revision.current)
+            await refresh({ quiet: true });
+          backoff = retryNeeded.current ? Math.min(backoff * 2, 60000) : REVISION_INTERVAL_MS;
+        } catch {
+          backoff = Math.min(backoff * 2, 60000);
+        }
+      }
+      if (!cancelled) {
+        const legacy = published.current && !release.current && !retryNeeded.current;
+        timer = window.setTimeout(start, legacy ? LEGACY_REFRESH_MS : backoff);
+      }
     };
+    const start = () => void check();
     if (/^\/(products|checkout|cart)(\/|$)/.test(window.location.pathname)) start();
     else if (typeof window.requestIdleCallback === 'function')
       idleId = window.requestIdleCallback(start, { timeout: 1800 });
@@ -837,10 +871,7 @@ export function CatalogProvider({ children }: { children?: ReactNode }) {
       cancelled = true;
       if (typeof window.cancelIdleCallback === 'function' && idleId)
         window.cancelIdleCallback(idleId);
-      if (timer != null) {
-        window.clearTimeout(timer);
-        window.clearInterval(timer);
-      }
+      if (timer != null) window.clearTimeout(timer);
     };
   }, [refresh]);
 

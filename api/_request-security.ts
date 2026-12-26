@@ -1,4 +1,5 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
+import { blobStoreConfigured, readBlobJson, writeBlobJson } from './_blob-store.js';
 import { isSecureDatabaseBase } from './_supabase-admin.js';
 
 export type ApiRequest = {
@@ -55,6 +56,63 @@ export function applyApiHeaders(res: ApiResponse): void {
   res.setHeader('Referrer-Policy', 'no-referrer');
   res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), usb=()');
   res.setHeader('X-Frame-Options', 'DENY');
+}
+
+// Native storefronts without a Supabase RPC use the existing private store.
+// Keep the same fixed windows as consume_edge_rate_limit. Bound the number of
+// keys, discard expired windows and never persist the address or user agent.
+async function countDiagnostics(
+  subjectHash: string,
+  limit: number,
+  windowMs: number,
+  report: Record<string, unknown>,
+) {
+  const path = 'security/client-error/' + subjectHash.slice(0, 3) + '.json';
+  const { value, etag } = await readBlobJson<{ window: number; counts: Record<string, number> }>(
+    path,
+  );
+  const window = Math.floor(Date.now() / windowMs);
+  if (
+    value &&
+    (!etag ||
+      !Number.isSafeInteger(value.window) ||
+      value.window > window ||
+      !value.counts ||
+      typeof value.counts !== 'object' ||
+      Array.isArray(value.counts))
+  )
+    throw new Error('invalid_counter');
+  const counts = value?.window === window ? value.counts : {};
+  const count = counts[subjectHash] ?? 0;
+  if (
+    !Number.isSafeInteger(count) ||
+    count < 0 ||
+    count >= limit ||
+    (count === 0 && Object.keys(counts).length >= 256)
+  )
+    return false;
+  counts[subjectHash] = count + 1;
+  // Keep one anonymous signal per shard when no event sink is available.
+  // The only possible values come from these two fixed lists.
+  const kind =
+    ['TypeError', 'RangeError', 'SyntaxError', 'ReferenceError', 'NetworkError'].find(
+      (name) => name === report.name,
+    ) || 'Error';
+  const route = typeof report.path === 'string' ? report.path : '';
+  const area = /^\/(shop|products|search|cart|checkout)(?:\/|[?#]|$)/.exec(route)?.[1] || 'other';
+  try {
+    await writeBlobJson(
+      path,
+      { window, counts, lastSignal: { kind, area } },
+      { ifMatch: etag, allowOverwrite: !!value },
+    );
+    return true;
+  } catch (error) {
+    // A competing conditional write owns this attempt. Never grant a report
+    // that did not reserve its place in the durable counter.
+    if ([409, 412].includes((error as { status: number }).status)) return false;
+    throw error;
+  }
 }
 
 async function consumeDurableLimit({
@@ -166,10 +224,17 @@ export async function guardPublicRequest(
     return false;
   }
 
+  const nativeDiagnostics =
+    bucket === 'client-error' &&
+    !process.env.SUPABASE_URL &&
+    !process.env.SUPABASE_SERVICE_ROLE_KEY &&
+    blobStoreConfigured();
+  const storeSecret = process.env.SHABABUNA_STORE_SECRET?.trim() || '';
   const salt = clean(
     process.env.EDGE_RATE_LIMIT_SALT ||
       process.env.CRON_SECRET ||
       process.env.SUPABASE_SERVICE_ROLE_KEY ||
+      (nativeDiagnostics && storeSecret.length >= 32 && storeSecret) ||
       (allowEphemeralFallback ? process.env.TURNSTILE_SECRET_KEY : ''),
     5000,
   );
@@ -192,12 +257,14 @@ export async function guardPublicRequest(
     return true;
   }
   try {
-    const allowed = await consumeDurableLimit({
-      bucket: clean(bucket, 80),
-      subjectHash,
-      limit,
-      windowSeconds: Math.max(1, Math.ceil(windowMs / 1000)),
-    });
+    const allowed = nativeDiagnostics
+      ? await countDiagnostics(subjectHash, limit, windowMs, body)
+      : await consumeDurableLimit({
+          bucket: clean(bucket, 80),
+          subjectHash,
+          limit,
+          windowSeconds: Math.max(1, Math.ceil(windowMs / 1000)),
+        });
     if (allowed === false) {
       res.setHeader('Retry-After', String(Math.max(1, Math.ceil(windowMs / 1000))));
       res.status(429).json({ ok: false, error: 'rate_limited' });

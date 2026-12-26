@@ -1,5 +1,6 @@
 import { getPaymentAdapter } from './payments/registry.js';
 import { artworkReady } from './_store-artwork.js';
+import { publication } from '../src/utils/centerVisionCatalog.js';
 import { products } from './_store-products.js';
 import { applyApiHeaders } from './_request-security.js';
 import { configured, object, store, type Request, type Response } from './_store.js';
@@ -13,14 +14,52 @@ const bankKinds = (value: unknown): string[] =>
       )
     : [];
 
+const offerFields = [
+  'sku',
+  'slug',
+  'size',
+  'color',
+  'price',
+  'retailPrice',
+  'preorder',
+  'available',
+  'minimum',
+  'wholesale',
+  'quoteOnly',
+  'displayOnly',
+  'sharedStock',
+  'merchantVariant',
+];
+const revisionPattern = /^[a-f0-9]{64}$/;
+
+function publicOffer(raw: unknown) {
+  const source = object(raw);
+  const offer = Object.fromEntries(
+    Object.entries(source).filter(
+      ([key, value]) =>
+        offerFields.includes(key) &&
+        (value === null || ['string', 'boolean', 'number'].includes(typeof value)),
+    ),
+  );
+  return source.product === undefined ? offer : { ...offer, ...publication(source) };
+}
+
 export default async function handler(req: Request, res: Response) {
   applyApiHeaders(res);
   res.setHeader('Cache-Control', 'no-store');
   if (req.method !== 'GET') return res.status(405).json({ ok: false });
   if (!configured()) return res.status(200).json({ ok: false, configured: false });
   try {
+    if (req.query?.revision === '1') {
+      const { revision } = await store('catalog-revision', {});
+      if (typeof revision !== 'string' || !revisionPattern.test(revision))
+        throw new Error('invalid_revision');
+      return res.status(200).json({ ok: true, revision });
+    }
     const reference = products.flatMap((p) => p.skus);
-    const { variants, policy, capabilities, site } = await store('catalog', { reference });
+    const { variants, policy, capabilities, site, revision } = await store('catalog', {
+      reference,
+    });
     const flags = object(capabilities);
     const onlineMethods =
       flags.onlinePayment === true &&
@@ -34,7 +73,9 @@ export default async function handler(req: Request, res: Response) {
     if (!Array.isArray(variants)) throw new Error('invalid_catalog');
     return res.status(200).json({
       ok: true,
-      variants,
+      variants: variants.map(publicOffer),
+      revision:
+        typeof revision === 'string' && revisionPattern.test(revision) ? revision : undefined,
       policy,
       capabilities: {
         // Only eligibility is public. Transfer instructions belong to verified orders.

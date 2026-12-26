@@ -77,7 +77,7 @@ export default function ProductCard({
   const soldOut = availability === 'OUT_OF_STOCK' && !reservationAvailable && p.quoteOnly !== true;
   const low = isLowStock(p) && p.inventoryVerified === true;
   const availabilityCopy = availabilityLabel(availability, lang === 'ar' ? 'ar' : 'en');
-  const to = `/products/${String(p.slug || '')}${displayColor ? `?color=${displayColor}` : ''}`;
+  const to = `/products/${String(p.slug || '')}${displayColor ? `?color=${encodeURIComponent(displayColor)}` : ''}`;
   const selectedColor = (p.colors || []).find((color) => color.key === displayColor);
   const image = selectedColor?.image || p.image;
   const action = getCompareAction(p);
