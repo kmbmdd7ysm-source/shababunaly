@@ -25,8 +25,6 @@ import '../styles/design/phase2-commerce.css';
 const asProductLike = (product: unknown): ProductLike => (product || {}) as ProductLike;
 const numberOrNull = (value: unknown): number | null =>
   value === '' || value == null || Number.isNaN(Number(value)) ? null : Number(value);
-const nameEn = (name: CatalogProduct['name']): string =>
-  name && typeof name === 'object' ? String(name.en || '') : String(name || '');
 
 export default function ShopPage(): ReactElement {
   const { category, subcategory } = useParams();
@@ -211,6 +209,7 @@ export default function ShopPage(): ReactElement {
           ...localizedValues(product.description),
           product.brand,
           product.productType,
+          ...(product.variants || []).map((variant) => variant.sku),
         ]
           .join(' ')
           .toLowerCase();
@@ -223,9 +222,9 @@ export default function ShopPage(): ReactElement {
     else if (sort === 'price-desc')
       list = [...list].sort((a, b) => Number(b.price || 0) - Number(a.price || 0));
     else if (sort === 'name-asc')
-      list = [...list].sort((a, b) => nameEn(a.name).localeCompare(nameEn(b.name)));
+      list = [...list].sort((a, b) => pick(a.name).localeCompare(pick(b.name), lang));
     else if (sort === 'name-desc')
-      list = [...list].sort((a, b) => nameEn(b.name).localeCompare(nameEn(a.name)));
+      list = [...list].sort((a, b) => pick(b.name).localeCompare(pick(a.name), lang));
     else if (sort === 'newest')
       list = [...list].sort((a, b) => Number(b.newArrival) - Number(a.newArrival));
     else
@@ -234,7 +233,7 @@ export default function ShopPage(): ReactElement {
           Number(b.featured) - Number(a.featured) || Number(b.bestSeller) - Number(a.bestSeller),
       );
     return list;
-  }, [baseProducts, filters, sort]);
+  }, [baseProducts, filters, sort, pick, lang]);
 
   useEffect(() => {
     if (!drawerOpen) return undefined;
@@ -468,20 +467,21 @@ export default function ShopPage(): ReactElement {
         ) : (
           <EmptyState
             message={
-              category === 'ready-to-ship'
+              baseProducts.length === 0 && category === 'ready-to-ship'
                 ? pick({
                     en: 'No verified ready-to-ship stock right now.',
                     ar: 'لا يوجد مخزون موثق للتسليم الفوري حالياً.',
                   })
-                : shopCopy.empty || pick({ en: 'No products found.', ar: 'لا توجد منتجات.' })
+                : (baseProducts.length && shopCopy.empty) ||
+                  pick({ en: 'No products found.', ar: 'لا توجد منتجات.' })
             }
             hint={
-              category === 'ready-to-ship'
+              baseProducts.length === 0 && category === 'ready-to-ship'
                 ? pick({
                     en: 'This collection only shows physically verified stock.',
                     ar: 'هذه المجموعة تعرض فقط المخزون الموثق فعلياً.',
                   })
-                : shopCopy.emptyHint || ''
+                : (baseProducts.length && shopCopy.emptyHint) || ''
             }
             action={{
               label: pick({ en: 'Shop all', ar: 'تسوق الكل' }),

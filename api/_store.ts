@@ -70,6 +70,7 @@ export async function store(
     | 'order'
     | 'history'
     | 'catalog'
+    | 'catalog-revision'
     | 'inquiry'
     | 'provider-event'
     | 'provider-intent',

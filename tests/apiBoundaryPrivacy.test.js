@@ -295,3 +295,126 @@ test('a statusless service outage cannot be mistaken for an approved staff reque
   assert.equal(failed.data.ok, false);
   assert.ok(!('users' in failed.data));
 });
+
+test('the native store counts reports privately and shares the same 20 per minute limit across instances', async (t) => {
+  const headers = { 'user-agent': 'private-browser', 'x-real-ip': '192.0.2.40' };
+  const body = { message: 'Phone +218 910000000 token=private', path: '/checkout?secret=value' };
+  let state,
+    version = 0;
+  t.mock.method(Date, 'now', () => 60000);
+  const calls = isolate(
+    t,
+    {
+      NODE_ENV: 'production',
+      BLOB_READ_WRITE_TOKEN: 'vercel_blob_rw_unit_fixture',
+      SHABABUNA_STORE_SECRET: 'private-only'.repeat(4),
+      ERROR_MONITORING_INGEST_URL: 'https://monitor.invalid/report',
+    },
+    ({ method, init, host, url }) => {
+      if (host === 'monitor.invalid') return new Response(null, { status: 204 });
+      if (method === 'GET') {
+        assert.equal(host, 'unit.private.blob.vercel-storage.com');
+        return state
+          ? Response.json(state, { headers: { etag: String(version) } })
+          : new Response(null, { status: 404 });
+      }
+      assert.equal(method, 'PUT');
+      assert.equal(host, 'vercel.com');
+      assert.equal(init.headers['x-vercel-blob-access'], 'private');
+      assert.equal(init.headers['x-allow-overwrite'], state ? '1' : '0');
+      assert.equal(init.headers['x-if-match'], state ? String(version) : undefined);
+      assert.match(url.searchParams.get('pathname'), /^security\/client-error\/[a-f0-9]{3}\.json$/);
+      state = JSON.parse(init.body);
+      return Response.json({ etag: String(++version) });
+    },
+  );
+  for (let n = 0; n < 20; n++)
+    assert.equal((await invoke(clientError, { headers, body })).code, 202);
+  const denied = await invoke(clientError, { headers, body });
+  assert.equal(denied.code, 429);
+  assert.equal(denied.headers['retry-after'], '60');
+  assert.equal(version, 20);
+  assert.equal(calls.filter((c) => c.host === 'monitor.invalid').length, 20);
+  for (const call of calls)
+    assert.doesNotMatch(
+      call.url.href + (call.init.body || ''),
+      /private-browser|192\.0\.2|private-only|token=private|910000000|secret=value/,
+    );
+  Date.now.mock.mockImplementation(() => 120000);
+  assert.equal((await invoke(clientError, { headers, body })).code, 202);
+  assert.deepEqual(Object.values(state.counts), [1]);
+});
+
+test('native reporting fails closed on storage failure or corrupted counters, and rejects write races', async (t) => {
+  let get;
+  let failure = 412;
+  const calls = isolate(
+    t,
+    {
+      NODE_ENV: 'production',
+      BLOB_READ_WRITE_TOKEN: 'vercel_blob_rw_unit_fixture',
+      SHABABUNA_STORE_SECRET: 'private-only'.repeat(4),
+    },
+    ({ method }) => (method === 'GET' ? get : new Response(null, { status: failure })),
+  );
+  for (const invalid of [
+    new Response(null, { status: 502 }),
+    Response.json({ window: 0, counts: {} }),
+    Response.json({}, { headers: { etag: '1' } }),
+  ]) {
+    get = invalid;
+    assert.equal((await invoke(clientError)).code, 503);
+  }
+  get = new Response(null, { status: 404 });
+  for (const status of [409, 412, 500]) {
+    failure = status;
+    assert.equal((await invoke(clientError)).code, status === 500 ? 503 : 429);
+  }
+  const count = calls.length;
+  process.env.SUPABASE_URL = 'https://partial.invalid';
+  assert.equal((await invoke(clientError)).code, 503);
+  delete process.env.SUPABASE_URL;
+  process.env.SHABABUNA_STORE_SECRET = 'short';
+  assert.equal((await invoke(clientError)).code, 503);
+  assert.equal(calls.length, count);
+});
+
+test('native monitoring retains only an allowlisted event classification when no destination accepts the report', async (t) => {
+  const warning = t.mock.method(console, 'warn', () => {});
+  isolate(
+    t,
+    {
+      NODE_ENV: 'production',
+      BLOB_READ_WRITE_TOKEN: 'vercel_blob_rw_unit_fixture',
+      SHABABUNA_STORE_SECRET: 'private-only'.repeat(4),
+    },
+    ({ method }) =>
+      method === 'GET'
+        ? new Response(null, { status: 404 })
+        : method === 'PUT'
+          ? Response.json({ etag: '1' })
+          : new Response(null, { status: 502 }),
+  );
+  const body = {
+    path: '/checkout/private?token=private',
+    name: 'TypeError',
+    message: 'secret content',
+  };
+  assert.equal((await invoke(clientError, { body })).code, 202);
+  process.env.ERROR_MONITORING_INGEST_URL = 'https://monitor.invalid/offline';
+  assert.equal(
+    (
+      await invoke(clientError, {
+        body: { ...body, name: 'User private', path: '/private/address' },
+      })
+    ).code,
+    202,
+  );
+  assert.deepEqual(
+    warning.mock.calls.map((c) => c.arguments),
+    [
+      ['browser_diagnostic', { kind: 'TypeError', area: 'checkout' }],
+      ['browser_diagnostic', { kind: 'Error', area: 'other' }],
+    ],
+  );
+});

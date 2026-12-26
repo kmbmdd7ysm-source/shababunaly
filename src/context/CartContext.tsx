@@ -29,6 +29,7 @@ export type CartItem = {
   maxStock?: number | null;
   minQuantity?: number;
   sku?: string;
+  productRevision?: number | undefined;
   purchaseMode?: string;
   name?: unknown;
   image?: string;
@@ -43,7 +44,12 @@ export type CartItem = {
   reservationAvailable?: boolean;
   deliveryProfile?: string;
   unavailable?: boolean;
-  offer?: { price: number; quantity: number; preorder: boolean } | null;
+  offer?: {
+    productRevision?: number | undefined;
+    price: number;
+    quantity: number;
+    preorder: boolean;
+  } | null;
   updatedAt?: string;
   [key: string]: unknown;
 };
@@ -92,6 +98,8 @@ function reducer(state: CartItem[], action: CartAction): CartItem[] {
         return state;
       }
       if (existing) {
+        // A repeated Add cannot silently replace an older accepted publication.
+        if (item.productRevision !== existing.productRevision) return state;
         return state.map((i) =>
           i.key !== item.key
             ? i
@@ -124,6 +132,7 @@ function reducer(state: CartItem[], action: CartAction): CartItem[] {
         line.key === action.key
           ? {
               ...line,
+              productRevision: action.offer.productRevision,
               price: action.offer.price,
               quantity: action.offer.quantity,
               reservationAvailable: action.offer.preorder,
@@ -259,11 +268,17 @@ export function CartProvider({ children }: { children?: ReactNode }) {
   );
   const addItem = useCallback(
       (item: CartItem, { openDrawer = true }: { openDrawer?: boolean } = {}) => {
-        dispatch({ type: 'ADD', item: { ...item, lineId: crypto.randomUUID() } });
+        const publication = item.id.startsWith('cv-')
+          ? catalog.products.find((p) => p.id === item.id)
+          : undefined;
+        dispatch({
+          type: 'ADD',
+          item: { ...item, productRevision: publication?.revision, lineId: crypto.randomUUID() },
+        });
         trackEvent('add_to_cart', { item_id: item.id, item_type: item.type, value: item.price });
         if (openDrawer) setDrawerOpen(true);
       },
-      [],
+      [catalog.products],
     ),
     updateQuantity = useCallback(
       (key: string, quantity: number) => dispatch({ type: 'UPDATE_QTY', key, quantity }),

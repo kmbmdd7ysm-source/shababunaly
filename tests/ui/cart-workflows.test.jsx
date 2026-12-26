@@ -507,3 +507,27 @@ it('does not republish unchanged or failed local writes to other tabs', async ()
   expect(result.current.cart.count).toBe(2);
   expect(stored()[0].quantity).toBe(1);
 });
+
+it('requires fresh consent after a same-price republication and blocks removed variants', async () => {
+  const published = { ...product(), id: 'cv-SOCKS', revision: 1 };
+  catalog.products = [published];
+  const { result, rerender } = await mount();
+  act(() => result.current.cart.addItem({ ...item, id: published.id }, { openDrawer: false }));
+  expect(stored()[0].productRevision).toBe(1);
+  expect(result.current.cart.items[0].unavailable).toBe(false);
+  catalog.products = [{ ...published, revision: 2 }];
+  rerender();
+  expect(result.current.cart.items[0]).toMatchObject({
+    unavailable: true,
+    offer: { price: 10, productRevision: 2 },
+  });
+  act(() => result.current.cart.addItem({ ...item, id: published.id }, { openDrawer: false }));
+  expect(stored()[0]).toMatchObject({ productRevision: 1, quantity: 1 });
+  fireEvent.click(page().getByText('Accept changes'));
+  expect(stored()[0].productRevision).toBe(2);
+  expect(result.current.cart.items[0].unavailable).toBe(false);
+  catalog.products = [{ ...published, revision: 3, variants: published.variants.slice(1) }];
+  rerender();
+  expect(result.current.cart.items[0]).toMatchObject({ unavailable: true, offer: null });
+  expect(page().queryByRole('link', { name: 'Checkout' })).toBeNull();
+});

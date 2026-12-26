@@ -250,3 +250,13 @@ test('address edits fail safely on account change, stale target or a full addres
     else process.env.SHABABUNA_AUTH_SECRET = secretBefore;
   }
 });
+
+test('an older receipt cannot settle an item accepted from a newer publication', async () => {
+  const original = { ...line, id: 'cv-SH-PRD-1', productRevision: 7 };
+  const first = await prepareCheckout([original], 'guest', ['full']);
+  const revised = { ...original, productRevision: 8 };
+  const next = await prepareCheckout([revised], 'guest', ['full']);
+  assert.notEqual(first.requestId, next.requestId);
+  assert.deepEqual(subtractConfirmed([revised], first, 'guest'), [revised]);
+  assert.deepEqual(subtractConfirmed([revised], next, 'guest'), []);
+});

@@ -131,6 +131,8 @@ export function normalizeOrder(order: Row = {}): Row {
         readyToShip: Boolean(item.readyToShip ?? item.ready_to_ship),
         reservationAvailable: Boolean(item.reservationAvailable ?? item.reservation_available),
         sku: item.sku || null,
+        slug: item.slug,
+        productRevision: item.productRevision,
         variantId:
           item.variantId ||
           item.variant_id ||
@@ -475,6 +477,8 @@ export async function createOrder(input: unknown, options: Row = {}): Promise<Ro
       },
       items: candidateItems.map((item: Row) => ({
         productId: item.id,
+        slug: item.slug,
+        productRevision: item.productRevision,
         variantId: item.sku ? `${item.id}:${item.sku}` : `${item.type}:${item.id}`,
         quantity: item.quantity,
         priceMinor: Math.round(Number(item.unitPrice) * 100),

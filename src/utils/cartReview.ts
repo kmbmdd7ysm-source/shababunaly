@@ -23,7 +23,11 @@ export function reviewCart(
       ? (product.variants as Array<Record<string, unknown>>)
       : [];
     const variant = variants.find((entry) => entry.sku === item.sku);
-    if (!variant) return { ...item, unavailable: true, maxStock: 0, offer: null };
+    if (
+      !variant ||
+      (product.revision && (variant.size !== item.size || variant.color !== item.color))
+    )
+      return { ...item, unavailable: true, maxStock: 0, offer: null };
     const wholesale = item.purchaseMode === 'wholesale';
     const retailPrice = Number(variant.unitPrice ?? product.price);
     const wholesalePrice = Number(variant.wholesalePrice ?? product.wholesalePrice ?? 0);
@@ -64,7 +68,14 @@ export function reviewCart(
             : 'standard',
 
       unavailable: !purchasable,
-      offer: purchasable ? { price, quantity: item.quantity, preorder } : null,
+      offer: purchasable
+        ? {
+            ...(product.revision ? { productRevision: Number(product.revision) } : {}),
+            price,
+            quantity: item.quantity,
+            preorder,
+          }
+        : null,
     };
   });
   return offers.map((line, index) => {
@@ -78,6 +89,7 @@ export function reviewCart(
     const changed =
       Math.round(Number(line.price) * 100) !== Math.round(line.offer.price * 100) ||
       line.quantity !== quantity ||
+      saved.productRevision !== line.offer.productRevision ||
       Boolean(saved.reservationAvailable) !== line.offer.preorder;
     return { ...line, unavailable: changed, offer: changed ? { ...line.offer, quantity } : null };
   });

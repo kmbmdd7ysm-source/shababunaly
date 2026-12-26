@@ -751,3 +751,31 @@ it('prevents swipe navigation while zoomed, resets on navigation and ignores tin
   click('Close', d);
   expect(screen.queryByRole('dialog')).toBeNull();
 });
+
+it('does not imply filters removed items when the category itself is empty', () => {
+  const first = view('/shop/footwear/in-court');
+  expect(screen.getByText('No products found.')).toBeVisible();
+  expect(screen.queryByText('Try clearing some filters.')).toBeNull();
+  first.unmount();
+  view('/shop/ready-to-ship?size=nonexistent');
+  expect(screen.getByText('No products match your filters.')).toBeVisible();
+  expect(screen.getByText('Try clearing some filters.')).toBeVisible();
+});
+it('finds individual SKUs in the shop and localizes published type labels', () => {
+  localStorage.setItem(STORAGE_KEYS.language, 'ar');
+  stock([
+    { ...bag, variants: undefined },
+    { ...ball, productType: 'indoor' },
+  ]);
+  api.catalog.allProductTypes.push('indoor');
+  view('/shop?q=ball-one');
+  expect(cards()).toEqual(['ball']);
+  click(/الفلاتر|فلاتر|تصفية/);
+  expect(screen.getByRole('checkbox', { name: 'داخل الصالات' })).toBeVisible();
+});
+it('waits for the first release before treating a dynamic product link as removed', () => {
+  api.catalog.status = 'static';
+  view('/products/new');
+  expect(document.querySelector('.loading-screen')).toBeVisible();
+  expect(screen.queryByRole('link', { name: 'Shop' })).toBeNull();
+});

@@ -481,3 +481,101 @@ it('keeps trusted local images and explicit variant terms when overlay rows cont
     description: { en: 'Text', ar: 'Text' },
   });
 });
+
+it('checks revisions only in visible tabs and updates inventory after a change without a reload', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  const revision = '1'.repeat(64),
+    next = '2'.repeat(64);
+  store
+    .mockImplementationOnce(async () => release({ revision }))
+    .mockImplementationOnce(async () => release({ revision: next, variants: [] }));
+  market
+    .mockImplementationOnce(async () => Response.json({ revision }))
+    .mockImplementationOnce(async () => Response.json({ revision: next }));
+  const { result } = mount();
+  const advance = (ms) => act(async () => vi.advanceTimersByTimeAsync(ms));
+  await advance(0);
+  expect(result.current.catalog.getProduct('shirt').stock).toBe(2);
+  await advance(2500);
+  expect(market.mock.calls[0][0]).toBe('/api/store-catalog?revision=1');
+  expect(store).toHaveBeenCalledOnce();
+  const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+  await advance(2500);
+  expect(market).toHaveBeenCalledOnce();
+  visibility.mockReturnValue('visible');
+  await advance(2500);
+  expect(store).toHaveBeenCalledTimes(2);
+  expect(result.current.catalog.getProduct('shirt')).toBeUndefined();
+});
+
+it('backs off malformed or failed revision reads and retries a failed refresh even when the old revision is cached', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  const revision = 'a'.repeat(64);
+  store
+    .mockImplementationOnce(async () => release({ revision }))
+    .mockImplementationOnce(async () => new Response(null, { status: 503 }))
+    .mockImplementationOnce(async () => release({ revision }));
+  market
+    .mockImplementationOnce(async () => new Response(null, { status: 502 }))
+    .mockImplementationOnce(async () => Response.json({ revision: 123 }))
+    .mockImplementationOnce(async () => Response.json({ revision: 'b'.repeat(64) }));
+  const { result } = mount();
+  const advance = (ms) => act(async () => vi.advanceTimersByTimeAsync(ms));
+  await advance(2500);
+  await advance(4999);
+  expect(market).toHaveBeenCalledOnce();
+  await advance(1);
+  expect(market).toHaveBeenCalledTimes(2);
+  await advance(10000);
+  expect(result.current.catalog.capabilities.cart).toBe(false);
+  expect(result.current.catalog.getProduct('shirt').stock).toBe(0);
+  await advance(19999);
+  expect(store).toHaveBeenCalledTimes(2);
+  await advance(1);
+  expect(result.current.catalog.getProduct('shirt').stock).toBe(2);
+  expect(market).toHaveBeenCalledTimes(3);
+  expect(store).toHaveBeenCalledTimes(3);
+});
+
+it('ignores older probes after explicit refresh or unmount and releases pending timers', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  const earlier = Promise.withResolvers(),
+    last = Promise.withResolvers();
+  store.mockImplementation(async () => release({ revision: 'a'.repeat(64) }));
+  market.mockImplementationOnce(() => earlier.promise).mockImplementationOnce(() => last.promise);
+  const { result, unmount } = mount();
+  await act(async () => vi.advanceTimersByTimeAsync(2500));
+  await act(async () => result.current.catalog.refresh());
+  await act(async () => {
+    earlier.resolve(Response.json({ revision: 'b'.repeat(64) }));
+    await vi.advanceTimersByTimeAsync(2500);
+  });
+  unmount();
+  await act(async () => {
+    last.resolve(Response.json({ revision: 'c'.repeat(64) }));
+    await vi.advanceTimersByTimeAsync(10000);
+  });
+  expect(market).toHaveBeenCalledTimes(2);
+  expect(store).toHaveBeenCalledTimes(2);
+});
+
+it('keeps approved Arabic names and descriptions when an editor revises only English', () => {
+  const base = {
+    id: 'shoe',
+    name: { en: 'Shoe', ar: 'حذاء' },
+    description: { en: 'Court', ar: 'داخل الملعب' },
+  };
+  const [edited] = mergeCatalogProducts(
+    [base],
+    [
+      {
+        product_id: 'shoe',
+        variant_id: 'one',
+        sku: 'SHOE',
+        variant_data: { nameEn: 'New shoe', descriptionEn: 'New court' },
+      },
+    ],
+  );
+  expect(edited.name).toEqual({ en: 'New shoe', ar: 'حذاء' });
+  expect(edited.description).toEqual({ en: 'New court', ar: 'داخل الملعب' });
+});

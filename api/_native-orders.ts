@@ -12,6 +12,34 @@ import {
 } from './_store.js';
 
 type Row = Record<string, unknown>;
+// The slug and revision are customer expectations, never proof of price or stock.
+// Center Vision matches all three identifiers and the revision under lock before
+// posting. Forward the original identity on retries, including after withdrawal.
+function publishedIdentity(line: Row) {
+  const id = line.productId;
+  const slug = line.slug;
+  if (
+    typeof id !== 'string' ||
+    !/^cv-[\w.-]{1,157}$/.test(id) ||
+    typeof slug !== 'string' ||
+    slug.length > 160 ||
+    !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug) ||
+    typeof line.variantId !== 'string' ||
+    !line.variantId.startsWith(id + ':') ||
+    !Number.isSafeInteger(line.productRevision) ||
+    Number(line.productRevision) < 1
+  ) {
+    throw new Error('invalid_product');
+  }
+  const sku = line.variantId.slice(id.length + 1);
+  if (
+    !/^[a-z0-9][a-z0-9_.-]{2,79}$/i.test(sku) ||
+    products.some((p) => p.slug === slug || p.skus.includes(sku))
+  )
+    throw new Error('invalid_product');
+  return { id, slug, skus: [sku], retailAvailable: true, reservationAvailable: false };
+}
+
 export async function createNativeOrder(req: Request, body: Row) {
   const { session, principal } = identity(req, body);
   const email = String(body.email ?? '')
@@ -21,8 +49,8 @@ export async function createNativeOrder(req: Request, body: Row) {
     throw new Error('invalid_items');
   const items = body.items.map((raw) => {
     const line = object(raw);
-    const product = products.find((p) => p.id === line.productId);
-    if (!product) throw new Error('invalid_product');
+    const reference = products.find((p) => p.id === line.productId);
+    const product = reference ?? publishedIdentity(line);
     const sku = product.skus.find((value) => product.id + ':' + value === line.variantId);
     const mode = line.purchaseMode;
     if (
@@ -39,6 +67,7 @@ export async function createNativeOrder(req: Request, body: Row) {
       sku,
       slug: product.slug,
       productId: product.id,
+      ...(!reference ? { productRevision: line.productRevision } : {}),
       quantity: line.quantity,
       mode,
       priceMinor: line.priceMinor,

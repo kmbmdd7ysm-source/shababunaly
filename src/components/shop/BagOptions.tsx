@@ -41,6 +41,7 @@ export default function BagOptions({ item }: { item: CartItem }) {
           ...item,
           key: cartKey('product', item.id, [v.color, v.size, mode].join('-')),
           sku: String(v.sku),
+          productRevision: product.revision,
           size: v.size,
           color: v.color,
           price,

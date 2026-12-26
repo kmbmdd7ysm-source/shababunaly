@@ -45,7 +45,7 @@ async function deliver(row: Record<string, unknown>) {
   const url = new URL(endpoint);
   if (url.protocol !== 'https:' || url.username || url.password) return;
   const token = process.env.ERROR_MONITORING_TOKEN?.trim();
-  await fetch(url, {
+  const response = await fetch(url, {
     method: 'POST',
     redirect: 'error',
     headers: {
@@ -55,6 +55,7 @@ async function deliver(row: Record<string, unknown>) {
     body: JSON.stringify(row),
     signal: AbortSignal.timeout(4000),
   });
+  return response.ok;
 }
 
 const json = (res: ApiRes, status: number, body: unknown) => {
@@ -87,7 +88,7 @@ export default async function handler(req: ApiReq, res: ApiRes) {
     occurred_at: new Date(Number.isFinite(timestamp) ? timestamp : Date.now()).toISOString(),
   };
   // A broken monitoring destination must not interrupt the customer's flow.
-  await Promise.allSettled([
+  const [storage, monitoring] = await Promise.allSettled([
     supabaseAdminRequest('/rest/v1/security_events', {
       method: 'POST',
       headers: { Prefer: 'return=minimal' },
@@ -95,5 +96,25 @@ export default async function handler(req: ApiReq, res: ApiRes) {
     }),
     deliver(row),
   ]);
+  if (
+    process.env.NODE_ENV === 'production' &&
+    storage.status === 'rejected' &&
+    !(monitoring.status === 'fulfilled' && monitoring.value)
+  ) {
+    // Native deployments may have neither destination. Runtime logs receive
+    // only fixed classifications, never messages, URLs or user identifiers.
+    const kind = [
+      'TypeError',
+      'RangeError',
+      'SyntaxError',
+      'ReferenceError',
+      'NetworkError',
+    ].includes(row.error_name)
+      ? row.error_name
+      : 'Error';
+    const area =
+      /^\/(shop|products|search|cart|checkout)(?:\/|$)/.exec(String(row.path))?.[1] || 'other';
+    console.warn('browser_diagnostic', { kind, area });
+  }
   return json(res, 202, { ok: true });
 }

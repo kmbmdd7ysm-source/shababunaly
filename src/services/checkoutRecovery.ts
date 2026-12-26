@@ -14,6 +14,7 @@ const config = (line: CartItem) =>
     line.configuration,
     line.designId,
     line.designVersion,
+    ...(line.productRevision ? [line.productRevision] : []),
   ]);
 export function snapshotCart(items: CartItem[], owner: string, requestId: string) {
   return {
