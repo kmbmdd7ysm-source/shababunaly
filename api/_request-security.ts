@@ -61,7 +61,12 @@ export function applyApiHeaders(res: ApiResponse): void {
 // Native storefronts without a Supabase RPC use the existing private store.
 // Keep the same fixed windows as consume_edge_rate_limit. Bound the number of
 // keys, discard expired windows and never persist the address or user agent.
-async function countDiagnostics(subjectHash: string, limit: number, windowMs: number) {
+async function countDiagnostics(
+  subjectHash: string,
+  limit: number,
+  windowMs: number,
+  report: Record<string, unknown>,
+) {
   const path = 'security/client-error/' + subjectHash.slice(0, 3) + '.json';
   const { value, etag } = await readBlobJson<{ window: number; counts: Record<string, number> }>(
     path,
@@ -87,8 +92,20 @@ async function countDiagnostics(subjectHash: string, limit: number, windowMs: nu
   )
     return false;
   counts[subjectHash] = count + 1;
+  // Keep one anonymous signal per shard when no event sink is available.
+  // The only possible values come from these two fixed lists.
+  const kind =
+    ['TypeError', 'RangeError', 'SyntaxError', 'ReferenceError', 'NetworkError'].find(
+      (name) => name === report.name,
+    ) || 'Error';
+  const route = typeof report.path === 'string' ? report.path : '';
+  const area = /^\/(shop|products|search|cart|checkout)(?:\/|[?#]|$)/.exec(route)?.[1] || 'other';
   try {
-    await writeBlobJson(path, { window, counts }, { ifMatch: etag, allowOverwrite: !!value });
+    await writeBlobJson(
+      path,
+      { window, counts, lastSignal: { kind, area } },
+      { ifMatch: etag, allowOverwrite: !!value },
+    );
     return true;
   } catch (error) {
     // A competing conditional write owns this attempt. Never grant a report
@@ -241,7 +258,7 @@ export async function guardPublicRequest(
   }
   try {
     const allowed = nativeDiagnostics
-      ? await countDiagnostics(subjectHash, limit, windowMs)
+      ? await countDiagnostics(subjectHash, limit, windowMs, body)
       : await consumeDurableLimit({
           bucket: clean(bucket, 80),
           subjectHash,

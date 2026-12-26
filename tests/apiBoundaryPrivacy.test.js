@@ -380,8 +380,7 @@ test('native reporting fails closed on storage failure or corrupted counters, an
 });
 
 test('native monitoring retains only an allowlisted event classification when no destination accepts the report', async (t) => {
-  const warning = t.mock.method(console, 'warn', () => {});
-  isolate(
+  const calls = isolate(
     t,
     {
       NODE_ENV: 'production',
@@ -410,11 +409,13 @@ test('native monitoring retains only an allowlisted event classification when no
     ).code,
     202,
   );
+  const writes = calls.filter((call) => call.method === 'PUT');
   assert.deepEqual(
-    warning.mock.calls.map((c) => c.arguments),
+    writes.map((call) => JSON.parse(call.init.body).lastSignal),
     [
-      ['browser_diagnostic', { kind: 'TypeError', area: 'checkout' }],
-      ['browser_diagnostic', { kind: 'Error', area: 'other' }],
+      { kind: 'TypeError', area: 'checkout' },
+      { kind: 'Error', area: 'other' },
     ],
   );
+  for (const call of writes) assert.doesNotMatch(call.init.body, /secret|private|address/);
 });
