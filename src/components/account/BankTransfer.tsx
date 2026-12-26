@@ -2,6 +2,7 @@ import { useLanguage } from '../../context/LanguageContext';
 import { guestContext } from '../../services/checkoutRecovery';
 import { postWithProgress } from '../../services/privateUploads';
 import ReceiptUpload, { useExpired } from './ReceiptUpload';
+import TransferValue, { isLibyanIban } from './TransferValue';
 import './bank-transfer.css';
 
 type Props = {
@@ -50,6 +51,8 @@ export default function BankTransfer({ order, accountId, accessToken, refresh }:
       : cents(order.displayOutstandingBalance);
   const outstanding = Math.max(0, balance - pending);
   const due = cents(order.displayAmountDueNow);
+  const suggested = Math.min(outstanding, Math.max(0, due - pending)) || outstanding;
+  const iban = isLibyanIban(String(info.account));
   const deadline = Date.parse(String(awaiting ? order.bankDeadline : info.deadline));
   const elapsed = useExpired(deadline);
   const closed = ['cancelled', 'completed'].includes(String(order.orderStatus));
@@ -67,9 +70,10 @@ export default function BankTransfer({ order, accountId, accessToken, refresh }:
     (!awaiting &&
       !bankExpired &&
       !historyOnly &&
-      (![info.account, info.beneficiary, info.bank, info.instructions, info.reference].every(
-        (field) => typeof field === 'string' && field.trim(),
-      ) ||
+      ((info.beneficiary != null && typeof info.beneficiary !== 'string') ||
+        ![info.account, info.bank, info.instructions, info.reference].every(
+          (field) => typeof field === 'string' && field.trim(),
+        ) ||
         !Number.isFinite(deadline) ||
         !['USD', 'LYD'].includes(currency) ||
         info.currency !== order.displayCurrency))
@@ -114,18 +118,22 @@ export default function BankTransfer({ order, accountId, accessToken, refresh }:
           <dl>
             {[
               [tr('Bank', 'المصرف'), info.bank],
-              [tr('Beneficiary', 'المستفيد'), info.beneficiary],
-              [tr('Account', 'الحساب'), info.account],
-              ...(info.identifier
+              [tr('Transfer amount', 'مبلغ الحوالة'), (suggested / 100).toFixed(2), true],
+              [iban ? 'IBAN' : tr('Account', 'الحساب'), info.account, true],
+              ...(!iban && typeof info.identifier === 'string' && info.identifier
                 ? [[tr('Account identifier', 'معرّف الحساب'), info.identifier]]
                 : []),
-              [tr('Transfer reference', 'مرجع الحوالة'), reference],
+              [tr('Transfer reference', 'مرجع الحوالة'), reference, true],
               [tr('Currency', 'العملة'), currency],
-            ].map(([key, value]) => (
+            ].map(([key, value, copy]) => (
               <div key={String(key)}>
                 <dt>{String(key)}</dt>
                 <dd>
-                  <bdi>{String(value)}</bdi>
+                  {copy ? (
+                    <TransferValue key={String(value)} label={String(key)} value={String(value)} />
+                  ) : (
+                    <bdi>{String(value)}</bdi>
+                  )}
                 </dd>
               </div>
             ))}
@@ -181,7 +189,7 @@ export default function BankTransfer({ order, accountId, accessToken, refresh }:
           amount={{
             currency,
             outstanding,
-            suggested: Math.min(outstanding, Math.max(0, due - pending)) || outstanding,
+            suggested,
           }}
           onSuccess={refresh}
           onUpload={async (pixels, control, minor) => {

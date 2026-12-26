@@ -1,3 +1,4 @@
+import { publicOrderPayment } from './_public-transfer.js';
 import { guardPublicPost, applyApiHeaders } from './_request-security.js';
 import { createGuestOrderToken } from './_guest-order-token.js';
 import { createNativeOrder } from './_native-orders.js';
@@ -52,7 +53,7 @@ export default async function handler(req: ApiReq, res: ApiRes) {
     }
     return res.status(created.duplicate ? 200 : 201).json({
       ok: true,
-      order,
+      order: publicOrderPayment(order),
       duplicate: created.duplicate,
       guestAccessToken,
       notification: 'queued',

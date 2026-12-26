@@ -124,6 +124,63 @@ describe('gift funding gateway', { concurrency: false }, () => {
     assert.match(calls[0].principal, /^guest:[0-9a-f]{64}$/);
     assert.equal('bank' in response.body.result, false);
   });
+  it('keeps older gift snapshots private and limits released instructions to the owner funding workflow', async () => {
+    process.env.SHABABUNA_STORE_SECRET = 'x'.repeat(64);
+    process.env.CENTER_VISION_API_BASE_URL = 'https://center.invalid/api';
+    const bank = {
+      bank: 'Sample bank',
+      account: 'LY' + '0'.repeat(23),
+      currency: 'LYD',
+      instructions: 'Transfer in LYD',
+      reference: 'Include the request reference',
+      hours: 24,
+    };
+    const card = {
+      rejection: 'Review by Private Holder',
+      reference: 'GC-0123456789ABCDEF',
+      state: 'AWAITING_FUNDING',
+      method: 'bank_transfer',
+      amount: 10000,
+      currency: 'LYD',
+      createdAt: new Date().toISOString(),
+      bank: {
+        ...bank,
+        beneficiary: 'Private Holder',
+        identifier: 'private',
+        configuredBy: 'private',
+      },
+    };
+    vi.stubGlobal('fetch', async () => Response.json({ version: 1, result: card }));
+    const read = async (action = 'status') => {
+      const response = await send({ action, guestContext, reference: card.reference });
+      assert.equal(response.statusCode, 200);
+      assert.doesNotMatch(JSON.stringify(response.body), /private|beneficiary|configuredBy/i);
+      return response.body.result.bank;
+    };
+    assert.deepEqual(await read(), bank);
+    for (const action of ['options', 'preview', 'balance'])
+      assert.equal(await read(action), undefined);
+    delete card.rejection;
+    card.bank = { ...bank, hours: undefined };
+    assert.equal(await read(), undefined);
+    card.currency = 'USD';
+    card.bank = { ...bank, account: 'Example account', currency: 'USD' };
+    assert.deepEqual(await read(), card.bank);
+    card.currency = 'EUR';
+    card.bank = { ...card.bank, currency: 'EUR' };
+    assert.equal(await read(), undefined);
+    card.currency = bank.currency;
+    card.bank = bank;
+    assert.deepEqual(await read(), bank);
+    card.fundingState = 'AWAITING_BANK_INSTRUCTIONS';
+    assert.equal(await read(), undefined);
+    card.fundingState = 'AWAITING_TRANSFER';
+    card.expiresAt = '2001-01-01T00:00:00Z';
+    assert.equal(await read(), undefined);
+    card.expiresAt = '2099-01-01T00:00:00Z';
+    card.state = 'UNDER_REVIEW';
+    assert.equal(await read(), undefined);
+  });
   it('keeps conflict and malformed upstream results private, and never reports a failed receipt as accepted', async () => {
     process.env.SHABABUNA_STORE_SECRET = 'x'.repeat(64);
     process.env.CENTER_VISION_API_BASE_URL = 'https://center.invalid/api';

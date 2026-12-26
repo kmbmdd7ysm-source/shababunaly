@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import submit from '../api/bank-receipt.ts';
+import customerOrders from '../api/customer-orders.ts';
 import guest from '../api/guest-order-access.ts';
 import { setSessionCookie } from '../api/_customer-session.ts';
 import { createGuestOrderToken, guestEmailHash } from '../api/_guest-order-token.ts';
@@ -95,7 +96,6 @@ test('rejects unsafe receipt requests before contacting the store', async (t) =>
 
 const bank = {
   bank: 'Test bank',
-  beneficiary: 'Test beneficiary',
   account: 'Test account',
   identifier: 'Verified test identifier',
   currency: 'LYD',
@@ -122,7 +122,7 @@ const transferOrder = {
   order_items: [{ sku: 'A', product_name: 'Test', quantity: 1, supplier: 'private' }],
   verifiedAt: '2026-03-01T15:03:21Z',
   transfer_reference: 'test-ref',
-  bank: { ...bank, configuredBy: 'private' },
+  bank: { ...bank, beneficiary: 'Test beneficiary', configuredBy: 'private' },
   bankDeadline: bank.deadline,
   bankPending: true,
   bankStatus: 'AWAITING_BANK_INSTRUCTIONS',
@@ -180,7 +180,7 @@ test('only the verified guest sees a transfer reference, then released instructi
   assert.deepEqual(released.order.bank, bank);
   assert.deepEqual(released.order.transfer_receipts, [review]);
   assert.deepEqual(released.order.shipments, [{ status: 'READY' }]);
-  assert.doesNotMatch(JSON.stringify(released), /private/);
+  assert.doesNotMatch(JSON.stringify(released), /private|beneficiary/i);
   order.bankStatus = 'PAYMENT_EXPIRED';
   assert.equal((await accessGuest({ accessToken })).data.order.bank, undefined);
   order.bankStatus = 'AWAITING_TRANSFER';
@@ -195,6 +195,76 @@ test('only the verified guest sees a transfer reference, then released instructi
     assert.equal(call.arguments[0], 'https://example.invalid/api/v1/public/store/shababuna/order');
     assert.deepEqual(JSON.parse(call.arguments[1].body), { number });
   }
+});
+
+test('account history and detail return only payable fields and public receipt events, including on older snapshots', async (t) => {
+  const accountId = randomUUID();
+  const order = {
+    ...transferOrder,
+    bankPending: false,
+    bankStatus: 'AWAITING_TRANSFER',
+    beneficiary: 'private',
+    transfer_receipts: [
+      { minor: 1000, status: 'pending', objectKey: 'private', digest: 'private' },
+    ],
+  };
+  storeMock(t, (url) =>
+    Response.json(
+      url.endsWith('/history')
+        ? { version: 1, orders: [order], page: 1, total: 1, snapshot: 1 }
+        : { version: 1, order },
+    ),
+  );
+  const session = {
+    setHeader(key, value) {
+      this[key] = value;
+    },
+  };
+  setSessionCookie(session, { id: accountId, email });
+  const headers = { cookie: session['Set-Cookie'].split(';')[0] };
+  const read = async (query = { number }) => {
+    const reply = await invoke(customerOrders, { method: 'GET', headers, query });
+    assert.equal(reply.code, 200);
+    assert.match(reply.headers['cache-control'], /private, no-store/);
+    assert.doesNotMatch(
+      JSON.stringify(reply.data),
+      /beneficiary|configuredBy|objectKey|digest|private/i,
+    );
+    return reply.data.orders[0];
+  };
+  assert.equal((await invoke(customerOrders, { method: 'GET', query: { number } })).code, 401);
+  for (const query of [{}, { number }]) {
+    const detail = await read(query);
+    assert.deepEqual(detail.bank, bank);
+    assert.deepEqual(detail.transfer_receipts, [{ minor: 1000, status: 'pending' }]);
+  }
+  order.transfer_receipts[0].note = 'Contact Test beneficiary';
+  order.bankReference = { beneficiary: 'private' };
+  const history = await read();
+  assert.equal(history.transfer_receipts[0].note, undefined);
+  assert.equal(history.bankReference, undefined);
+  delete order.transfer_receipts[0].note;
+  const account = 'LY' + '0'.repeat(23);
+  order.bank = { ...bank, account, identifier: 'private' };
+  assert.equal((await read()).bank.account, account);
+  for (const extra of [
+    { beneficiary: 'Private Holder', instructions: 'For PRIVATE  HOLDER' },
+    { account: { name: 'private' } },
+    { beneficiary: [] },
+    { currency: 'USD' },
+    { deadline: 'not-a-date' },
+    { deadline: '2001-01-01T00:00:00Z' },
+  ]) {
+    order.bank = { ...bank, ...extra };
+    assert.equal((await read()).bank, undefined);
+  }
+  // A paid deposit may still be topped up after its original deposit deadline.
+  order.display_amount_due_now = 0;
+  order.payment_status = 'partially_paid';
+  order.bankStatus = 'DEPOSIT_RECEIVED';
+  assert.equal((await read()).bank.account, bank.account);
+  order.payment_status = 'paid';
+  assert.equal((await read()).bank, undefined);
 });
 
 test('guest lookup never reveals transfer data for another owner, mismatched number or damaged upstream response', async (t) => {

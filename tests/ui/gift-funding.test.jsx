@@ -72,6 +72,22 @@ afterEach(() => {
   sessionStorage.clear();
   localStorage.removeItem(STORAGE_KEYS.language);
 });
+test('gift funding works without a personal name and copies only the released IBAN', async () => {
+  const writeText = vi.fn();
+  vi.stubGlobal('navigator', { clipboard: { writeText } });
+  sessionStorage.setItem(storage + 'guest', reference);
+  const account = 'LY' + '0'.repeat(23);
+  open(ok(options), ok({ ...payable, bank: { ...bank, account, beneficiary: undefined } }));
+  await screen.findByText(account);
+  expect(screen.queryByText(bank.identifier)).toBeNull();
+  expect(screen.getByLabelText(/Receipt photo/)).toBeEnabled();
+  expect(writeText).not.toHaveBeenCalled();
+  click('Copy IBAN');
+  await screen.findByText('Copied');
+  expect(writeText).toHaveBeenCalledExactlyOnceWith(account);
+  expect(JSON.stringify([localStorage, sessionStorage])).not.toContain(account);
+});
+
 test('a guest explicitly confirms Libya, retries a lost request under its original operation, then refreshes the same payment after staff setup', async () => {
   const { call, fetch } = open(
     ok(options),
@@ -122,6 +138,10 @@ test('a guest explicitly confirms Libya, retries a lost request under its origin
   click('Refresh status');
   expect(await screen.findByText(bank.account)).toBeVisible();
   expect(screen.getByText(bank.identifier)).toBeVisible();
+  expect(document.body.textContent).not.toContain(bank.beneficiary);
+  expect(JSON.stringify([localStorage, sessionStorage])).not.toMatch(
+    /Fixture beneficiary|Synthetic account/,
+  );
   expect(screen.getByRole('alert')).toHaveTextContent('Unreadable photo');
   expect(field(/Receipt photo/)).toBeEnabled();
   expect(call(3)).toEqual({ action: 'status', guestContext: call(1).guestContext, reference });

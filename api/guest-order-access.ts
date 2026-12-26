@@ -1,3 +1,4 @@
+import { publicOrderPayment } from './_public-transfer.js';
 import { guardPublicPost, applyApiHeaders } from './_request-security.js';
 import {
   createGuestOrderToken,
@@ -6,40 +7,23 @@ import {
   normalizeGuestOrderNumber,
   verifyGuestOrderToken,
 } from './_guest-order-token.js';
-import { object, publicShipment } from './_store.js';
+import { publicShipment } from './_store.js';
 import { readNativeOrder } from './_native-orders.js';
 
 // Project only the details the verified guest needs. Keep any future account
 // settings, staff identifiers and private proof references off the wire.
 function publicTransfer(row: Record<string, unknown>) {
   if (row.payment_method !== 'bank_transfer') return {};
-  const bank = object(row.bank);
-  const pending = row.bankPending === true || row.bankStatus === 'AWAITING_BANK_INSTRUCTIONS';
-  const details =
-    pending || row.bankStatus === 'PAYMENT_EXPIRED' || !bank.account
-      ? undefined
-      : {
-          bank: bank.bank,
-          beneficiary: bank.beneficiary,
-          account: bank.account,
-          identifier: bank.identifier,
-          currency: bank.currency,
-          reference: bank.reference,
-          instructions: bank.instructions,
-          deadline: bank.deadline,
-        };
+  const payment = publicOrderPayment(row);
+  const pending =
+    payment.bankPending === true || payment.bankStatus === 'AWAITING_BANK_INSTRUCTIONS';
   return {
     bankPending: pending,
-    bankStatus: row.bankStatus,
-    bankReference: row.bankReference ?? row.transfer_reference,
-    bankDeadline: row.bankDeadline,
-    bank: details,
-    transfer_receipts: Array.isArray(row.transfer_receipts)
-      ? row.transfer_receipts.map((entry) => {
-          const { minor, createdAt, reviewedAt, status, note } = object(entry);
-          return { minor, createdAt, reviewedAt, status, note };
-        })
-      : [],
+    bankStatus: payment.bankStatus,
+    bankReference: payment.bankReference ?? payment.transfer_reference,
+    bankDeadline: payment.bankDeadline,
+    bank: payment.bank,
+    transfer_receipts: Array.isArray(payment.transfer_receipts) ? payment.transfer_receipts : [],
   };
 }
 

@@ -9,6 +9,10 @@ type ApiRes = {
 
 const clean = (value: unknown, max = 600): string =>
   (typeof value === 'string' || typeof value === 'number' ? String(value) : '')
+    .replace(
+      /(?:beneficiary|account[-_ ]?holder|iban|bank)["']?\s*[=:]\s*[^,;&\n]+/gi,
+      '[redacted]',
+    )
     .replace(/\bBearer\s+[^\s,;]+/gi, 'Bearer [redacted]')
     .replace(
       /((?:access|refresh|service|auth|password|secret|token|api[-_]?key|account|iban|card|receipt|cookie)[\w.-]*\s*[=:]\s*)[^\s,;&]+/gi,
@@ -28,7 +32,7 @@ function safeContext(value: unknown) {
       .slice(0, 24)
       .map(([key, entry]) => {
         if (
-          /auth|password|token|secret|address|email|phone|whatsapp|account|iban|bank|card|receipt|cookie|name|file|api[-_]?key/i.test(
+          /auth|password|token|secret|address|email|phone|whatsapp|beneficiary|account|iban|bank|card|receipt|cookie|name|file|api[-_]?key/i.test(
             key,
           )
         )

@@ -222,3 +222,114 @@ for (const scenario of [
     },
   );
 }
+
+for (const arabic of [false, true]) {
+  test(
+    'verified private transfer and proof review — ' + (arabic ? 'Arabic' : 'English'),
+    async ({ page, baseURL }, testInfo) => {
+      const origin = new URL(baseURL).origin;
+      const account = 'LY' + '0'.repeat(23);
+      const amount = arabic ? 450 : 900;
+      const proofs = [];
+      await page.setViewportSize(
+        testInfo.project.name.startsWith('mobile-')
+          ? { width: 390, height: 844 }
+          : { width: 1440, height: 900 },
+      );
+      await page.addInitScript((rtl) => {
+        localStorage.setItem('shababuna-language', rtl ? 'ar' : 'en');
+        window.copies = [];
+        Object.defineProperty(navigator, 'clipboard', {
+          value: { writeText: async (value) => window.copies.push(value) },
+        });
+      }, arabic);
+      await page.route('**/*', async (route) => {
+        const url = new URL(route.request().url());
+        if (url.origin !== origin) return route.abort();
+        if (!url.pathname.startsWith('/api/')) return route.continue();
+        if (url.pathname === '/api/center-vision-order-lookup')
+          return route.fulfill({
+            json: { ok: true, status: 'CONFIRMED', paymentStatus: 'UNPAID' },
+          });
+        if (url.pathname === '/api/guest-order-access') {
+          const query = route.request().postDataJSON();
+          if (
+            query.orderNumber !== number ||
+            (query.email !== email && query.accessToken !== 'isolated-access')
+          )
+            return route.fulfill({ json: { ok: true, order: null } });
+          return route.fulfill({
+            json: {
+              ok: true,
+              accessToken: 'isolated-access',
+              order: {
+                order_number: number,
+                order_status: 'confirmed',
+                payment_method: 'bank_transfer',
+                payment_plan: arabic ? 'half' : 'full',
+                payment_status: 'unpaid',
+                created_at: '2026-01-01T00:00:00Z',
+                currency: 'USD',
+                display_currency: 'LYD',
+                subtotal: 100,
+                total: 100,
+                display_total: 900,
+                display_subtotal: 900,
+                amount_paid: 0,
+                display_amount_paid: 0,
+                amount_due_now: amount / 9,
+                display_amount_due_now: amount,
+                outstanding_balance: 100,
+                display_outstanding_balance: 900,
+                bankStatus: proofs.length ? 'UNDER_REVIEW' : 'AWAITING_TRANSFER',
+                bankReference: number,
+                bank: {
+                  bank: 'Fixture bank',
+                  account,
+                  currency: 'LYD',
+                  reference: 'Use the order number',
+                  instructions: 'Transfer in LYD',
+                  deadline: '2099-01-01T00:00:00Z',
+                  ...(arabic ? { beneficiary: 'Private Holder', identifier: 'Hidden ID' } : {}),
+                },
+                transfer_receipts: proofs.map(({ minor }) => ({ minor, status: 'pending' })),
+                items: [
+                  { sku, product_name: 'Fixture', quantity: 1, unit_price: 100, line_total: 100 },
+                ],
+              },
+            },
+          });
+        }
+        if (url.pathname === '/api/bank-receipt') proofs.push(route.request().postDataJSON());
+        return route.fulfill({ json: { ok: true, user: null, items: [] } });
+      });
+      await page.goto('/order-tracking/' + number);
+      await expect(page.locator('html')).toHaveAttribute('dir', arabic ? 'rtl' : 'ltr');
+      await page.locator('.track-form input[type=email]').fill(email);
+      await page.locator('.track-form button[type=submit]').click();
+      const panel = page.locator('.sh-bank');
+      await expect(panel).toContainText(account);
+      await expect(panel).toContainText(amount.toFixed(2));
+      await expect(panel).not.toContainText(/Private Holder|Hidden ID|Beneficiary|المستفيد/);
+      expect(await panel.evaluate((node) => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
+      await panel.getByRole('button', { name: arabic ? 'نسخ IBAN' : 'Copy IBAN' }).click();
+      expect(await page.evaluate(() => window.copies)).toEqual([account]);
+      const photo = await page.evaluate(
+        () => document.createElement('canvas').toDataURL().split(',')[1],
+      );
+      await panel.locator('input[type=file]').setInputFiles({
+        name: 'private.png',
+        mimeType: 'image/png',
+        buffer: Buffer.from(photo, 'base64'),
+      });
+      await panel.locator('button[type=submit]').click();
+      await expect(panel).toContainText(arabic ? 'قيد المراجعة' : 'Under review');
+      expect(proofs).toHaveLength(1);
+      expect(proofs[0]).toMatchObject({ number, minor: amount * 100, currency: 'LYD' });
+      expect(JSON.stringify(proofs)).not.toMatch(/private|beneficiary/i);
+      const stored = await page.evaluate(() => JSON.stringify([localStorage, sessionStorage]));
+      expect(stored).not.toContain(account);
+      expect(stored).not.toMatch(/Private Holder|Hidden ID|Fixture bank|private.png/);
+    },
+  );
+}

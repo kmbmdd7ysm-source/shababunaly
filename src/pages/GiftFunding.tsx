@@ -2,6 +2,7 @@ import { useRef, useState, type FormEvent } from 'react';
 import { useLanguage } from '../context/LanguageContext';
 import { giftMoney, giftRequest, type GiftStatus } from '../services/giftCards';
 import ReceiptUpload, { useExpired } from '../components/account/ReceiptUpload';
+import TransferValue, { isLibyanIban } from '../components/account/TransferValue';
 import { Link } from 'react-router-dom';
 
 export function GiftBalance() {
@@ -83,13 +84,9 @@ export function GiftFunding({
     card.fundingState !== 'AWAITING_BANK_INSTRUCTIONS' &&
     card.bank &&
     card.bank.currency === card.currency &&
-    [
-      card.bank.bank,
-      card.bank.beneficiary,
-      card.bank.account,
-      card.bank.instructions,
-      card.bank.reference,
-    ].every((field) => typeof field === 'string' && field.trim())
+    [card.bank.bank, card.bank.account, card.bank.instructions, card.bank.reference].every(
+      (field) => typeof field === 'string' && field.trim(),
+    )
       ? card.bank
       : undefined;
   const deadline = card.expiresAt
@@ -190,18 +187,27 @@ export function GiftFunding({
             </>
           ) : (
             <>
+              <p>{bank.bank}</p>
               <p>
-                {bank.bank} · {bank.beneficiary}
+                <TransferValue
+                  key={bank.account}
+                  value={bank.account}
+                  label={isLibyanIban(bank.account) ? 'IBAN' : tr('Account', 'الحساب')}
+                />
               </p>
-              <bdi>{bank.account}</bdi>
-              {bank.identifier && (
+              {!isLibyanIban(bank.account) && bank.identifier && (
                 <p>
                   <bdi>{bank.identifier}</bdi>
                 </p>
               )}
               <p>{bank.instructions}</p>
               <p>
-                {bank.reference} · <bdi>{card.reference}</bdi>
+                {bank.reference} ·{' '}
+                <TransferValue
+                  key={card.reference}
+                  value={card.reference}
+                  label={tr('Transfer reference', 'مرجع الحوالة')}
+                />
               </p>
               <p>
                 {tr('Transfer before', 'آخر موعد للتحويل')} {expires} · {tr('Tripoli', 'طرابلس')}

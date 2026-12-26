@@ -1,3 +1,4 @@
+import { publicTransferText } from './_public-transfer.js';
 import { applyApiHeaders } from './_request-security.js';
 import {
   identity,
@@ -34,10 +35,11 @@ export default async function handler(req: Request, res: Response) {
         ? {
             bankPending: row.bankPending === true || !row.bank,
             bankReference:
-              [row.bankReference, row.transfer_reference].find(
-                (value) => typeof value === 'string' && value.trim(),
-              ) || number,
-            bankStatus: typeof row.bankStatus === 'string' ? row.bankStatus : undefined,
+              [
+                publicTransferText(row, 'bankReference'),
+                publicTransferText(row, 'transfer_reference'),
+              ].find((value) => typeof value === 'string' && value.trim()) || number,
+            bankStatus: publicTransferText(row, 'bankStatus'),
           }
         : {}),
     });
