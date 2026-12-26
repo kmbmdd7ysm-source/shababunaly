@@ -189,6 +189,9 @@ test('verified guest proceeds from pending to private evidence, rejection, depos
   releaseBank(responses);
   await poll();
   await screen.findByText(bank.identifier);
+  expect(document.body.textContent).not.toContain(bank.beneficiary);
+  for (const value of [bank.beneficiary, bank.account])
+    expect(JSON.stringify([sessionStorage, localStorage])).not.toContain(value);
   expect(screen.getByRole('spinbutton')).toHaveValue(450);
   expect(screen.queryByRole('button', { name: /Retry Payment/ })).toBeNull();
   sendReceipt();

@@ -21,7 +21,6 @@ export type GiftStatus = {
   rejection?: string;
   bank?: {
     bank: string;
-    beneficiary: string;
     account: string;
     identifier?: string;
     currency: string;

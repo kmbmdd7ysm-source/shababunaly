@@ -77,6 +77,52 @@ function bankForm(changes = {}, accountId = null) {
   return { request, refresh, image, context, ...view };
 }
 
+test.each(['en', 'ar'])(
+  'a released transfer shows the exact payable amount and only copies requested fields (%s)',
+  async (lang) => {
+    localStorage.setItem(STORAGE_KEYS.language, lang);
+    const writeText = vi.fn().mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error());
+    vi.stubGlobal('navigator', { clipboard: { writeText } });
+    const account = 'LY00 ' + '0'.repeat(21);
+    const bank = {
+      ...order.bank,
+      beneficiary: lang === 'en' ? undefined : 'Private Holder',
+      account,
+      identifier: 'Hidden ID',
+    };
+    const { request } = bankForm({ bank });
+    expect(document.body.textContent).not.toMatch(/Beneficiary|المستفيد|Private Holder|Hidden ID/);
+    expect(screen.getByText('25.00')).toBeVisible();
+    expect(screen.getByText('LYD')).toBeVisible();
+    expect(screen.getByText(account)).toHaveAttribute('dir', 'ltr');
+    expect(writeText).not.toHaveBeenCalled();
+    const copyIban = screen.getByRole('button', { name: lang === 'en' ? 'Copy IBAN' : 'نسخ IBAN' });
+    fireEvent.click(copyIban);
+    await screen.findByText(lang === 'en' ? 'Copied' : 'تم النسخ');
+    expect(writeText).toHaveBeenCalledExactlyOnceWith(account.replace(' ', ''));
+    fireEvent.blur(copyIban);
+    expect(copyIban).toHaveTextContent(lang === 'en' ? 'Copy' : 'نسخ');
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: lang === 'en' ? 'Copy Transfer reference' : 'نسخ مرجع الحوالة',
+      }),
+    );
+    await screen.findByText(lang === 'en' ? 'Copy manually' : 'انسخ يدوياً');
+    expect(writeText).toHaveBeenLastCalledWith(order.orderNumber);
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: lang === 'en' ? 'Copy Transfer amount' : 'نسخ مبلغ الحوالة',
+      }),
+    );
+    await screen.findByText(lang === 'en' ? 'Copied' : 'تم النسخ');
+    expect(writeText).toHaveBeenLastCalledWith('25.00');
+    expect(request).not.toHaveBeenCalled();
+    expect(JSON.stringify([sessionStorage, localStorage])).not.toMatch(
+      /Private Holder|Hidden ID|LY00/,
+    );
+  },
+);
+
 // jsdom does not update native file validity on change. Dispatch submit explicitly.
 function selectReceipt(type = 'image/png') {
   const file = new File(['private metadata'], 'private.png', { type });

@@ -1,3 +1,4 @@
+import { publicOrderPayment } from './_public-transfer.js';
 import { applyApiHeaders } from './_request-security.js';
 import { legacyHistory, readLegacyOrder } from './_native-orders.js';
 import { sessionFromRequest } from './_customer-session.js';
@@ -38,13 +39,20 @@ export default async function handler(req: Request, res: Response) {
         : legacy?.user_id === session.id
           ? legacy
           : null;
-      return res
-        .status(200)
-        .json({ ok: true, orders: order ? [{ ...order, user_id: session.id }] : [] });
+      return res.status(200).json({
+        ok: true,
+        orders: order ? [{ ...publicOrderPayment(order), user_id: session.id }] : [],
+      });
     }
     if (!configured() || req.query?.legacy === '1') {
       const data = await legacyHistory(session.id, page, snapshot);
-      return res.status(200).json({ ok: true, ...data, legacy: true, hasLegacy: configured() });
+      return res.status(200).json({
+        ok: true,
+        ...data,
+        orders: data.orders.map(publicOrderPayment),
+        legacy: true,
+        hasLegacy: configured(),
+      });
     }
     const result = await store('history', { principal, page, snapshot });
     if (
@@ -55,7 +63,10 @@ export default async function handler(req: Request, res: Response) {
       !Number.isSafeInteger(result.total)
     )
       throw new Error('invalid_history');
-    const orders = result.orders.map((row) => ({ ...verifiedOrder(row), user_id: session.id }));
+    const orders = result.orders.map((row) => ({
+      ...publicOrderPayment(verifiedOrder(row)),
+      user_id: session.id,
+    }));
     return res.status(200).json({
       ok: true,
       orders,

@@ -3,6 +3,10 @@ const MAX_CONTEXT_KEYS = 24;
 
 const clean = (value: unknown, max = MAX_MESSAGE): string =>
   String(value ?? '')
+    .replace(
+      /(?:beneficiary|account[-_ ]?holder|iban|bank)["']?\s*[=:]\s*[^,;&\n]+/gi,
+      '[redacted]',
+    )
     .replace(/[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}/g, '[email]')
     .replace(/(?:\+?\d[\d\s().-]{7,}\d)/g, '[phone]')
     .replace(/(access|refresh|service|secret|password|token)[=:][^\s,&]+/gi, '$1=[redacted]')
@@ -14,7 +18,11 @@ function sanitizeContext(context: unknown): Record<string, unknown> {
     Object.entries(context as Record<string, unknown>)
       .slice(0, MAX_CONTEXT_KEYS)
       .map(([key, value]) => {
-        if (/password|token|secret|address|email|phone|whatsapp/i.test(key))
+        if (
+          /password|token|secret|address|email|phone|whatsapp|beneficiary|bank|account|iban|receipt/i.test(
+            key,
+          )
+        )
           return [key, '[redacted]'];
         if (value == null || typeof value === 'number' || typeof value === 'boolean')
           return [key, value];

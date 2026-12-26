@@ -34,6 +34,8 @@ test('browser diagnostics scrub personal and payment data in both stores without
       values: ['private'],
       contact: 'help@example.invalid',
       bankAccount: 'private',
+      beneficiary: 'private value',
+      detail: 'beneficiary=First private',
       source: 'a'.repeat(500),
       'bad@example.invalid': 'private',
       optional: null,
@@ -66,6 +68,8 @@ test('browser diagnostics scrub personal and payment data in both stores without
       values: '[redacted]',
       contact: '[email]',
       bankAccount: '[redacted]',
+      beneficiary: '[redacted]',
+      detail: '[redacted]',
       source: 'a'.repeat(300),
       optional: '[redacted]',
     });

@@ -1,3 +1,4 @@
+import { publicGiftPayment } from './_public-transfer.js';
 import { guardPublicPost, applyApiHeaders } from './_request-security.js';
 import { verifyFormTurnstileToken } from './_turnstile.js';
 import { identity, object, store, type Request, type Response } from './_store.js';
@@ -43,7 +44,7 @@ export default async function handler(req: Request, res: Response) {
     const { result } = await store('gift', data);
     if (!result || typeof result !== 'object' || Array.isArray(result))
       throw new Error('store_unavailable');
-    return res.status(200).json({ ok: true, result });
+    return res.status(200).json({ ok: true, result: publicGiftPayment(object(result), action) });
   } catch (error) {
     const message = error instanceof Error ? error.message : '';
     // Do not forward provider diagnostics, request payloads or credential details.

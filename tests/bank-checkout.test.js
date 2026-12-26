@@ -91,6 +91,33 @@ const proof = { guestContext, orderNumber, requestId };
 const reply = (order = row, duplicate = false) => Response.json({ version: 1, order, duplicate });
 const guest = { headers: { 'x-vercel-ip-country': 'US' } };
 
+test('checkout strips private destination fields and proof metadata on recovered submissions', async (t) => {
+  const bank = {
+    currency: 'LYD',
+    bank: 'Sample bank',
+    account: 'LY' + '0'.repeat(23),
+    reference: 'Use the order number',
+    instructions: 'Transfer in LYD',
+    deadline: '2099-01-01T00:00:00Z',
+  };
+  isolate(t, isolatedStore, () =>
+    reply(
+      {
+        ...row,
+        bankStatus: 'AWAITING_TRANSFER',
+        bankPending: false,
+        bank: { ...bank, beneficiary: 'Private Holder', staffId: 'private', identifier: 'private' },
+        transfer_receipts: [{ minor: 100, privateUrl: 'private', status: 'pending' }],
+      },
+      true,
+    ),
+  );
+  const result = await invoke(intake, { body: request });
+  assert.equal(result.code, 200);
+  assert.deepEqual(result.data.order.bank, bank);
+  assert.doesNotMatch(JSON.stringify(result.data), /private|beneficiary/i);
+});
+
 test('a guest transfer for delivery in Libya ignores IP region and client-supplied payment assertions', async (t) => {
   const calls = isolate(
     t,
@@ -258,6 +285,22 @@ test('never confirms an unverifiable order or a mismatched owner', async (t) => 
     );
   }
   assert.equal(calls.length, 5);
+});
+
+test('return verification withholds a historical name even when repeated in the reference', async (t) => {
+  isolate(t, isolatedStore, () =>
+    reply({
+      ...row,
+      bank: { beneficiary: 'Private Holder' },
+      bankReference: 'PRIVATE  HOLDER',
+      transfer_reference: 'For Private Holder',
+      bankStatus: 'Private Holder',
+    }),
+  );
+  const current = await invoke(verification, { body: proof });
+  assert.equal(current.code, 200);
+  assert.equal(current.data.bankReference, orderNumber);
+  assert.doesNotMatch(JSON.stringify(current.data), /holder|private|beneficiary/i);
 });
 
 test('return verification checks the exact owner and request, exposing only status and reference', async (t) => {

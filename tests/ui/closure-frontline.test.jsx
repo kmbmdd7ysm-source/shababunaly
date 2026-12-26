@@ -393,6 +393,17 @@ describe('Client error reporting', () => {
     fetch.mockResolvedValue(new Response(null, { status: 204 }));
   });
 
+  test('keeps transfer destinations and proof data out of client diagnostics', () => {
+    reportClientError(new Error('beneficiary=Private Holder'), {
+      bank: 'private',
+      beneficiary: 'Private Holder',
+      iban: 'private',
+      receipt: 'private',
+      detail: 'account holder: Private Holder',
+    });
+    expect(JSON.stringify(clientErrorBody())).not.toMatch(/private|holder/i);
+  });
+
   test('redacts identifiers, limits context and omits the query and fragment', () => {
     window.history.replaceState(null, '', '/contact?source=private#private');
     try {
