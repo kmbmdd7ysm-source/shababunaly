@@ -1,5 +1,6 @@
 import type { ReactElement } from 'react';
-import { Link } from 'react-router-dom';
+import { useLocation, Link } from 'react-router-dom';
+import { browseProducts } from '../utils/productRotation';
 import Seo from '../components/common/Seo';
 import ProductCard from '../components/shop/ProductCard';
 import EditorialMedia from '../components/common/EditorialMedia';
@@ -23,6 +24,7 @@ const parseRelease = (product: CatalogProduct): Date | null => {
 };
 
 export default function ReleasesPage(): ReactElement {
+  const { key: visit } = useLocation();
   const { pick, lang } = useLanguage();
   const { products, newArrivals } = useCatalog();
   const now = Date.now();
@@ -32,7 +34,7 @@ export default function ReleasesPage(): ReactElement {
     .sort((a, b) => a.date.getTime() - b.date.getTime());
   const upcoming = dated.filter((entry) => entry.date.getTime() >= now);
   const previous = dated.filter((entry) => entry.date.getTime() < now).reverse().slice(0, 12);
-  const recent = newArrivals().slice(0, 8);
+  const recent = browseProducts(newArrivals(), visit).slice(0, 8);
   const locale = lang === 'ar' ? 'ar' : 'en-US';
 
   return (

@@ -1,5 +1,6 @@
 import type { ReactElement } from 'react';
-import { Link } from 'react-router-dom';
+import { useLocation, Link } from 'react-router-dom';
+import { isPreview, rotateProducts } from '../utils/productRotation';
 import Seo from '../components/common/Seo';
 import EditorialMedia from '../components/common/EditorialMedia';
 import CinematicHero from '../components/experience/CinematicHero';
@@ -15,32 +16,35 @@ import '../styles/design/phase2-home.css';
 import '../styles/design/phase2-commerce.css';
 
 export default function HomePage(): ReactElement {
+  const { key: visit } = useLocation();
   const { pick } = useLanguage();
   const { products, newArrivals, featuredProducts, bestSellers, readyToShipProducts } =
     useCatalog();
   useCinematicOpening();
 
-  const fresh = newArrivals().slice(0, 8);
-  const featured = featuredProducts();
-  const popular = bestSellers();
-  const ready = readyToShipProducts().slice(0, 8);
+  const fresh = newArrivals().filter((p) => !isPreview(p));
+  const featured = featuredProducts().filter((p) => !isPreview(p));
   const curated = featured.filter((p) => typeof p.editorialRank === 'number');
-  const productRail = (
-    curated.length
-      ? curated
-      : fresh.length
-        ? fresh
-        : featured.length
-          ? featured
-          : products.filter((p) => !p.legacyLha && !p.comingSoon && p.price && p.price > 0)
-  ).slice(0, 8);
+  const pool = curated.length
+    ? curated
+    : fresh.length
+      ? fresh
+      : featured.length
+        ? featured
+        : products.filter((p) => !p.legacyLha && !isPreview(p) && p.price && p.price > 0);
+  const productRail = rotateProducts(pool, visit).slice(0, 8);
   const seen = new Set(productRail.map((product) => product.id));
-  const performance = [...popular, ...featured]
-    .filter(
-      (product, index, list) =>
-        !seen.has(product.id) && list.findIndex((entry) => entry.id === product.id) === index,
-    )
-    .slice(0, 6);
+  const performance = rotateProducts(
+    [...new Map([...bestSellers(), ...featured].map((p) => [p.id, p])).values()].filter(
+      (p) => !seen.has(p.id) && !isPreview(p),
+    ),
+    visit,
+  ).slice(0, 6);
+  for (const product of performance) seen.add(product.id);
+  const ready = rotateProducts(
+    readyToShipProducts().filter((p) => !seen.has(p.id)),
+    visit,
+  ).slice(0, 8);
 
   return (
     <>

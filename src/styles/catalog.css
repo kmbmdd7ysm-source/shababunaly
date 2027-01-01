@@ -638,7 +638,7 @@
   block-size: 3px;
 }
 
-/* LHA official store: available inventory and future releases are visually distinct. */
+/* LHA official store */
 .lha-store-clean {
   background: var(--sh-chalk);
   color: var(--sh-ink);
@@ -647,14 +647,6 @@
   max-inline-size: 1600px;
   margin-inline: auto;
   padding: clamp(28px, 3vw, 48px) var(--sh-gutter);
-}
-.lha-store-section + .lha-store-section {
-  border-block-start: 1px solid var(--sh-rule);
-}
-.lha-store-section--soon {
-  background: var(--sh-chalk-2);
-  max-inline-size: none;
-  padding-inline: max(var(--sh-gutter), calc((100vw - 1600px) / 2 + var(--sh-gutter)));
 }
 .lha-store-section__head {
   display: flex;
@@ -693,9 +685,6 @@
 @media (max-width: 700px) {
   .lha-store-section {
     padding: 26px 16px;
-  }
-  .lha-store-section--soon {
-    padding-inline: 16px;
   }
   .lha-store-section .cc-product-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));

@@ -8,7 +8,7 @@ import { useCommerce } from '../context/CommerceContext';
 import Seo from '../components/common/Seo';
 import EditorialMedia from '../components/common/EditorialMedia';
 import Filters from '../components/shop/Filters';
-import SortSelect from '../components/shop/SortSelect';
+import SortSelect, { SORT_OPTIONS } from '../components/shop/SortSelect';
 import ProductCard from '../components/shop/ProductCard';
 import EmptyState from '../components/common/EmptyState';
 import Icon from '../components/icons/Icon';
@@ -19,6 +19,8 @@ import { LOCAL_HERO_MEDIA } from '../data/localHeroMedia';
 import { lockDocumentScroll } from '../utils/scrollLock';
 import { localizedValues } from '../utils/search';
 import { isReadyToShipEligible, type ProductLike } from '../utils/productEligibility';
+import { browseProducts, isPreview, rotateProducts } from '../utils/productRotation';
+import { useShopWindow } from '../hooks/useShopWindow';
 import '../styles/design/phase2-shop.css';
 import '../styles/design/phase2-commerce.css';
 
@@ -35,6 +37,7 @@ export default function ShopPage(): ReactElement {
   const shopCopy = (t.shop || {}) as Record<string, string>;
   const { countryCode } = useCommerce();
   const { products, featuredProducts } = useCatalog();
+  const { visit, limit, loadMore } = useShopWindow();
   const [drawerOpen, setDrawerOpen] = useState(false);
   const drawerRef = useRef<HTMLDivElement | null>(null);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
@@ -84,15 +87,15 @@ export default function ShopPage(): ReactElement {
     }),
     [category, subcategory, params],
   );
-  const sort = params.get('sort') || 'featured';
+  const sort = SORT_OPTIONS.find((option) => option === params.get('sort')) ?? 'featured';
 
   const updateParams = useCallback(
     (mutate: (query: URLSearchParams) => void) => {
       const next = new URLSearchParams(params);
       mutate(next);
-      setParams(next);
+      setParams(next, { state: { browseKey: visit } });
     },
-    [params, setParams],
+    [params, setParams, visit],
   );
 
   const onChange = useCallback(
@@ -227,7 +230,7 @@ export default function ShopPage(): ReactElement {
       list = [...list].sort((a, b) => pick(b.name).localeCompare(pick(a.name), lang));
     else if (sort === 'newest')
       list = [...list].sort((a, b) => Number(b.newArrival) - Number(a.newArrival));
-    else
+    else if (query)
       list = [...list].sort(
         (a, b) =>
           Number(b.featured) - Number(a.featured) || Number(b.bestSeller) - Number(a.bestSeller),
@@ -297,8 +300,22 @@ export default function ShopPage(): ReactElement {
   const categoryHero = category
     ? categoryHeroMap[category as keyof typeof categoryHeroMap] || null
     : null;
-  const showShopHero = !category && activeCount === 0 && sort === 'featured';
-  const featured = featuredProducts().slice(0, 4);
+  const browsing = sort === 'featured' && !filters.q.trim();
+  const showShopHero = !category && activeCount === 0 && browsing;
+  const { featured, grid } = useMemo(() => {
+    if (!browsing) return { featured: [], grid: filtered };
+    const featured = showShopHero
+      ? rotateProducts(
+          featuredProducts().filter((p) => !isPreview(p)),
+          visit,
+        ).slice(0, 4)
+      : [];
+    const highlighted = new Set(featured.map((p) => p.id));
+    const rest = filtered.filter((p) => !highlighted.has(p.id));
+    return { featured, grid: browseProducts(rest, visit) };
+  }, [browsing, showShopHero, featuredProducts, filtered, visit]);
+  const count = featured.length + grid.length;
+  const visible = browsing ? grid.slice(0, limit) : grid;
 
   return (
     <>
@@ -345,7 +362,7 @@ export default function ShopPage(): ReactElement {
               <h1>{heading}</h1>
             </div>
             <span className="s2-plp-head__count">
-              {filtered.length} {filtered.length === 1 ? common.result : common.results}
+              {count} {count === 1 ? common.result : common.results}
             </span>
           </div>
         </header>
@@ -458,12 +475,24 @@ export default function ShopPage(): ReactElement {
       ) : null}
 
       <section className="s2-plp s2-container" aria-label={heading}>
-        {filtered.length ? (
-          <div className="s2-product-grid">
-            {filtered.map((product, index) => (
-              <ProductCard key={product.id} product={product} eager={index < 8} />
-            ))}
-          </div>
+        {count ? (
+          <>
+            <div className="s2-product-grid" id="shop-products">
+              {visible.map((product, index) => (
+                <ProductCard key={product.id} product={product} eager={index < 8} />
+              ))}
+            </div>
+            {visible.length < grid.length && (
+              <button
+                type="button"
+                className="shop-load-more"
+                aria-controls="shop-products"
+                onClick={loadMore}
+              >
+                {common.loadMore}
+              </button>
+            )}
+          </>
         ) : (
           <EmptyState
             message={
@@ -536,8 +565,8 @@ export default function ShopPage(): ReactElement {
                 <div className="s2-filter-sheet__foot">
                   <button type="button" onClick={() => setDrawerOpen(false)}>
                     {pick({
-                      en: `Show ${filtered.length} products`,
-                      ar: `عرض ${filtered.length} منتج`,
+                      en: `Show ${count} products`,
+                      ar: `عرض ${count} منتج`,
                     })}
                   </button>
                 </div>
