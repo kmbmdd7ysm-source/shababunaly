@@ -24,6 +24,8 @@ import '../../styles/design/phase2-commerce.css';
 type CardColor = { key?: string; image?: string; name?: unknown; hex?: string };
 type CardProduct = ProductLike & {
   displayOnly?: boolean;
+  styleOptions?: CardProduct[];
+  subcategory?: string;
   id?: string;
   slug?: string;
   price?: number;
@@ -55,7 +57,11 @@ export default function ProductCard({
   eager?: boolean;
   displayColor?: string | null;
 }): ReactElement {
-  const p = asCardProduct(product);
+  const source = asCardProduct(product);
+  const [styleId, setStyleId] = useState('');
+  const styles = source.styleOptions || [];
+  // Always switch the complete listing, including its link and quick-add data.
+  const p = styles.find((option) => option.id === styleId) || source;
   const { t, pick, lang } = useLanguage();
   const common = (t.common || {}) as Record<string, string>;
   const a11y = (t.a11y || {}) as Record<string, string>;
@@ -258,7 +264,31 @@ export default function ProductCard({
         </div>
         <div className="s2-product-card__subrow">
           <span>{String(p.brand || 'Shababuna')}</span>
-          {(p.colors || []).length > 1 ? (
+          {styles.length > 1 && source.subcategory === 'boxer-briefs' && styles.length > 20 ? (
+            <Link className="s2-style-picker" to="/shop/clothing/boxer-briefs">
+              {pick({ en: 'All designs', ar: 'كل التصاميم' })}
+            </Link>
+          ) : styles.length > 1 ? (
+            <label className="s2-style-picker">
+              {pick({ en: styles.length + ' styles', ar: styles.length + ' خيارات' })}
+              <Icon name="chevron" size={16} />
+              <select
+                aria-label={
+                  pick({ en: 'Choose style', ar: 'اختر التصميم' }) +
+                  ' · ' +
+                  pick((p.name || '') as LocaleText)
+                }
+                value={p.id}
+                onChange={(event) => setStyleId(event.target.value)}
+              >
+                {styles.map((style) => (
+                  <option key={style.id} value={style.id}>
+                    {pick((style.name || style.slug || style.id || '') as LocaleText)}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ) : (p.colors || []).length > 1 ? (
             <span
               role="img"
               className="s2-product-card__colors"
@@ -281,6 +311,7 @@ export default function ProductCard({
       </div>
 
       <QuickAddSheet
+        key={p.id}
         product={p}
         initialColor={displayColor}
         open={sheetOpen && ordering}

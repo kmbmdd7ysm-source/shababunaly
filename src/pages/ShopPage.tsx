@@ -310,10 +310,11 @@ export default function ShopPage(): ReactElement {
           visit,
         ).slice(0, 4)
       : [];
-    const highlighted = new Set(featured.map((p) => p.id));
-    const rest = filtered.filter((p) => !highlighted.has(p.id));
-    return { featured, grid: browseProducts(rest, visit) };
-  }, [browsing, showShopHero, featuredProducts, filtered, visit]);
+    return {
+      featured,
+      grid: browseProducts(filtered, visit, featured, subcategory === 'boxer-briefs'),
+    };
+  }, [browsing, showShopHero, featuredProducts, filtered, visit, subcategory]);
   const count = featured.length + grid.length;
   const visible = browsing ? grid.slice(0, limit) : grid;
 

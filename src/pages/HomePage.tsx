@@ -25,26 +25,32 @@ export default function HomePage(): ReactElement {
   const fresh = newArrivals().filter((p) => !isPreview(p));
   const featured = featuredProducts().filter((p) => !isPreview(p));
   const curated = featured.filter((p) => typeof p.editorialRank === 'number');
-  const pool = curated.length
+  const assortment = products.filter(
+    (p) => !p.legacyLha && !isPreview(p) && p.price && p.price > 0,
+  );
+  const priority = curated.length
     ? curated
     : fresh.length
       ? fresh
       : featured.length
         ? featured
-        : products.filter((p) => !p.legacyLha && !isPreview(p) && p.price && p.price > 0);
-  const productRail = rotateProducts(pool, visit).slice(0, 8);
-  const seen = new Set(productRail.map((product) => product.id));
+        : assortment;
+  // A new drop can be entirely one product line. In that case offer
+  // a mixed shelf under the general picks heading.
+  const departments = (items: typeof products) => new Set(items.map((p) => p.category)).size;
+  const mixDepartments =
+    !curated.length && departments(priority) < Math.min(4, departments(assortment));
+  const latest = fresh.length > 0 && !mixDepartments;
+  const productRail = rotateProducts(mixDepartments ? assortment : priority, visit).slice(0, 8);
   const performance = rotateProducts(
-    [...new Map([...bestSellers(), ...featured].map((p) => [p.id, p])).values()].filter(
-      (p) => !seen.has(p.id) && !isPreview(p),
-    ),
+    [...bestSellers(), ...featured].filter((p) => !isPreview(p)),
     visit,
+    productRail,
   ).slice(0, 6);
-  for (const product of performance) seen.add(product.id);
-  const ready = rotateProducts(
-    readyToShipProducts().filter((p) => !seen.has(p.id)),
-    visit,
-  ).slice(0, 8);
+  const ready = rotateProducts(readyToShipProducts(), visit, [
+    ...productRail,
+    ...performance,
+  ]).slice(0, 8);
 
   return (
     <>
@@ -60,18 +66,18 @@ export default function HomePage(): ReactElement {
           <div className="s2-section__head s2-container">
             <div>
               <span className="s2-overline">
-                {fresh.length
+                {latest
                   ? pick({ en: 'New in', ar: 'وصل حديثًا' })
                   : pick({ en: 'On court', ar: 'في الملعب' })}
               </span>
               <h2 id="s2-new-title">
-                {fresh.length
+                {latest
                   ? pick({ en: 'Latest products', ar: 'أحدث المنتجات' })
                   : pick({ en: 'Basketball picks', ar: 'مختارات كرة السلة' })}
               </h2>
             </div>
-            <Link className="s2-text-link" to={fresh.length ? '/discover/new-this-week' : '/shop'}>
-              {fresh.length
+            <Link className="s2-text-link" to={latest ? '/discover/new-this-week' : '/shop'}>
+              {latest
                 ? pick({ en: 'Shop new', ar: 'تسوق الجديد' })
                 : pick({ en: 'View all', ar: 'عرض الكل' })}
             </Link>

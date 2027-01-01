@@ -786,6 +786,8 @@ it('expands a stable shop grid with no duplicate cards or blocks of future relea
     ...top,
     id: 'shirt-' + i,
     slug: 'shirt-' + i,
+    name: { en: 'Shirt ' + i },
+    image: '/images/products/shirt-' + i + '.webp',
     comingSoon: i >= 15,
   }));
   stock(products);
@@ -806,4 +808,29 @@ it('expands a stable shop grid with no duplicate cards or blocks of future relea
   expect(positions[1] - positions[0]).toBeGreaterThanOrEqual(7);
   expect(where()).toBe('/shop');
   expect(screen.queryByRole('button', { name: 'Load More' })).toBeNull();
+});
+
+it('changes the complete listing in place when a customer selects a different bag colour', () => {
+  const navy = { ...bag, name: { en: 'Away bag — Navy' }, id: 'navy', slug: 'navy-one', price: 73 };
+  const olive = {
+    ...bag,
+    name: { en: 'Away bag — Olive' },
+    id: 'olive',
+    slug: 'olive-one',
+    price: 52,
+  };
+  stock([navy, olive]);
+  view('/shop');
+  const picker = screen.getByRole('combobox', { name: /Choose style/ });
+  expect(cards()).toHaveLength(1);
+  for (const item of [navy, olive]) {
+    change(picker, item.id);
+    expect(cards()).toEqual([item.id]);
+    const card = screen.getByRole('article');
+    expect(card.querySelector('.s2-product-card__name')).toHaveAttribute(
+      'href',
+      '/products/' + item.slug,
+    );
+    expect(card.querySelector('.price-now')).toHaveTextContent(String(item.price));
+  }
 });
