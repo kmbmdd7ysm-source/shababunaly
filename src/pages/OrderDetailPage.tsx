@@ -16,6 +16,7 @@ import PublicPageHeader from '../components/content/PublicPageHeader';
 import Icon from '../components/icons/Icon';
 import '../styles/composition.css';
 import '../styles/account-tracking-premium.css';
+import '../styles/order-line-photo.css';
 
 const payableStatuses = new Set(['pending', 'partially_paid', 'failed']);
 const payableOrderStatuses = new Set(['awaiting_payment', 'received', 'final_payment_required']);

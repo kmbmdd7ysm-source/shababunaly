@@ -742,10 +742,6 @@
   background: #fafaf8 !important;
 }
 
-.order-detail-item__icon > img {
-  object-fit: contain;
-}
-
 .order-detail-item__icon {
   width: 52px;
   height: 52px;
