@@ -105,7 +105,17 @@ export function publication(row: Row) {
     Math.round(row.price * 100) / 100 !== row.price
   )
     invalidPublication();
+  // Older feeds have no readback fields. New feeds must supply a coherent tuple.
+  const identity = {
+    productId: id,
+    variantId: id + ':' + sku,
+    productRevision: Number(source.revision),
+  };
+  const supplied = Object.keys(identity).some((key) => key in row);
+  if (supplied && Object.entries(identity).some(([key, value]) => row[key] !== value))
+    invalidPublication();
   return {
+    ...(supplied ? identity : {}),
     slug,
     sku,
     size: text(row.size, 80),

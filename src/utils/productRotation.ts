@@ -42,6 +42,8 @@ export function modelKey(p: CatalogProduct, separateDesigns = false): string {
 export function productKind(p: CatalogProduct): string {
   if (p.category !== 'clothing')
     return p.category === 'accessories' ? p.subcategory || 'accessories' : p.category || 'other';
+  // Design names such as Gold Teeth do not describe the garment type.
+  if (p.subcategory === 'boxer-briefs') return p.subcategory;
   const name = titleOf(p);
   if (/long sleeve/.test(name)) return 'long-sleeves';
   if (/tights/.test(name)) return 'tights';

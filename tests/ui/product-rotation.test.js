@@ -44,6 +44,7 @@ it('balances the real assortment even when one supplier has far more listings', 
   const { products } = await import('../../src/data/products');
   const { psdProducts } = await import('../../src/data/psdProducts');
   const { compressionProducts } = await import('../../src/data/compressionProducts');
+  expect(new Set(psdProducts.map(productKind))).toEqual(new Set(['boxer-briefs']));
   const pool = [...products, ...psdProducts, ...compressionProducts];
   const seen = new Set();
   for (let n = 0; n < 30; n++) {

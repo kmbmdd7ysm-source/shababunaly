@@ -900,3 +900,29 @@ test('a dynamic checkout sends identity, exact expected cents and revision to th
   await assert.rejects(post([{ ...dynamic, priceMinor: 1 }]), /order_conflict/);
   await assert.rejects(post(body.items), /store_unavailable/);
 });
+
+test('managed catalog echoes only complete and matching readback identities from the signed channel', async (t) => {
+  const source = currentPublication.product;
+  const linked = {
+    ...currentPublication,
+    productId: source.id,
+    variantId: source.id + ':' + currentPublication.sku,
+    productRevision: source.revision,
+  };
+  const other = { slug: 'active', sku: 'ITEM-M', price: 15, preorder: true, available: null };
+  let row = linked;
+  isolate(t, isolatedStore, () => Response.json({ version: 1, variants: [other, row] }));
+  const fetchRows = async () => (await invoke(catalog, { method: 'GET' })).data.variants;
+  assert.deepEqual(await fetchRows(), [other, linked]);
+  for (const patch of [
+    { productId: 'cv-other' },
+    { variantId: 'cv-other:S' },
+    { productRevision: 0 },
+    { productRevision: undefined },
+  ]) {
+    row = { ...linked, ...patch };
+    assert.deepEqual(await fetchRows(), [other]);
+  }
+  row = currentPublication;
+  assert.deepEqual(await fetchRows(), [other, currentPublication]);
+});
