@@ -323,16 +323,16 @@ describe('Home product selection', () => {
     expect(screen.queryByText('Item pending')).toBeNull();
   });
 
-  it('caps new arrivals at eight when there are no editorial selections', () => {
+  it('offers twelve new arrivals when there are no editorial selections', () => {
     shopper.products = [
       product('classic', { featured: true }),
-      ...Array.from({ length: 10 }, (_, i) => product('new-' + i, { newArrival: true })),
+      ...Array.from({ length: 15 }, (_, i) => product('new-' + i, { newArrival: true })),
     ];
     render(page(<HomePage />));
     const selected = ids(region('Latest products'));
-    expect(selected).toHaveLength(8);
-    expect(new Set(selected).size).toBe(8);
-    expect(selected.every((id) => /^new-[0-9]$/.test(id))).toBe(true);
+    expect(selected).toHaveLength(12);
+    expect(new Set(selected).size).toBe(12);
+    expect(selected.every((id) => /^new-[0-9]+$/.test(id))).toBe(true);
     expect(ids(region('Performance picks'))).toEqual(['classic']);
     expect(screen.queryByRole('region', { name: 'Ready now' })).toBeNull();
   });
@@ -366,6 +366,18 @@ function discover(slug) {
 }
 
 describe('Discovery routes', () => {
+  it('continues a large curated collection past the first 36 cards without reshuffling', async () => {
+    const user = userEvent.setup();
+    shopper.products = Array.from({ length: 50 }, (_, i) => product('shoe-' + i));
+    discover('performance-picks');
+    const selection = region('Shop the selection');
+    const first = ids(selection);
+    expect(first).toHaveLength(36);
+    await user.click(selection.getByRole('button', { name: 'Load More' }));
+    expect(ids(selection).slice(0, first.length)).toEqual(first);
+    expect(new Set(ids(selection)).size).toBe(50);
+    expect(selection.queryByRole('button', { name: 'Load More' })).toBeNull();
+  });
   it('redirects an unknown collection and hides the ready shortcut without verified stock', async () => {
     discover('retired-collection');
     expect(await screen.findByRole('heading', { name: 'Discover' })).toBeVisible();

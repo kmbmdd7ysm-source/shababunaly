@@ -19,6 +19,7 @@ import { LOCAL_HERO_MEDIA } from '../data/localHeroMedia';
 import { lockDocumentScroll } from '../utils/scrollLock';
 import { localizedValues } from '../utils/search';
 import { isReadyToShipEligible, type ProductLike } from '../utils/productEligibility';
+import { cardKey, colorCards } from '../utils/productCards';
 import { browseProducts, isPreview, rotateProducts } from '../utils/productRotation';
 import { useShopWindow } from '../hooks/useShopWindow';
 import '../styles/design/phase2-shop.css';
@@ -37,7 +38,7 @@ export default function ShopPage(): ReactElement {
   const shopCopy = (t.shop || {}) as Record<string, string>;
   const { countryCode } = useCommerce();
   const { products, featuredProducts } = useCatalog();
-  const { visit, limit, loadMore } = useShopWindow();
+  const { visit, visibleCards, loadMore } = useShopWindow();
   const [drawerOpen, setDrawerOpen] = useState(false);
   const drawerRef = useRef<HTMLDivElement | null>(null);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
@@ -158,7 +159,7 @@ export default function ShopPage(): ReactElement {
 
   const baseProducts = useMemo(
     () =>
-      (products as CatalogProduct[]).filter((product) => {
+      colorCards(products as CatalogProduct[]).filter((product) => {
         if (category === 'ready-to-ship')
           return isReadyToShipEligible(asProductLike(product), 'LY');
         if (category && product.category !== category) return false;
@@ -212,6 +213,7 @@ export default function ShopPage(): ReactElement {
           ...localizedValues(product.description),
           product.brand,
           product.productType,
+          ...(product.colors || []).flatMap((c) => localizedValues(c.name)),
           ...(product.variants || []).map((variant) => variant.sku),
         ]
           .join(' ')
@@ -231,12 +233,12 @@ export default function ShopPage(): ReactElement {
     else if (sort === 'newest')
       list = [...list].sort((a, b) => Number(b.newArrival) - Number(a.newArrival));
     else if (query)
-      list = [...list].sort(
+      list = rotateProducts(list, visit).sort(
         (a, b) =>
           Number(b.featured) - Number(a.featured) || Number(b.bestSeller) - Number(a.bestSeller),
       );
     return list;
-  }, [baseProducts, filters, sort, pick, lang]);
+  }, [baseProducts, filters, sort, pick, lang, visit]);
 
   useEffect(() => {
     if (!drawerOpen) return undefined;
@@ -312,11 +314,11 @@ export default function ShopPage(): ReactElement {
       : [];
     return {
       featured,
-      grid: browseProducts(filtered, visit, featured, subcategory === 'boxer-briefs'),
+      grid: browseProducts(filtered, visit, featured),
     };
-  }, [browsing, showShopHero, featuredProducts, filtered, visit, subcategory]);
+  }, [browsing, showShopHero, featuredProducts, filtered, visit]);
   const count = featured.length + grid.length;
-  const visible = browsing ? grid.slice(0, limit) : grid;
+  const visible = browsing ? visibleCards(grid) : grid;
 
   return (
     <>
@@ -469,7 +471,7 @@ export default function ShopPage(): ReactElement {
           </div>
           <div className="s2-product-rail s2-container">
             {featured.map((product, index) => (
-              <ProductCard key={product.id} product={product} eager={index < 4} />
+              <ProductCard key={cardKey(product)} product={product} eager={index < 4} />
             ))}
           </div>
         </section>
@@ -478,9 +480,9 @@ export default function ShopPage(): ReactElement {
       <section className="s2-plp s2-container" aria-label={heading}>
         {count ? (
           <>
-            <div className="s2-product-grid" id="shop-products">
+            <div className="s2-product-grid" id="shop-products" data-department={category}>
               {visible.map((product, index) => (
-                <ProductCard key={product.id} product={product} eager={index < 8} />
+                <ProductCard key={cardKey(product)} product={product} eager={index < 8} />
               ))}
             </div>
             {visible.length < grid.length && (

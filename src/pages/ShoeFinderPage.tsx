@@ -2,6 +2,8 @@ import { useMemo, useState, type ReactElement } from 'react';
 import { Link } from 'react-router-dom';
 import Seo from '../components/common/Seo';
 import EditorialMedia from '../components/common/EditorialMedia';
+import { rotateProducts } from '../utils/productRotation';
+import { cardKey } from '../utils/productCards';
 import ProductCard from '../components/shop/ProductCard';
 import { useCatalog } from '../context/CatalogContext';
 import { useCompare } from '../context/CompareContext';
@@ -35,7 +37,15 @@ export default function ShoeFinderPage(): ReactElement {
   });
   const [hasRun, setHasRun] = useState(false);
 
-  const matches = useMemo(() => rankBasketballShoes(products, prefs), [products, prefs]);
+  const shoes = useMemo(
+    () =>
+      rotateProducts(
+        products.filter((p) => p.category === 'footwear'),
+        'shoe-finder',
+      ),
+    [products],
+  );
+  const matches = useMemo(() => rankBasketballShoes(shoes, prefs), [shoes, prefs]);
   const set = <K extends keyof ShoeFinderPreferences>(key: K, value: ShoeFinderPreferences[K]) =>
     setPrefs((current) => ({ ...current, [key]: value }));
 
@@ -222,7 +232,7 @@ export default function ShoeFinderPage(): ReactElement {
             {matches.length ? (
               <div className="bf-result-grid">
                 {matches.slice(0, 8).map((match, index) => (
-                  <article className="bf-result" key={match.product.id}>
+                  <article className="bf-result" key={cardKey(match.product)}>
                     <div className="bf-rank">{String(index + 1).padStart(2, '0')}</div>
                     <ProductCard product={match.product} />
                     <div className="bf-result-intel">

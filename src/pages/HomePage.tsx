@@ -5,6 +5,7 @@ import Seo from '../components/common/Seo';
 import EditorialMedia from '../components/common/EditorialMedia';
 import CinematicHero from '../components/experience/CinematicHero';
 import ProductCard from '../components/shop/ProductCard';
+import { cardKey } from '../utils/productCards';
 import { useLanguage } from '../context/LanguageContext';
 import { useCatalog } from '../context/CatalogContext';
 import { useCinematicOpening } from '../hooks/useCinematicOpening';
@@ -41,16 +42,16 @@ export default function HomePage(): ReactElement {
   const mixDepartments =
     !curated.length && departments(priority) < Math.min(4, departments(assortment));
   const latest = fresh.length > 0 && !mixDepartments;
-  const productRail = rotateProducts(mixDepartments ? assortment : priority, visit).slice(0, 8);
+  const productRail = rotateProducts(mixDepartments ? assortment : priority, visit).slice(0, 12);
   const performance = rotateProducts(
     [...bestSellers(), ...featured].filter((p) => !isPreview(p)),
     visit,
     productRail,
-  ).slice(0, 6);
+  ).slice(0, 12);
   const ready = rotateProducts(readyToShipProducts(), visit, [
     ...productRail,
     ...performance,
-  ]).slice(0, 8);
+  ]).slice(0, 12);
 
   return (
     <>
@@ -84,7 +85,7 @@ export default function HomePage(): ReactElement {
           </div>
           <div className="s2-product-rail s2-container">
             {productRail.map((product) => (
-              <ProductCard key={product.id} product={product} eager={false} />
+              <ProductCard key={cardKey(product)} product={product} eager={false} />
             ))}
           </div>
         </section>
@@ -177,7 +178,7 @@ export default function HomePage(): ReactElement {
           </div>
           <div className="s2-product-rail s2-container">
             {performance.map((product) => (
-              <ProductCard key={product.id} product={product} />
+              <ProductCard key={cardKey(product)} product={product} />
             ))}
           </div>
         </section>
@@ -198,7 +199,7 @@ export default function HomePage(): ReactElement {
           </div>
           <div className="s2-product-rail s2-container">
             {ready.map((product) => (
-              <ProductCard key={product.id} product={product} />
+              <ProductCard key={cardKey(product)} product={product} />
             ))}
           </div>
         </section>

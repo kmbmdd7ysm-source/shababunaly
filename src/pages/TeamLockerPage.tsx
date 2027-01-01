@@ -6,6 +6,8 @@ import PublicPageHeader from '../components/content/PublicPageHeader';
 import '../styles/composition.css';
 import '../styles/consumer-commerce.css';
 import '../styles/workspace.css';
+import { rotateProducts } from '../utils/productRotation';
+import { cardKey } from '../utils/productCards';
 import ProductCard from '../components/shop/ProductCard';
 import { useAuth } from '../context/AuthContext';
 import { useCatalog } from '../context/CatalogContext';
@@ -28,17 +30,26 @@ export default function TeamLockerPage(): ReactElement | null {
     if (!auth.user?.id) return undefined;
     setState((current) => ({ ...current, loading: true, error: '' }));
     getTeamLocker(slug)
-      .then((result: { store: Record<string, unknown> | null; products: Array<Record<string, unknown>> }) => {
-        if (active)
-          setState({ loading: false, store: result.store, rows: result.products, error: '' });
-      })
+      .then(
+        (result: {
+          store: Record<string, unknown> | null;
+          products: Array<Record<string, unknown>>;
+        }) => {
+          if (active)
+            setState({ loading: false, store: result.store, rows: result.products, error: '' });
+        },
+      )
       .catch((error: unknown) => {
         if (active)
           setState({
             loading: false,
             store: null,
             rows: [],
-            error: String((error && typeof error === 'object' && 'message' in error ? (error as { message?: unknown }).message : error) || 'team_locker_unavailable'),
+            error: String(
+              (error && typeof error === 'object' && 'message' in error
+                ? (error as { message?: unknown }).message
+                : error) || 'team_locker_unavailable',
+            ),
           });
       });
     return () => {
@@ -117,8 +128,8 @@ export default function TeamLockerPage(): ReactElement | null {
             </div>
           ) : productCount ? (
             <div className="cc-product-grid">
-              {products.map((product) => (
-                <ProductCard key={product.id} product={product} />
+              {rotateProducts(products, slug || 'locker').map((product) => (
+                <ProductCard key={cardKey(product)} product={product} />
               ))}
             </div>
           ) : (
