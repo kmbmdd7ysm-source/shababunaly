@@ -56,7 +56,23 @@ it('balances the real assortment even when one supplier has far more listings', 
     expect(kinds.filter((kind) => kind === 'boxer-briefs')).toHaveLength(1);
     expect(new Set(cards.map((p) => modelKey(p))).size).toBe(cards.length);
     expect(cards.slice(0, 12).filter(isPreview).length).toBeLessThanOrEqual(1);
+    // Keep small departments present after the first Load More, too.
+    for (let start = 0; start + 12 <= cards.length; start += 12) {
+      const page = cards.slice(start, start + 12);
+      expect(page.filter((p) => p.category !== 'clothing').length).toBeGreaterThanOrEqual(3);
+    }
     expect(cards.slice(-12).some((p) => p.category !== 'clothing')).toBe(true);
+    expect(kinds.some((kind, i) => kind === kinds[i - 1])).toBe(false);
+    let compressionRun = 0;
+    for (const p of cards) {
+      compressionRun = p.subcategory === 'compression' ? compressionRun + 1 : 0;
+      expect(compressionRun).toBeLessThanOrEqual(3);
+    }
+    const academy = browseProducts(
+      products.filter((p) => p.storefronts?.includes('lha')),
+      key,
+    ).map(productKind);
+    expect(academy.some((kind, i) => kind === academy[i - 1])).toBe(false);
     const positions = cards.flatMap((p, i) => (isPreview(p) ? [i] : []));
     expect(positions.every((pos, i) => !i || pos - positions[i - 1] >= 7)).toBe(true);
     seen.add(cards[0].category);
