@@ -25,11 +25,13 @@ export function reviewCart(
     const variant = variants.find((entry) => entry.sku === item.sku);
     if (
       !variant ||
-      (product.revision && (variant.size !== item.size || variant.color !== item.color))
+      ((product.revision || item.size !== undefined) && variant.size !== item.size) ||
+      ((product.revision || item.color !== undefined) && variant.color !== item.color)
     )
       return { ...item, unavailable: true, maxStock: 0, offer: null };
     const selectedColor =
-      product.collection === 'compression' && Array.isArray(product.colors)
+      (product.collection === 'compression' || product.collection === 'psd') &&
+      Array.isArray(product.colors)
         ? product.colors.find((color) => color.key === variant.color)
         : undefined;
     const wholesale = item.purchaseMode === 'wholesale';

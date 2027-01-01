@@ -23,9 +23,26 @@ describe('LHA shared color-pool transactional inventory', () => {
     expect(sql).toContain('pc.inventory_quantity - rp.quantity');
   });
 
-  it('generates only the 586 trusted variants for the 75 production-media products', () => {
-    const rows = generated.split('\n').filter((line) => line.startsWith("('")).length;
-    expect(rows).toBe(586);
+  it('isolates the 586 original trusted variants from the added reservation rows', () => {
+    const rows = generated.split('\n').filter((line) => line.startsWith("('"));
+    const ids = rows.map((row) => row.split("'")[3]);
+    const legacy = ids.filter((id) => !/^(bag|molten|padded)-/.test(id));
+    expect(legacy).toHaveLength(586);
+    expect(new Set(legacy).size).toBe(75);
+    expect(rows).toHaveLength(711);
+    for (const [prefix, products, variants] of [
+      ['bag-', 37, 37],
+      ['molten-', 36, 58],
+      ['padded-', 6, 30],
+    ]) {
+      const members = ids.filter((id) => id.startsWith(prefix));
+      expect(members).toHaveLength(variants);
+      expect(new Set(members).size).toBe(products);
+      for (const row of rows.filter((_, i) => ids[i].startsWith(prefix))) {
+        expect(row).toContain("'preorder',false,null,");
+        expect(row).not.toContain('owner_confirmed_lha_color_stock');
+      }
+    }
     expect(generated.includes('owner_confirmed_lha_ready')).toBe(false);
     expect(generated).toContain('owner_confirmed_lha_color_stock');
     expect(generated).toContain('inventory_quantity=case');

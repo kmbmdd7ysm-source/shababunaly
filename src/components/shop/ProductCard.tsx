@@ -59,7 +59,7 @@ export default function ProductCard({
   displayColor?: string | null;
 }): ReactElement {
   const p = asCardProduct(product);
-  const displayColor = requestedColor || p.listingColor;
+  const displayColor = p.listingColor || requestedColor;
   const { t, pick, lang } = useLanguage();
   const common = (t.common || {}) as Record<string, string>;
   const a11y = (t.a11y || {}) as Record<string, string>;
@@ -303,7 +303,13 @@ export default function ProductCard({
         </div>
       </div>
 
-      <QuickAddSheet key={p.id} product={p} open={sheetOpen && ordering} onClose={closeSheet} />
+      <QuickAddSheet
+        key={p.id}
+        product={p}
+        initialColor={displayColor}
+        open={sheetOpen && ordering}
+        onClose={closeSheet}
+      />
     </article>
   );
 }

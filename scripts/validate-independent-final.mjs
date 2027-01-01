@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import { buildCatalog } from './catalog/build-catalog.mjs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import {
   catalogProducts,
@@ -21,8 +22,42 @@ const record = (name, ok, detail = '') => {
 const read = (file) => fs.readFileSync(path.join(ROOT, file), 'utf8');
 const exists = (file) => fs.existsSync(path.join(ROOT, file));
 
-record('catalog:master-119', catalogProducts.length === 119, `found ${catalogProducts.length}`);
-record('catalog:published-75', products.length === 75, `found ${products.length}`);
+const trustedVariants = buildCatalog(products);
+const publishedIds = new Set(products.map((p) => p.id));
+record(
+  'catalog:stable-product-identities',
+  new Set(catalogProducts.map((p) => p.id)).size === 198 &&
+    publishedIds.size === 154 &&
+    catalogProducts.every((p) => publishedIds.has(p.id) === (p.collection !== 'shababuna')),
+);
+for (const [collection, category, subcategory, count, variants] of [
+  ['kobe', 'footwear', 'in-court', 50, 300],
+  ['lha', null, null, 25, 286],
+  ['bags', 'accessories', 'bags', 37, 37],
+  ['molten', 'basketballs', 'indoor', 15, 19],
+  ['molten', 'basketballs', 'indoor-outdoor', 21, 39],
+  ['padded', 'clothing', 'compression', 6, 30],
+]) {
+  const batch = products.filter(
+    (p) =>
+      p.collection === collection &&
+      (!category || p.category === category) &&
+      (!subcategory || p.subcategory === subcategory),
+  );
+  const total = batch.reduce((sum, p) => sum + p.variants.length, 0);
+  record(
+    `catalog:${collection}:${subcategory || 'all'}`,
+    batch.length === count && total === variants,
+    `found ${batch.length} products / ${total} variants`,
+  );
+}
+
+record(
+  'catalog:master-variants-1407',
+  catalogProducts.reduce((sum, p) => sum + (p.variants?.length || 0), 0) === 1407,
+);
+record('catalog:master-198', catalogProducts.length === 198, `found ${catalogProducts.length}`);
+record('catalog:published-154', products.length === 154, `found ${products.length}`);
 record('catalog:hidden-incomplete-44', catalogProducts.length - products.length === 44);
 record('catalog:published-media-real', products.every(hasRealProductMedia));
 record(
@@ -99,8 +134,21 @@ record('kobe:rate-9-clean-135', getSiteRateStorePrice(1200, 9) === 135);
 record('kobe:rate-8-clean-150', getSiteRateStorePrice(1200, 8) === 150);
 
 const generated = read('supabase/generated/product_catalog.sql');
-const trustedRows = generated.split('\n').filter((line) => line.startsWith("('")).length;
-record('catalog:trusted-rows-586', trustedRows === 586, `found ${trustedRows}`);
+const sqlRows = generated.split('\n').filter((line) => line.startsWith("('"));
+const trustedRows = sqlRows.length;
+record(
+  'catalog:trusted-row-identities',
+  trustedVariants.length === 711 &&
+    sqlRows.length === trustedVariants.length &&
+    trustedVariants.every(({ variant_id, product_id, canonical_slug, sku }, index) => {
+      const key = [variant_id, product_id, canonical_slug, sku]
+        .map((value) => `'${value.replaceAll("'", "''")}'`)
+        .join(',');
+      return sqlRows[index].startsWith(`(${key},`);
+    }),
+);
+
+record('catalog:trusted-rows-711', trustedRows === 711, `found ${trustedRows}`);
 record(
   'catalog:deploy-preserves-tracked-stock',
   generated.includes('inventory_quantity=case') &&
@@ -119,7 +167,22 @@ record(
 const catalogContext = read('src/context/CatalogContext.tsx');
 record(
   'cloud:authoritative-no-static-resurrection',
-  catalogContext.includes('storeProducts(BASE_PRODUCTS, result.variants)') &&
+  catalogContext
+    .replace(/\s+/g, '')
+    .includes(
+      'readStoreProducts([...BASE_PRODUCTS,...psdProducts,...compressionProducts,...basketballShoes],result.variants,)',
+    ) &&
+    catalogContext.includes('return storeProducts(base, feed)') &&
+    catalogContext.includes('if (!validation(error)) throw error') &&
+    catalogContext.includes('if (rejected.has(slug)) continue') &&
+    catalogContext.includes('if (!safe.length) throw error') &&
+    catalogContext.includes('return storeProducts(base, safe)') &&
+    catalogContext.includes(
+      'BASE_PRODUCTS.filter((p) => !pendingYouthSizes(p.slug)).map(failClosedTrackedInventory)',
+    ) &&
+    catalogContext.includes(
+      'published.current?.map(failClosedTrackedInventory) ?? SAFE_FALLBACK_PRODUCTS',
+    ) &&
     catalogContext.includes('if (!variants.length) return []') &&
     catalogContext.includes('return authoritative ? [] : baseProducts'),
 );

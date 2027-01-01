@@ -47,6 +47,16 @@ export const publicationCategories: ReadonlyMap<string, readonly string[]> = new
   ],
 ]);
 
+// These grade-school editions were mapped to adult US sizes. Keep the
+// masters and historical lines intact pending confirmed youth SKUs.
+const youthSizeReview = new Set([
+  'nike-kobe-10-gs-independence-day',
+  'nike-kobe-11-gs-8-24',
+  'nike-kobe-12-ad-gs-triple-black',
+]);
+export const pendingYouthSizes = (slug: unknown) =>
+  typeof slug === 'string' && youthSizeReview.has(slug);
+
 type Row = Record<string, unknown>;
 export const invalidPublication = (): never => {
   throw new Error('invalid_publication');
@@ -95,7 +105,17 @@ export function publication(row: Row) {
     Math.round(row.price * 100) / 100 !== row.price
   )
     invalidPublication();
+  // Older feeds have no readback fields. New feeds must supply a coherent tuple.
+  const identity = {
+    productId: id,
+    variantId: id + ':' + sku,
+    productRevision: Number(source.revision),
+  };
+  const supplied = Object.keys(identity).some((key) => key in row);
+  if (supplied && Object.entries(identity).some(([key, value]) => row[key] !== value))
+    invalidPublication();
   return {
+    ...(supplied ? identity : {}),
     slug,
     sku,
     size: text(row.size, 80),

@@ -1,5 +1,8 @@
 import { describe, expect, it } from './test-api.js';
 import { catalogProducts, products, lhaStoreProducts } from '../src/data/products.ts';
+import { bagProducts } from '../src/data/bagProducts.ts';
+import { moltenProducts } from '../src/data/moltenProducts.ts';
+import { paddedProducts } from '../src/data/paddedProducts.ts';
 import { categories } from '../src/data/categories.ts';
 import { products as sourceLhaProducts } from '../src/data/lhaProducts.ts';
 import {
@@ -56,12 +59,54 @@ describe('SHABABUNA catalogue', () => {
     ]) {
       expect(masterBrands.has(brand)).toBe(true);
     }
-    expect(catalogProducts).toHaveLength(119);
-    expect(products).toHaveLength(75);
+    const added = new Set([...bagProducts, ...moltenProducts, ...paddedProducts].map((p) => p.id));
+    expect(added.size).toBe(79);
+    expect(catalogProducts.filter((p) => !added.has(p.id))).toHaveLength(119);
+    expect(products.filter((p) => !added.has(p.id))).toHaveLength(75);
+    expect(catalogProducts).toHaveLength(198);
+    expect(products).toHaveLength(154);
+    expect(new Set(catalogProducts.map((p) => p.id)).size).toBe(198);
+    expect(new Set(catalogProducts.map((p) => p.slug)).size).toBe(198);
     expect(catalogProducts.length - products.length).toBe(44);
     expect(products.every(isProductVisible)).toBe(true);
     expect(products.every(hasRealProductMedia)).toBe(true);
   });
+
+  for (const [collection, source, count, variants, images] of [
+    ['bags', bagProducts, 37, 37, 37],
+    ['molten', moltenProducts, 36, 58, 94],
+    ['padded', paddedProducts, 6, 30, 20],
+  ]) {
+    it(`matches every ${collection} source identity, reservation SKU and media path`, () => {
+      const published = products.filter((p) => p.collection === collection);
+      expect(source).toHaveLength(count);
+      expect(published.map((p) => p.id)).toEqual(source.map((p) => p.id));
+      expect(published.flatMap((p) => p.variants)).toHaveLength(variants);
+      const paths = published.flatMap((p) => [p.image, ...p.gallery]);
+      expect(paths).toHaveLength(images);
+      expect(new Set(paths).size).toBe(images);
+      for (const [i, p] of published.entries()) {
+        const item = source[i];
+        expect(p.slug).toBe(item.slug);
+        expect(p.image).toBe(item.image);
+        expect(p.gallery).toEqual(item.gallery || []);
+        expect(p.colors).toHaveLength(1);
+        expect(p.colors[0].image).toBe(item.image);
+        expect(p.listingRequired === true).toBe(collection !== 'bags');
+        expect(p.reservationAvailable).toBe(true);
+        expect(p.readyToShip).toBe(false);
+        const color = item.colors[0].key;
+        expect(p.variants.map((v) => [v.sku, v.size, v.color, v.availabilityState])).toEqual(
+          item.sizes.map((size) => [
+            [item.sku, color.toUpperCase(), size].join('-'),
+            size,
+            color,
+            'preorder',
+          ]),
+        );
+      }
+    });
+  }
 
   it('preserves product-specific wholesale minimums on customizable manufacturing products', () => {
     for (const product of catalogProducts.filter((item) => item.wholesaleAvailable)) {

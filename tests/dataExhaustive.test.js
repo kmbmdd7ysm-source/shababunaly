@@ -206,7 +206,9 @@ describe('LHA catalog normalizer and selectors exhaustive', () => {
     expect(normal.inventoryVerified).toBe(true);
     expect(normal.stock).toBe(5);
     expect(normal.stockByColor).toEqual({ black: 5 });
-    expect(normal.variants.every((variant) => variant.stock === 5 && variant.inventoryPoolStock === 5)).toBe(true);
+    expect(
+      normal.variants.every((variant) => variant.stock === 5 && variant.inventoryPoolStock === 5),
+    ).toBe(true);
     expect(normal.availability).toBe('in-stock');
     expect(normal.mediaStatus).toBe('missing');
     expect(normal.image).toBe(null);
@@ -459,8 +461,18 @@ describe('global catalog normalizer and selectors exhaustive', () => {
   });
 
   it('executes all global catalog selectors and ordering', () => {
-    expect(catalogProducts.length).toBe(119);
-    expect(products.length).toBe(75);
+    const original = (p) => !['bags', 'molten', 'padded'].includes(p.collection);
+    expect(catalogProducts.filter(original).length).toBe(119);
+    expect(products.filter(original).length).toBe(75);
+    const added = catalogProducts.filter((p) => !original(p));
+    expect(added).toHaveLength(79);
+    expect(products.filter((p) => !original(p))).toEqual(added);
+    for (const product of added) {
+      expect(getProduct(product.slug)).toBe(product);
+      expect(getProductById(product.id)).toBe(product);
+      expect(productsByCategory(product.category)).toContain(product);
+      expect(productsBySubcategory(product.category, product.subcategory)).toContain(product);
+    }
     expect(catalogProducts.filter((product) => !products.includes(product))).toHaveLength(44);
     const first = products[0];
     expect(getProduct(first.slug).id).toBe(first.id);
@@ -474,8 +486,24 @@ describe('global catalog normalizer and selectors exhaustive', () => {
     const pricedLha = lha.filter((product) => Number(product.price || 0) > 0);
     const unpricedLha = lha.filter((product) => Number(product.price || 0) <= 0);
     expect(ready.length).toBe(pricedLha.length);
-    expect(ready.every((product) => product.legacyLha === true && product.readyToShip === true && product.inventoryVerified === true && product.inventorySource === 'owner_confirmed_lha_color_stock' && product.comingSoon !== true)).toBe(true);
-    expect(unpricedLha.every((product) => product.comingSoon === true && product.readyToShip !== true && product.available === false)).toBe(true);
+    expect(
+      ready.every(
+        (product) =>
+          product.legacyLha === true &&
+          product.readyToShip === true &&
+          product.inventoryVerified === true &&
+          product.inventorySource === 'owner_confirmed_lha_color_stock' &&
+          product.comingSoon !== true,
+      ),
+    ).toBe(true);
+    expect(
+      unpricedLha.every(
+        (product) =>
+          product.comingSoon === true &&
+          product.readyToShip !== true &&
+          product.available === false,
+      ),
+    ).toBe(true);
     expect(lha).toHaveLength(25);
     expect(productsByCategory('ready-to-ship')).toEqual(ready);
     expect(productsByCategory(first.category).length).toBeGreaterThan(0);

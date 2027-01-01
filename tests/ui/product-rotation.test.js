@@ -45,6 +45,7 @@ it('leads with a coordinated outfit and exposes every photographed colour withou
   const { products } = await import('../../src/data/products');
   const { psdProducts } = await import('../../src/data/psdProducts');
   const { compressionProducts } = await import('../../src/data/compressionProducts');
+  expect(new Set(psdProducts.map(productKind))).toEqual(new Set(['boxer-briefs']));
   const pool = [...products, ...psdProducts, ...compressionProducts];
   const expected = colorCards(pool);
   const seen = new Set();

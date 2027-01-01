@@ -1,6 +1,6 @@
 import { getPaymentAdapter } from './payments/registry.js';
 import { artworkReady } from './_store-artwork.js';
-import { publication } from './_catalog-publication.js';
+import { pendingYouthSizes, publication } from './_catalog-publication.js';
 import { products } from './_store-products.js';
 import { applyApiHeaders } from './_request-security.js';
 import { configured, object, store, type Request, type Response } from './_store.js';
@@ -44,6 +44,26 @@ function publicOffer(raw: unknown) {
   return source.product === undefined ? offer : { ...offer, ...publication(source) };
 }
 
+// Never present part of a contradictory edition. A bad dynamic card should
+// not take unrelated catalogues offline. Fail closed for an all-invalid feed.
+function publicOffers(variants: unknown[]) {
+  const rejected = new Set<unknown>();
+  const valid = [];
+  for (const row of variants) {
+    const source = object(row);
+    if (pendingYouthSizes(source.slug)) continue;
+    try {
+      valid.push(publicOffer(source));
+    } catch (error) {
+      if (!(error instanceof Error && error.message === 'invalid_publication')) throw error;
+      rejected.add(source.slug);
+    }
+  }
+  const offers = valid.filter((row) => !rejected.has(row.slug));
+  if (!offers.length && rejected.size) throw new Error('invalid_catalog');
+  return offers;
+}
+
 export default async function handler(req: Request, res: Response) {
   applyApiHeaders(res);
   res.setHeader('Cache-Control', 'no-store');
@@ -75,7 +95,7 @@ export default async function handler(req: Request, res: Response) {
     if (!Array.isArray(variants)) throw new Error('invalid_catalog');
     return res.status(200).json({
       ok: true,
-      variants: variants.map(publicOffer),
+      variants: publicOffers(variants),
       revision:
         typeof revision === 'string' && revisionPattern.test(revision) ? revision : undefined,
       policy,

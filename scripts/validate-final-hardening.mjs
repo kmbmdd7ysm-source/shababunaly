@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import sharp from 'sharp';
+import { bagProducts } from '../src/data/bagProducts.ts';
+import { moltenProducts } from '../src/data/moltenProducts.ts';
+import { paddedProducts } from '../src/data/paddedProducts.ts';
 import {
   catalogProducts,
   products,
@@ -384,8 +388,73 @@ if (chrome.includes('AnnouncementStack'))
   fail.push('Public global chrome still mounts the removed announcement stack');
 
 try {
-  assert.equal(catalogProducts.length, 119);
-  assert.equal(products.length, 75);
+  const added = new Set();
+  const media = new Set();
+  for (const [collection, source, count, variants, images, minWidth, minHeight] of [
+    ['bags', bagProducts, 37, 37, 37, 461, 518],
+    ['molten', moltenProducts, 36, 58, 94, 378, 378],
+    ['padded', paddedProducts, 6, 30, 20, 374, 467],
+  ]) {
+    assert.equal(source.length, count, collection);
+    const rows = catalogProducts.filter((item) => item.collection === collection);
+    assert.deepEqual(
+      products.filter((item) => item.collection === collection),
+      rows,
+    );
+    assert.deepEqual(
+      rows.map((item) => item.id),
+      source.map((item) => item.id),
+    );
+    assert.equal(rows.flatMap((item) => item.variants).length, variants);
+    const paths = rows.flatMap((item) => [item.image, ...item.gallery]);
+    assert.equal(paths.length, images);
+    for (const [i, item] of rows.entries()) {
+      added.add(item.id);
+      const expected = source[i];
+      assert.equal(item.sku, expected.sku);
+      assert.equal(item.slug, expected.slug);
+      assert.equal(item.image, expected.image);
+      assert.deepEqual(item.gallery, expected.gallery || []);
+      assert.equal(item.listingRequired === true, collection !== 'bags');
+      assert.equal(item.reservationAvailable, true);
+      assert.equal(item.readyToShip, false);
+      const color = expected.colors[0].key;
+      assert.deepEqual(
+        item.variants.map((v) => [v.sku, v.size, v.color, v.availabilityState]),
+        expected.sizes.map((size) => [
+          [expected.sku, color.toUpperCase(), size].join('-'),
+          size,
+          color,
+          'preorder',
+        ]),
+      );
+    }
+    for (const path of paths) {
+      media.add(path);
+      assert.ok(path.startsWith('/images/products/' + collection + '/'), path);
+      assert.match(
+        path,
+        /^\/images\/products\/(bags|molten|padded)\/[a-z0-9.-]+\.(jpg|png|webp)$/i,
+      );
+      const { width, height, format } = await sharp('public' + path).metadata();
+      assert.ok(width >= minWidth && height >= minHeight, path);
+      assert.equal(format, path.endsWith('.jpg') ? 'jpeg' : path.split('.').at(-1), path);
+      if (collection === 'molten') assert.equal(width, height, path);
+      if (collection === 'padded') assert.ok(Math.abs(width * 5 - height * 4) <= 2, path);
+    }
+  }
+  assert.equal(added.size, 79);
+  assert.equal(media.size, 151);
+  assert.equal(catalogProducts.filter((item) => !added.has(item.id)).length, 119);
+  assert.equal(products.filter((item) => !added.has(item.id)).length, 75);
+  assert.equal(catalogProducts.length, 198);
+  assert.equal(products.length, 154);
+  for (const key of ['id', 'sku', 'slug']) {
+    assert.equal(new Set(catalogProducts.map((item) => item[key])).size, 198, key);
+  }
+  const skus = catalogProducts.flatMap((item) => item.variants.map((v) => v.sku));
+  assert.equal(new Set(skus).size, skus.length);
+  assert.deepEqual(products, catalogProducts.filter(isProductVisible));
   assert.equal(catalogProducts.length - products.length, 44);
   const lhaProducts = lhaStoreProducts();
   assert.equal(lhaProducts.length, 25);

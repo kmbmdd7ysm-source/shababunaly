@@ -35,7 +35,7 @@ export default function SearchPage(): ReactElement {
   // Search score remains primary. Order ties by the storefront presentation.
   const catalog = useMemo(() => rotateProducts(products, 'search'), [products]);
   const results = useMemo(
-    () => searchSite(query, 999, { types, brands }, catalog),
+    () => searchSite(query, catalog.length || 999, { types, brands }, catalog),
     [query, types, brands, catalog],
   );
   const facets = useMemo(() => getSearchFacets(products), [products]);

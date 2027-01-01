@@ -373,6 +373,34 @@ export function suggestionCandidates(
   return out;
 }
 
+// Use only public codes. Comparing entire codes avoids e.g. P11 matching
+// P119 and keeps half sizes, leading zeros and colour suffixes distinct.
+const publicCodes = new WeakMap<CatalogItem, Set<string>>();
+function codeKey(value: unknown) {
+  return typeof value === 'string' ? value.trim().toUpperCase().replace(/[\s-]/g, '') : '';
+}
+function exactCode(item: CatalogItem, code: string) {
+  if (!/[0-9]/.test(code) || (code.length < 3 && !/^P[0-9]$/.test(code))) return false;
+  let keys = publicCodes.get(item);
+  if (!keys) {
+    const aliases = Array.isArray(item.keywords)
+      ? item.keywords.filter((k) => typeof k === 'string' && /^(?:[PD]\d{1,3}|COT-\d{2})$/i.test(k))
+      : [];
+    const variants = Array.isArray(item.variants) ? item.variants.map((v) => v?.sku) : [];
+    keys = new Set(
+      [
+        item.sku,
+        item.sourceSku,
+        ...(Array.isArray(item.sourceSkus) ? item.sourceSkus : []),
+        ...aliases,
+        ...variants,
+      ].map(codeKey),
+    );
+    publicCodes.set(item, keys);
+  }
+  return keys.has(code);
+}
+
 const candidateCache = new WeakMap<object, SuggestionRecord[]>();
 export function getSearchSuggestions(
   query: string,
@@ -387,8 +415,16 @@ export function getSearchSuggestions(
     candidateCache.set(catalog as object, candidates);
   }
   const seen = new Set<string>();
-  return candidates
-    .map((candidate, index) => ({ ...candidate, score: scoreText(q, candidate.searchable), index }))
+  const code = codeKey(query);
+  const exact = candidates.filter(
+    (c) => c.type === 'product' && exactCode(c.item as CatalogItem, code),
+  );
+  return (exact.length ? exact : candidates)
+    .map((candidate, index) => ({
+      ...candidate,
+      score: exact.length ? 500 : scoreText(q, candidate.searchable),
+      index,
+    }))
     .filter((candidate) => (candidate.score ?? -1) >= 0)
     .sort((a, b) => (b.score ?? 0) - (a.score ?? 0) || (a.index ?? 0) - (b.index ?? 0))
     .filter((candidate) => {
@@ -426,12 +462,18 @@ export function searchSite(
   const colors = (Array.isArray(filters.colors) ? filters.colors : []) as string[];
   const brands = (Array.isArray(filters.brands) ? filters.brands : []) as string[];
   const normalizedQuery = normalizeSearchText(query);
+  const code = codeKey(query);
+  const exact = catalog.filter((item) => exactCode(item, code));
   const productResults = allow('products')
-    ? catalog
+    ? (exact.length ? exact : catalog)
         .map((item, index) => ({
           item,
           index,
-          score: normalizedQuery ? scoreText(normalizedQuery, productSearchText(item)) : 0,
+          score: exact.length
+            ? 500
+            : normalizedQuery
+              ? scoreText(normalizedQuery, productSearchText(item))
+              : 0,
         }))
         .filter(
           ({ item, score }) =>

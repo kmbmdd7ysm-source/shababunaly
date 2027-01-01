@@ -379,6 +379,55 @@ test('account access changes clear the prior bank record, suspend uploads on loo
 });
 
 test.each(['en', 'ar'])(
+  'verified %s transfer order shows the exact SKU photo and preserves saved line details',
+  async (lang) => {
+    localStorage.setItem(STORAGE_KEYS.language, lang);
+    auth.user = { id: 'buyer', email };
+    const { responses } = transport();
+    const size = lang === 'ar' ? 'المقاس' : 'Size';
+    const shirt = {
+      product_id: 'compression-short-sleeve-101',
+      sku: 'SH-CMP-SS-101-WHT-3XL',
+      product_name: 'Reserved shirt',
+      quantity: 1,
+    };
+    responses.order.items = [
+      shirt,
+      {
+        product_id: 'psd-cotton',
+        sku: 'SH-PSD-COT-06-XXL',
+        product_name: 'Cotton briefs',
+        variant_snapshot: { size: 'XXL', color: 'Purple', style: 'Solid Cotton' },
+        quantity: 1,
+      },
+      {
+        ...shirt,
+        product_name: 'Historical shirt',
+        variant_snapshot: { size: '3XL', color: 'black' },
+      },
+    ];
+    render(page());
+    const reserved = (await screen.findByText('Reserved shirt')).closest('li');
+    expect(reserved.querySelector('img')).toHaveAttribute(
+      'src',
+      '/images/products/compression/101-white-1.webp',
+    );
+    expect(within(reserved).getByText(shirt.sku)).toHaveAttribute('dir', 'ltr');
+    expect(within(reserved).getByText(`${size} 3XL · white`)).toBeVisible();
+
+    const cotton = screen.getByText('Cotton briefs').closest('li');
+    expect(cotton.querySelector('img')).toHaveAttribute('src', '/images/products/psd/cot-06.webp');
+    expect(within(cotton).getByText('SH-PSD-COT-06-XXL')).toHaveAttribute('dir', 'ltr');
+    expect(within(cotton).getByText(`${size} XXL · Purple · Solid Cotton`)).toBeVisible();
+
+    const historical = screen.getByText('Historical shirt').closest('li');
+    expect(within(historical).getByText(`${size} 3XL · black`)).toBeVisible();
+    expect(historical.querySelector('img')).toBeNull();
+    expect(within(historical).queryByText(shirt.sku)).toBeNull();
+  },
+);
+
+test.each(['en', 'ar'])(
   'verified %s order displays legacy item variations, supported settlement methods and rejects unavailable payment',
   async (lang) => {
     localStorage.setItem(STORAGE_KEYS.language, lang);

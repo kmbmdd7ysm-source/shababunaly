@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { bagProducts } from '../src/data/bagProducts.ts';
+import { moltenProducts } from '../src/data/moltenProducts.ts';
+import { paddedProducts } from '../src/data/paddedProducts.ts';
 import {
   catalogProducts,
   products,
@@ -39,8 +42,35 @@ const csvRoundTrip = parseRosterCsv(
 assert.equal(csvRoundTrip[0].number, '20');
 assert.equal(csvRoundTrip[0].jerseySize, 'L');
 
-assert.equal(catalogProducts.length, 119);
-assert.equal(products.length, 75);
+const addedIds = new Set();
+for (const [collection, source, count, variants, images] of [
+  ['bags', bagProducts, 37, 37, 37],
+  ['molten', moltenProducts, 36, 58, 94],
+  ['padded', paddedProducts, 6, 30, 20],
+]) {
+  assert.equal(source.length, count, collection);
+  const rows = products.filter((item) => item.collection === collection);
+  assert.deepEqual(
+    rows.map((item) => item.id),
+    source.map((item) => item.id),
+  );
+  assert.equal(rows.flatMap((item) => item.variants).length, variants);
+  assert.equal(rows.flatMap((item) => [item.image, ...item.gallery]).length, images);
+  for (const item of rows) {
+    addedIds.add(item.id);
+    assert.equal(item.listingRequired === true, collection !== 'bags');
+    assert.equal(item.reservationAvailable, true);
+    assert.equal(item.readyToShip, false);
+  }
+}
+assert.equal(addedIds.size, 79);
+const original = (item) => !addedIds.has(item.id);
+assert.equal(catalogProducts.filter(original).length, 119);
+assert.equal(products.filter(original).length, 75);
+assert.equal(catalogProducts.length, 198);
+assert.equal(products.length, 154);
+assert.equal(new Set(catalogProducts.map((item) => item.id)).size, 198);
+assert.deepEqual(products, catalogProducts.filter(isProductVisible));
 assert.equal(catalogProducts.length - products.length, 44);
 const smokeLha = lhaStoreProducts();
 assert.equal(smokeLha.length, 25);
@@ -79,9 +109,18 @@ assert.equal(
   true,
 );
 const masterBrands = new Set(catalogProducts.map((item) => item.brand));
-assert.equal(masterBrands.size, 15);
+assert.equal(new Set(catalogProducts.filter(original).map((item) => item.brand)).size, 15);
+assert.equal(masterBrands.size, 16);
 assert.equal(masterBrands.has('Shababuna'), true);
-assert.equal(allBrands.length, 2);
+const originalBrands = new Set(products.filter(original).map((item) => item.brand));
+assert.equal(originalBrands.size, 2);
+assert.deepEqual(originalBrands, new Set(['Nike', 'LHA']));
+assert.equal(allBrands.length, 5);
+assert.deepEqual(
+  new Set(allBrands),
+  new Set(['Nike', 'LHA', 'Under Armour', 'Molten', 'Unbranded']),
+);
+assert.deepEqual(new Set(allBrands), new Set(products.map((item) => item.brand)));
 assert.equal(allBrands.includes('Nike'), true);
 assert.equal(allBrands.includes('LHA'), true);
 

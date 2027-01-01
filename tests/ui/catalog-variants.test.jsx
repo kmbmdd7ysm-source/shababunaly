@@ -336,6 +336,22 @@ describe('Quick add during catalog updates', () => {
       { sku: 'SHIRT-M', size: 'M', stock: 2 },
     ],
   };
+  it('mounts the active dialog outside card stacking contexts and removes it on close', () => {
+    const close = vi.fn();
+    const view = (open) => (
+      <article>
+        <QuickAddSheet product={shirt} open={open} onClose={close} />
+      </article>
+    );
+    const { rerender } = render(view(true));
+    const dialog = screen.getByRole('dialog');
+    expect(dialog.closest('article')).toBeNull();
+    expect(dialog).toHaveFocus();
+    fireEvent.keyDown(dialog, { key: 'Escape' });
+    expect(close).toHaveBeenCalledOnce();
+    rerender(view(false));
+    expect(dialog).not.toBeInTheDocument();
+  });
   it('withdraws the selected SKU when approved media disappears during a catalog refresh', () => {
     const close = vi.fn();
     const sheet = (product) => <QuickAddSheet product={product} open onClose={close} />;
@@ -525,4 +541,32 @@ describe('Product information and quantity controls', () => {
     fireEvent.keyDown(stage, { key: 'Escape' });
     expect(onClose).toHaveBeenCalledExactlyOnceWith();
   });
+});
+
+it('requires a new selection for a removed cotton color and carries the replacement photo through checkout review', async () => {
+  const slug = 'psd-boxer-briefs-cotton';
+  const sku = 'SH-PSD-COT-06-XXL';
+  currentFeed.variants = [{ slug, sku, preorder: true, available: null, price: 10 }];
+  await renderStore('/products/' + slug + '?color=retired');
+  expect(screen.getByText('This color is unavailable. Select another color.')).toBeVisible();
+  expect(button('Purple')).toHaveAttribute('aria-pressed', 'false');
+  expect(button('XXL')).toBeDisabled();
+  expect(boundary.addItem).not.toHaveBeenCalled();
+  fireEvent.click(button('Purple'));
+  expect(button('XXL')).toBeEnabled();
+  expect(screen.getByTestId('catalog-route')).toHaveTextContent('?color=purple');
+  const image = document.querySelector('.pdx-gallery-main img');
+  expect(image).toHaveAttribute('src', '/images/products/psd/cot-06.webp');
+  expect(image.alt).toContain('Purple');
+  fireEvent.click(button('XXL'));
+  fireEvent.click(document.querySelector('.pdx-add'));
+  expect(boundary.addItem).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({
+      sku,
+      image: image.getAttribute('src'),
+      size: 'XXL',
+      color: 'purple',
+      price: 10,
+    }),
+  );
 });

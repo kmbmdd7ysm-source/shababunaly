@@ -1,6 +1,6 @@
 // Explicitly listed designs. These are checkout identities only. Center Vision supplies terms.
 export const psdSizes = ['S', 'M', 'L', 'XL', 'XXL'];
-const designGroups: string[][] = [
+const designGroups: [string, ...string[]][] = [
   ['D01'],
   ['D02'],
   ['D03'],
@@ -245,7 +245,7 @@ const designGroups: string[][] = [
 ];
 
 export const psdReferences = designGroups.map((codes) => {
-  const design = codes.length === 1 ? codes[0]! : 'COTTON';
+  const design = codes.length === 1 ? codes[0] : 'COTTON';
   const key = design.toLowerCase();
   return {
     id: 'psd-' + key,

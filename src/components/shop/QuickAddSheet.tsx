@@ -1,8 +1,10 @@
 import type { ReactElement } from 'react';
+import { createPortal } from 'react-dom';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useLanguage } from '../../context/LanguageContext';
 import { useCart, cartKey } from '../../context/CartContext';
 import Icon from '../icons/Icon';
+import ShoeSize, { usSize } from './ShoeSize';
 import ColorSwatch from '../common/ColorSwatch';
 import Price from '../common/Price';
 import { getPurchasableVariants } from '../../utils/productOptions';
@@ -43,6 +45,7 @@ type VariantLike = {
 
 type QuickAddSheetProps = {
   product: unknown;
+  initialColor?: string | null;
   open: boolean;
   onClose: () => void;
 };
@@ -54,6 +57,7 @@ function positivePrice(value: unknown): number | null {
 
 export default function QuickAddSheet({
   product: productInput,
+  initialColor,
   open,
   onClose,
 }: QuickAddSheetProps): ReactElement | null {
@@ -86,7 +90,8 @@ export default function QuickAddSheet({
       };
     });
   }, [product.colors, variants]);
-  const [color, setColor] = useState(String(colors[0]?.key || ''));
+  const [chosenColor, setColor] = useState<string>();
+  const color = chosenColor ?? initialColor ?? String(colors[0]?.key || '');
   const sizes = useMemo(
     () => [
       ...new Set(
@@ -104,7 +109,7 @@ export default function QuickAddSheet({
 
   useEffect(() => {
     if (!visible) return undefined;
-    setColor(String(colors[0]?.key || ''));
+    setColor(undefined);
     setStatus('idle');
     const unlock = lockDocumentScroll();
     const onKey = (event: KeyboardEvent) => {
@@ -117,7 +122,7 @@ export default function QuickAddSheet({
       document.removeEventListener('keydown', onKey);
       unlock();
     };
-  }, [visible, onClose, colors]);
+  }, [visible, onClose, product.id, initialColor]);
 
   useEffect(() => {
     if (!sizes.includes(size)) setSize(String(sizes[0] || ''));
@@ -157,7 +162,10 @@ export default function QuickAddSheet({
       inventoryPoolStock: Number.isFinite(Number(selected.inventoryPoolStock))
         ? Number(selected.inventoryPoolStock)
         : undefined,
-      href: cardUrl(product),
+      href: cardUrl({
+        slug: product.slug,
+        listingColor: colors.length > 1 ? color : product.listingColor,
+      }),
       quantity: 1,
       purchaseMode: 'retail',
       readyToShip: selected.readyToShip === true,
@@ -181,7 +189,8 @@ export default function QuickAddSheet({
     }, 180);
   };
 
-  return (
+  // Cards create stacking contexts below the mobile navigation. Keep the dialog above both.
+  return createPortal(
     <div className="gw-quick-sheet" role="presentation">
       <button
         type="button"
@@ -216,7 +225,7 @@ export default function QuickAddSheet({
           </button>
         </div>
 
-        {colors.length > 1 && (
+        {(colors.length > 1 || (colors.length === 1 && colors[0]?.key !== color)) && (
           <div
             className="gw-quick-sheet-row"
             role="radiogroup"
@@ -251,10 +260,11 @@ export default function QuickAddSheet({
                 role="radio"
                 className={`size-pill${size === entry ? ' is-active' : ''}`}
                 aria-checked={size === entry}
-                aria-label={entry}
+                aria-label={usSize(product, entry) ? undefined : entry}
+                data-eu={usSize(product, entry) ? entry : undefined}
                 onClick={() => setSize(entry)}
               >
-                {entry}
+                <ShoeSize eu={entry} us={usSize(product, entry)} />
               </button>
             ))}
           </div>
@@ -278,6 +288,7 @@ export default function QuickAddSheet({
           </button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

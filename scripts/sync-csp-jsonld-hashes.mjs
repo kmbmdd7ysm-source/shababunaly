@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { readFile, writeFile } from 'node:fs/promises';
+import { pendingYouthSizes } from '../api/_catalog-publication.ts';
 import { products } from '../src/data/products.ts';
 import {
   createHomeSchema,
@@ -7,9 +8,13 @@ import {
   serializeStructuredData,
 } from './structured-data.mjs';
 
-const payloads = [createHomeSchema(), ...products.map(createProductSchema).filter(Boolean)].map(
-  serializeStructuredData,
-);
+const payloads = [
+  createHomeSchema(),
+  ...products
+    .filter((p) => !pendingYouthSizes(p.slug))
+    .map(createProductSchema)
+    .filter(Boolean),
+].map(serializeStructuredData);
 const hashes = [
   ...new Set(
     payloads.map((payload) => `'sha256-${createHash('sha256').update(payload).digest('base64')}'`),

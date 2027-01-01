@@ -1,4 +1,6 @@
 import { products as previewProducts } from './_store-products.js';
+import { pendingYouthSizes } from './_catalog-publication.js';
+import { basketballReferences } from './_basketball-products.js';
 import { compressionReferences } from './_compression-products.js';
 import { psdReferences } from './_psd-products.js';
 import { readBlobJson } from './_blob-store.js';
@@ -14,7 +16,12 @@ import {
 } from './_store.js';
 
 // Explicit listings are checked at checkout and need no preview SKU request.
-const products = [...previewProducts, ...psdReferences, ...compressionReferences];
+const products = [
+  ...previewProducts,
+  ...psdReferences,
+  ...compressionReferences,
+  ...basketballReferences,
+];
 type Row = Record<string, unknown>;
 // The slug and revision are customer expectations, never proof of price or stock.
 // Center Vision matches all three identifiers and the revision under lock before
@@ -59,6 +66,7 @@ export async function createNativeOrder(req: Request, body: Row) {
     const mode = line.purchaseMode;
     if (
       !sku ||
+      pendingYouthSizes(product.slug) ||
       (mode !== 'retail' && mode !== 'wholesale') ||
       (mode === 'retail' && product.retailAvailable === false) ||
       // The backend verifies the published variant's live wholesale price and

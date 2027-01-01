@@ -5,6 +5,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { SITE, storefrontOriginFor } from '../src/config.ts';
+import { pendingYouthSizes } from '../api/_catalog-publication.ts';
 import { products } from '../src/data/products.ts';
 import { spaldingOfficialProducts } from '../src/data/spaldingOfficialProducts.ts';
 import { hasRealProductMedia } from '../src/utils/productEligibility.ts';
@@ -120,8 +121,8 @@ async function emit(route) {
 }
 
 const homeSchema = createHomeSchema();
-const storefrontProducts = [...products, ...spaldingOfficialProducts].filter((product) =>
-  hasRealProductMedia(product),
+const storefrontProducts = [...products, ...spaldingOfficialProducts].filter(
+  (product) => !pendingYouthSizes(product.slug) && hasRealProductMedia(product),
 );
 
 /** @type {Array<Record<string, any>>} */
