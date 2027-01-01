@@ -165,7 +165,7 @@ describe('independent final hardening invariants', () => {
   it('treats a successful cloud catalogue response as authoritative instead of resurrecting static archived products', () => {
     const source = read('src/context/CatalogContext.tsx');
     expect(source).toMatch(
-      /const merged = readStoreProducts\(\s*\[\.\.\.BASE_PRODUCTS, \.\.\.psdProducts, \.\.\.compressionProducts\],\s*result\.variants,?\s*\);/,
+      /const merged = readStoreProducts\(\s*\[\.\.\.BASE_PRODUCTS, \.\.\.psdProducts, \.\.\.compressionProducts, \.\.\.basketballShoes\],\s*result\.variants,?\s*\);/,
     );
     expect(source).toContain('published.current = merged;');
     expect(source).toContain('return storeProducts(base, feed);');
