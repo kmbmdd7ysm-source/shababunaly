@@ -5,6 +5,8 @@ import { useWishlist } from '../hooks/useWishlist';
 import { useUserData } from '../context/UserDataContext';
 import { useCatalog } from '../context/CatalogContext';
 import Seo from '../components/common/Seo';
+import { rotateProducts } from '../utils/productRotation';
+import { cardKey } from '../utils/productCards';
 import ProductCard from '../components/shop/ProductCard';
 import { categories } from '../data/categories';
 import { useCommerce } from '../context/CommerceContext';
@@ -105,8 +107,8 @@ export default function FavoritesPage(): ReactElement {
             </div>
           ) : savedCount ? (
             <div className="cc-product-grid">
-              {savedProducts.map((product) => (
-                <ProductCard key={String(product.id)} product={product} />
+              {rotateProducts(savedProducts, 'favourites').map((product) => (
+                <ProductCard key={cardKey(product)} product={product} />
               ))}
             </div>
           ) : (

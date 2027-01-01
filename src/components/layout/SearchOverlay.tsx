@@ -8,6 +8,8 @@ import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useLanguage } from '../../context/LanguageContext';
 import { getSearchSuggestions, POPULAR_SEARCHES, searchSite } from '../../utils/search';
+import { cardKey, cardUrl } from '../../utils/productCards';
+import { rotateProducts } from '../../utils/productRotation';
 import { trackEvent } from '../../utils/analytics';
 import { useCatalog } from '../../context/CatalogContext';
 import SmartImage from '../common/SmartImage';
@@ -56,7 +58,8 @@ export default function SearchOverlay({
   const historyManaged = useRef(false);
   const closingFromPop = useRef(false);
   const listId = useId();
-  const results = useMemo(() => searchSite(query, 8, {}, products), [query, products]);
+  const catalog = useMemo(() => (open ? rotateProducts(products, 'search') : []), [products, open]);
+  const results = useMemo(() => searchSite(query, 8, {}, catalog), [query, catalog]);
   const suggestions = useMemo(() => getSearchSuggestions(query, 6, products), [query, products]);
 
   const closeWithoutHistory = () => {
@@ -341,11 +344,11 @@ export default function SearchOverlay({
                 <div className="s2-search__product-grid">
                   {results.products.slice(0, 6).map((product) => (
                     <Link
-                      key={String(product.id)}
-                      to={`/products/${String(product.slug || '')}`}
+                      key={cardKey(product)}
+                      to={cardUrl(product)}
                       onClick={(event) => {
                         event.preventDefault();
-                        go(`/products/${String(product.slug || '')}`);
+                        go(cardUrl(product));
                       }}
                     >
                       <SmartImage

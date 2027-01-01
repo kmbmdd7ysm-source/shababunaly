@@ -540,7 +540,7 @@ describe('Release calendar', () => {
     }
   });
   it('separates undated arrivals, caps their rail and eagerly loads the first four images in Arabic', () => {
-    store.catalog.products = Array.from({ length: 9 }, (_, i) =>
+    store.catalog.products = Array.from({ length: 14 }, (_, i) =>
       shoe('pair-' + i, { newArrival: true }),
     );
     page(<ReleasesPage />, { lang: 'ar' });
@@ -549,21 +549,18 @@ describe('Release calendar', () => {
       '/discover/new-this-week',
     );
     const rail = within(screen.getByRole('region', { name: 'جديد في المتجر' }));
-    expect(rail.getAllByRole('article')).toHaveLength(8);
+    expect(rail.getAllByRole('article')).toHaveLength(12);
     expect(rail.getAllByRole('img').map((image) => image.getAttribute('loading'))).toEqual([
       'eager',
       'eager',
       'eager',
       'eager',
-      'lazy',
-      'lazy',
-      'lazy',
-      'lazy',
+      ...Array(8).fill('lazy'),
     ]);
     const selected = rail.getAllByRole('article').map((card) => card.dataset.productId);
-    expect(new Set(selected).size).toBe(8);
+    expect(new Set(selected).size).toBe(12);
     for (const id of selected) {
-      expect(id).toMatch(/^pair-[0-8]$/);
+      expect(id).toMatch(/^pair-(?:[0-9]|1[0-3])$/);
       expect(rail.getByAltText('حذاء ' + id)).toBeVisible();
     }
   });

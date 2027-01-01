@@ -335,7 +335,9 @@ it('exposes the full colour count, accessible media and default labels before tr
     'src',
     expect.stringContaining('/images/back.webp'),
   );
-  expect(screen.getByRole('img', { name: '5 colours' })).toHaveTextContent('+1');
+  const swatches = screen.getByRole('img', { name: '5 colours' });
+  expect(swatches.querySelectorAll('circle')).toHaveLength(colors.length);
+  expect(swatches).not.toHaveTextContent('+1');
   expect(screen.getByText('Shababuna')).toBeVisible();
   click('Quick add');
   expect(lines()).toMatchObject([{ sku: 'SHOE-S', deliveryProfile: 'standard', price: 42 }]);
