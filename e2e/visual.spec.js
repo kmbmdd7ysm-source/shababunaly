@@ -7,6 +7,19 @@ for (const route of routes)
         await page.setViewportSize({ width: viewport.width, height: viewport.height });
         await page.addInitScript((lang) => {
           localStorage.setItem('shababuna-language', lang);
+          if (
+            ['/', '/shop', '/products/all-i-know-is-win-tee', '/lha-store'].includes(
+              location.pathname,
+            )
+          ) {
+            // Reloads intentionally shuffle the assortment. Give each visual run
+            // the same sequence, alongside the fixed clock and offline channel.
+            let seed = 20261219;
+            Math.random = () => {
+              seed = (Math.imul(1664525, seed) + 1013904223) >>> 0;
+              return seed / 4294967296;
+            };
+          }
           // Use a returning visitor in every project, independent of render speed.
           localStorage.setItem('shababuna-commerce-welcome-v1', 'done');
         }, locale);
