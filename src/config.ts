@@ -44,6 +44,7 @@ export const storefrontOriginFor = (path: string) =>
   path.startsWith('/products/molten-bg') ||
   path.startsWith('/products/padded-') ||
   path.startsWith('/products/compression-') ||
+  path.startsWith('/products/basketball-shoe-') ||
   path.startsWith('/products/psd-boxer-briefs-') ||
   /^\/products\/(?:nike-(?:kobe|zoom-kobe|hoops|elite|varsity)|under-armour-hustle)-/.test(path)
     ? 'https://shababunaly.com'

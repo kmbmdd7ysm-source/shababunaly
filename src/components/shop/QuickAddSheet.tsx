@@ -3,6 +3,7 @@ import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useLanguage } from '../../context/LanguageContext';
 import { useCart, cartKey } from '../../context/CartContext';
 import Icon from '../icons/Icon';
+import ShoeSize, { usSize } from './ShoeSize';
 import ColorSwatch from '../common/ColorSwatch';
 import Price from '../common/Price';
 import { getPurchasableVariants } from '../../utils/productOptions';
@@ -253,10 +254,11 @@ export default function QuickAddSheet({
                 role="radio"
                 className={`size-pill${size === entry ? ' is-active' : ''}`}
                 aria-checked={size === entry}
-                aria-label={entry}
+                aria-label={usSize(product, entry) ? undefined : entry}
+                data-eu={usSize(product, entry) ? entry : undefined}
                 onClick={() => setSize(entry)}
               >
-                {entry}
+                <ShoeSize eu={entry} us={usSize(product, entry)} />
               </button>
             ))}
           </div>

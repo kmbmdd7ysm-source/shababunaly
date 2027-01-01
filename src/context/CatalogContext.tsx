@@ -17,6 +17,7 @@ import {
 } from '../data/products.ts';
 
 import { spaldingOfficialProducts } from '../data/spaldingOfficialProducts.ts';
+import { basketballShoes } from '../data/basketballShoes.ts';
 import { compressionProducts } from '../data/compressionProducts.ts';
 import { psdProducts } from '../data/psdProducts.ts';
 import { pendingYouthSizes } from '../../api/_catalog-publication.js';
@@ -599,13 +600,24 @@ export function storeProducts(base: CatalogProduct[], feed: unknown[]): CatalogP
     // for exact SKU + size + colour matches. Unmapped sizes stay unavailable.
     if (pendingYouthSizes(product.slug)) return [];
     const shared = product.legacyLha === true;
+    const isShoe = product.collection === 'basketball-shoes';
+    const preorderListing =
+      isShoe || product.collection === 'compression' || product.collection === 'psd';
     const variants = (product.variants || []).flatMap((variant) => {
       const offer = records.get(product.slug + ':' + variant.sku);
       if (!offer || (offer.preorder && !product.reservationAvailable) || variant.active === false)
         return [];
+      if (preorderListing && (offer.preorder !== true || offer.quoteOnly || offer.displayOnly))
+        return [];
+      // Each shoe is a single colorway. A changed size or channel must never
+      // reuse the existing photo, even if the merchant kept the old SKU.
       if (
-        (product.collection === 'compression' || product.collection === 'psd') &&
-        (offer.preorder !== true || offer.quoteOnly || offer.displayOnly)
+        isShoe &&
+        (offer.product ||
+          offer.wholesale ||
+          offer.minimum ||
+          (offer.size != null && offer.size !== variant.size) ||
+          (offer.color != null && offer.color !== variant.color))
       )
         return [];
       if (shared) {
@@ -656,10 +668,9 @@ export function storeProducts(base: CatalogProduct[], feed: unknown[]): CatalogP
     });
     if (shared && !variants.length) return [failClosedTrackedInventory(product)];
     if (!variants.length) return [];
-    const liveColors =
-      product.collection === 'compression' || product.collection === 'psd'
-        ? product.colors?.filter((color) => variants.some((v) => v.color === color.key))
-        : undefined;
+    const liveColors = preorderListing
+      ? product.colors?.filter((color) => variants.some((v) => v.color === color.key))
+      : undefined;
     const stock = variants.reduce((sum, v) => sum + v.stock, 0);
     const preorder = variants.some((v) => v.availabilityState === 'preorder');
     const quoteOnly = variants.some((v) => v.quoteOnly);
@@ -819,7 +830,7 @@ export function CatalogProvider({ children }: { children?: ReactNode }) {
         const result = await response.json();
         if (!result.ok || !Array.isArray(result.variants)) throw new Error('catalog_unavailable');
         const merged = readStoreProducts(
-          [...BASE_PRODUCTS, ...psdProducts, ...compressionProducts],
+          [...BASE_PRODUCTS, ...psdProducts, ...compressionProducts, ...basketballShoes],
           result.variants,
         );
         if (current !== revision.current) return published.current ?? SAFE_FALLBACK_PRODUCTS;

@@ -2,6 +2,7 @@ import BagOptions from '../components/shop/BagOptions';
 import type { ReactElement } from 'react';
 import { Link } from 'react-router-dom';
 import { useLanguage } from '../context/LanguageContext';
+import { usSize } from '../components/shop/ShoeSize';
 import { useCart } from '../context/CartContext';
 import { useCommerce } from '../context/CommerceContext';
 import { getLibyaFreeShippingProgress, SHIPPING_MESSAGES } from '../config/shipping';
@@ -172,7 +173,17 @@ export default function CartPage(): ReactElement {
                               </span>
                             ) : null}
                             {item.type === 'product' && item.size && item.size !== 'OS' ? (
-                              <span>{` · ${String(item.size)}`}</span>
+                              <span>
+                                {' '}
+                                ·{' '}
+                                {usSize(product, String(item.size)) ? (
+                                  <bdi dir="ltr">
+                                    EU {String(item.size)} / US {usSize(product, String(item.size))}
+                                  </bdi>
+                                ) : (
+                                  String(item.size)
+                                )}
+                              </span>
                             ) : null}
                             {item.type === 'training' ? (
                               <span>{cartCopy.digital || ''}</span>

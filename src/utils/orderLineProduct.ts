@@ -1,4 +1,5 @@
 import { products } from '../data/products.ts';
+import { basketballShoes } from '../data/basketballShoes.ts';
 import { compressionProducts } from '../data/compressionProducts.ts';
 import { psdProducts } from '../data/psdProducts.ts';
 import type { CatalogProduct } from '../context/CatalogContext';
@@ -8,6 +9,7 @@ import type { CatalogProduct } from '../context/CatalogContext';
 const assortment = [
   ...products,
   ...compressionProducts,
+  ...basketballShoes,
   ...psdProducts,
 ] as unknown as CatalogProduct[];
 export function orderLineProduct(item: Record<string, unknown>) {

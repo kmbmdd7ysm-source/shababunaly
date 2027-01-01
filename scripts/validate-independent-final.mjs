@@ -170,7 +170,7 @@ record(
   catalogContext
     .replace(/\s+/g, '')
     .includes(
-      'readStoreProducts([...BASE_PRODUCTS,...psdProducts,...compressionProducts],result.variants,)',
+      'readStoreProducts([...BASE_PRODUCTS,...psdProducts,...compressionProducts,...basketballShoes],result.variants,)',
     ) &&
     catalogContext.includes('return storeProducts(base, feed)') &&
     catalogContext.includes('if (!validation(error)) throw error') &&

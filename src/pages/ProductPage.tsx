@@ -14,6 +14,7 @@ import Breadcrumbs from '../components/common/Breadcrumbs';
 import Price from '../components/common/Price';
 import Badge from '../components/common/Badge';
 import Modal from '../components/common/Modal';
+import ShoeSize, { usSize } from '../components/shop/ShoeSize';
 import ProductCard from '../components/shop/ProductCard';
 import { useCatalog } from '../context/CatalogContext';
 import { getCategory, getSubcategory } from '../data/categories';
@@ -691,10 +692,12 @@ export default function ProductPage(): ReactElement {
                 <div className="pdx-sizes" role="group" aria-label={common.size || 'Size'}>
                   {sizes.map((entry) => {
                     const available = stockForSize(entry) > 0;
+                    const us = usSize(product, entry);
                     return (
                       <button
                         key={entry}
                         type="button"
+                        data-eu={us ? entry : undefined}
                         className={entry === size ? 'is-active' : ''}
                         disabled={!available}
                         onClick={() => {
@@ -703,7 +706,7 @@ export default function ProductPage(): ReactElement {
                         }}
                         aria-pressed={entry === size}
                       >
-                        {entry}
+                        <ShoeSize eu={entry} us={us} />
                       </button>
                     );
                   })}
