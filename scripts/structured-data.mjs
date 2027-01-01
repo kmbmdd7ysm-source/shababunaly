@@ -50,7 +50,9 @@ export function createProductSchema(product) {
       availability:
         product.availability === 'sold-out'
           ? 'https://schema.org/OutOfStock'
-          : (product.subcategory === 'bags' || product.listingRequired) &&
+          : (product.subcategory === 'bags' ||
+                product.listingRequired ||
+                product.collection === 'kobe') &&
               product.availability === 'preorder'
             ? 'https://schema.org/PreOrder'
             : 'https://schema.org/InStock',

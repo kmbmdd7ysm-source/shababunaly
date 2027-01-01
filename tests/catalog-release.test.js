@@ -6,6 +6,12 @@ import { createNativeOrder } from '../api/_native-orders.ts';
 import { products } from '../api/_store-products.ts';
 import { pendingYouthSizes } from '../api/_catalog-publication.ts';
 
+import { storefrontOriginFor, SITE } from '../src/config.ts';
+import { products as storefront } from '../src/data/products.ts';
+import { createProductSchema } from '../scripts/structured-data.mjs';
+import { psdReferences } from '../api/_psd-products.ts';
+import { compressionReferences } from '../api/_compression-products.ts';
+
 test('invalid publication and grade-school mismatches cannot disable unrelated listings or enter checkout', async (t) => {
   const held = products.filter((p) => pendingYouthSizes(p.slug));
   assert.equal(held.length, 3);
@@ -44,4 +50,22 @@ test('invalid publication and grade-school mismatches cannot disable unrelated l
       );
     }
   assert.equal(calls.length, 1);
+});
+
+test('preorder links and social photos use the shop domain without declaring ready stock', () => {
+  const origin = 'https://shababunaly.com';
+  const reservations = storefront.filter(
+    (p) => p.reservationAvailable && !pendingYouthSizes(p.slug) && !p.legacyLha,
+  );
+  assert.equal(reservations.length, 126);
+  for (const p of reservations) {
+    const schema = createProductSchema(p);
+    assert.equal(schema.offers.url, origin + '/products/' + p.slug);
+    assert.equal(schema.offers.availability, 'https://schema.org/PreOrder');
+    assert.equal(schema.image, origin + p.image);
+  }
+  for (const p of [...compressionReferences, ...psdReferences])
+    assert.equal(storefrontOriginFor('/products/' + p.slug), origin);
+  for (const path of ['/', '/shop', '/products/unrelated', '/account'])
+    assert.equal(storefrontOriginFor(path), SITE.storefrontOrigin);
 });
