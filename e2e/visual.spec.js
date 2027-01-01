@@ -61,6 +61,15 @@ for (const route of routes)
         expect(
           await page.evaluate(() => document.documentElement.scrollWidth - innerWidth),
         ).toBeLessThanOrEqual(1);
+        if (route === '/') {
+          // Scrolling back from the footer also restores the transparent header.
+          // WebKit may have painted the logo before the backdrop has settled.
+          const header = page.locator('.s2-header');
+          await expect(header).toHaveAttribute('data-solid', 'no');
+          await expect(header).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+          await expect(header.locator('.s2-header__brand--light')).toHaveCSS('opacity', '1');
+          await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(resolve)));
+        }
         const snapshot = baselineName(route, locale, viewport.name);
         await expect(page).toHaveScreenshot(`${snapshot}.png`, {
           timeout: 45_000,
