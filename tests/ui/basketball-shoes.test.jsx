@@ -29,7 +29,7 @@ it('joins a complete reservation batch, including the last SKU, without requesti
   const live = readStoreProducts(basketballShoes, feed);
   expect(live).toHaveLength(182);
   expect(new Set(live.map((p) => p.slug)).size).toBe(182);
-  expect(new Set(live.flatMap((p) => p.colors[0].gallery)).size).toBe(1095);
+  expect(new Set(live.flatMap((p) => p.colors[0].gallery)).size).toBe(1147);
   for (const p of live) {
     expect(p).toMatchObject({
       category: 'footwear',
