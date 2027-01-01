@@ -9,6 +9,7 @@ import ColorSwatch from '../common/ColorSwatch';
 import Price from '../common/Price';
 import { getPurchasableVariants } from '../../utils/productOptions';
 import { getVariantPurchaseLimit } from '../../utils/productEligibility';
+import { cardUrl } from '../../utils/productCards';
 import { lockDocumentScroll } from '../../utils/scrollLock';
 import '../../styles/product-card.css';
 
@@ -161,7 +162,10 @@ export default function QuickAddSheet({
       inventoryPoolStock: Number.isFinite(Number(selected.inventoryPoolStock))
         ? Number(selected.inventoryPoolStock)
         : undefined,
-      href: `/products/${String(product.slug || '')}${colors.length > 1 ? '?color=' + encodeURIComponent(color) : ''}`,
+      href: cardUrl({
+        slug: product.slug,
+        listingColor: colors.length > 1 ? color : product.listingColor,
+      }),
       quantity: 1,
       purchaseMode: 'retail',
       readyToShip: selected.readyToShip === true,

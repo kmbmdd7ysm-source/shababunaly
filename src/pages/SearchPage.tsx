@@ -1,8 +1,10 @@
 import type { ReactElement } from 'react';
 import { useEffect, useMemo, useState } from 'react';
+import { rotateProducts } from '../utils/productRotation';
 import { Link, useSearchParams } from 'react-router-dom';
 import Seo from '../components/common/Seo';
 import ProductCard from '../components/shop/ProductCard';
+import { cardKey } from '../utils/productCards';
 import Icon from '../components/icons/Icon';
 import { useLanguage } from '../context/LanguageContext';
 import { useCatalog } from '../context/CatalogContext';
@@ -30,9 +32,11 @@ export default function SearchPage(): ReactElement {
     setBrands(parseCsvParam(params, 'brand'));
   }, [params]);
 
+  // Search score remains primary. Order ties by the storefront presentation.
+  const catalog = useMemo(() => rotateProducts(products, 'search'), [products]);
   const results = useMemo(
-    () => searchSite(query, products.length || 999, { types, brands }, products),
-    [query, types, brands, products],
+    () => searchSite(query, catalog.length || 999, { types, brands }, catalog),
+    [query, types, brands, catalog],
   );
   const facets = useMemo(() => getSearchFacets(products), [products]);
 
@@ -186,7 +190,7 @@ export default function SearchPage(): ReactElement {
                 </div>
                 <div className="s2-product-grid">
                   {results.products.map((product, index) => (
-                    <ProductCard key={product.id} product={product} eager={index < 8} />
+                    <ProductCard key={cardKey(product)} product={product} eager={index < 8} />
                   ))}
                 </div>
               </section>

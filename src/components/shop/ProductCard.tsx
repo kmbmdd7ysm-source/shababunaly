@@ -11,6 +11,7 @@ import Price from '../common/Price';
 import Icon from '../icons/Icon';
 import ColorSwatch from '../common/ColorSwatch';
 import QuickAddSheet from './QuickAddSheet';
+import { cardUrl } from '../../utils/productCards';
 import { getCompareAction } from '../../utils/productOptions';
 import {
   getVariantPurchaseLimit,
@@ -24,8 +25,8 @@ import '../../styles/design/phase2-commerce.css';
 type CardColor = { key?: string; image?: string; name?: unknown; hex?: string };
 type CardProduct = ProductLike & {
   displayOnly?: boolean;
-  styleOptions?: CardProduct[];
-  subcategory?: string;
+  listingColor?: string;
+  category?: string;
   id?: string;
   slug?: string;
   price?: number;
@@ -51,17 +52,14 @@ const asCardProduct = (product: unknown): CardProduct => (product || {}) as Card
 export default function ProductCard({
   product,
   eager = false,
-  displayColor = null,
+  displayColor: requestedColor = null,
 }: {
   product: unknown;
   eager?: boolean;
   displayColor?: string | null;
 }): ReactElement {
-  const source = asCardProduct(product);
-  const [styleId, setStyleId] = useState('');
-  const styles = source.styleOptions || [];
-  // Always switch the complete listing, including its link and quick-add data.
-  const p = styles.find((option) => option.id === styleId) || source;
+  const p = asCardProduct(product);
+  const displayColor = p.listingColor || requestedColor;
   const { t, pick, lang } = useLanguage();
   const common = (t.common || {}) as Record<string, string>;
   const a11y = (t.a11y || {}) as Record<string, string>;
@@ -83,9 +81,15 @@ export default function ProductCard({
   const soldOut = availability === 'OUT_OF_STOCK' && !reservationAvailable && p.quoteOnly !== true;
   const low = isLowStock(p) && p.inventoryVerified === true;
   const availabilityCopy = availabilityLabel(availability, lang === 'ar' ? 'ar' : 'en');
-  const to = `/products/${String(p.slug || '')}${displayColor ? `?color=${encodeURIComponent(displayColor)}` : ''}`;
+  const to = cardUrl({ slug: p.slug, listingColor: displayColor });
   const selectedColor = (p.colors || []).find((color) => color.key === displayColor);
   const image = selectedColor?.image || p.image;
+  const title = String(pick((p.name || '') as LocaleText) || '');
+  const edition =
+    p.category === 'footwear' ? title.match(/^(.+?)\s+['‘](.+)['’](?:\s+(\d{4}))?$/) : null;
+  const colorName =
+    p.listingColor && selectedColor?.name ? String(pick(selectedColor.name as LocaleText)) : '';
+  const label = colorName ? title + ' · ' + colorName : title;
   const action = getCompareAction(p);
   const onSale = Boolean(!p.quoteOnly && p.compareAt && Number(p.compareAt) > Number(p.price || 0));
 
@@ -182,16 +186,16 @@ export default function ProductCard({
         : common.quickAdd || pick({ en: 'Quick add', ar: 'إضافة سريعة' });
 
   return (
-    <article className="s2-product-card" data-product-id={String(p.id || '')}>
+    <article
+      className="s2-product-card"
+      data-product-id={String(p.id || '')}
+      data-color={p.listingColor}
+    >
       <div className="s2-product-card__media">
-        <Link
-          to={to}
-          className="s2-product-card__media-link"
-          aria-label={String(pick((p.name || '') as LocaleText) || '')}
-        >
+        <Link to={to} className="s2-product-card__media-link" aria-label={label}>
           <SmartImage
             src={String(image || '')}
-            alt={String(pick((p.alt || p.name || '') as LocaleText) || '')}
+            alt={colorName ? label : String(pick((p.alt || p.name || '') as LocaleText) || '')}
             width={900}
             height={1125}
             sizes="(min-width: 1200px) 25vw, (min-width: 760px) 33vw, 50vw"
@@ -243,8 +247,8 @@ export default function ProductCard({
 
       <div className="s2-product-card__body">
         <div className="s2-product-card__title-row">
-          <Link to={to} className="s2-product-card__name">
-            {pick((p.name || '') as LocaleText)}
+          <Link to={to} className="s2-product-card__name" aria-label={label}>
+            {edition?.[1] || title}
           </Link>
           {comingSoon ? (
             <span className="s2-product-card__price s2-product-card__price--soon">
@@ -263,31 +267,21 @@ export default function ProductCard({
           )}
         </div>
         <div className="s2-product-card__subrow">
-          <span>{String(p.brand || 'Shababuna')}</span>
-          {styles.length > 1 && source.subcategory === 'boxer-briefs' && styles.length > 20 ? (
-            <Link className="s2-style-picker" to="/shop/clothing/boxer-briefs">
-              {pick({ en: 'All designs', ar: 'كل التصاميم' })}
-            </Link>
-          ) : styles.length > 1 ? (
-            <label className="s2-style-picker">
-              {pick({ en: styles.length + ' styles', ar: styles.length + ' خيارات' })}
-              <Icon name="chevron" size={16} />
-              <select
-                aria-label={
-                  pick({ en: 'Choose style', ar: 'اختر التصميم' }) +
-                  ' · ' +
-                  pick((p.name || '') as LocaleText)
-                }
-                value={p.id}
-                onChange={(event) => setStyleId(event.target.value)}
-              >
-                {styles.map((style) => (
-                  <option key={style.id} value={style.id}>
-                    {pick((style.name || style.slug || style.id || '') as LocaleText)}
-                  </option>
-                ))}
-              </select>
-            </label>
+          {edition ? (
+            <span className="s2-product-card__edition" dir="auto">
+              {edition.slice(2).filter(Boolean).join(' ')}
+            </span>
+          ) : (
+            <span>{String(p.brand || 'Shababuna')}</span>
+          )}
+          {colorName ? (
+            <span className="s2-product-card__colors">
+              <ColorSwatch
+                color={selectedColor?.hex || '#777777'}
+                className="s2-product-card__swatch"
+              />
+              <bdi>{colorName}</bdi>
+            </span>
           ) : (p.colors || []).length > 1 ? (
             <span
               role="img"
@@ -297,14 +291,13 @@ export default function ProductCard({
                 ar: `${p.colors?.length || 0} ألوان`,
               })}
             >
-              {(p.colors || []).slice(0, 4).map((color) => (
+              {(p.colors || []).map((color) => (
                 <ColorSwatch
                   key={String(color.key || color.hex || '')}
                   color={String(color.hex || '#777')}
                   className="s2-product-card__swatch"
                 />
               ))}
-              {(p.colors || []).length > 4 ? <small>+{(p.colors || []).length - 4}</small> : null}
             </span>
           ) : null}
         </div>

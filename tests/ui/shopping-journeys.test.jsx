@@ -206,8 +206,8 @@ const showCard = (product, options = {}) =>
 it('matches Arabic product names submitted through the search link', () => {
   localStorage.setItem(STORAGE_KEYS.language, 'ar');
   view('/shop?q=' + encodeURIComponent('قميص'));
-  expect(screen.getByText('قميص النادي')).toBeVisible();
-  expect(cards()).toEqual(['top']);
+  expect(screen.getAllByText('قميص النادي')).toHaveLength(2);
+  expect(cards()).toEqual(['top', 'top']);
 });
 it('does not inflate verified stock when a wholesale buyer types more than the input maximum', () => {
   view('/products/club-top');
@@ -279,11 +279,11 @@ it.each([
   ['size=OS&brand=Studio&type=Bag', ['bag']],
   ['color=red&brand=Studio', []],
   ['min=35&max=40', ['top']],
-  ['instock=1', ['top', 'bag']],
-  ['ready=1', ['top']],
+  ['instock=1', ['top', 'top', 'bag']],
+  ['ready=1', ['top', 'top']],
   ['new=1', ['bag']],
-  ['best=1&custom=1', ['top']],
-  ['q=bReAtHaBle&max=invalid', ['top', 'bag', 'ball', 'quote']],
+  ['best=1&custom=1', ['top', 'top']],
+  ['q=bReAtHaBle&max=invalid', ['top', 'top', 'bag', 'ball', 'quote']],
   ['q=studio&custom=1', []],
 ])('applies bookmarked storefront filters %s', (params, expected) => {
   stock([bag, ball, top, quote]);
@@ -299,7 +299,7 @@ it('allows a customer to clear an empty filtered collection and find the request
   );
   click('Shop all');
   expect(where()).toBe('/shop');
-  expect(cards()).toHaveLength(3);
+  expect(cards()).toHaveLength(4);
 });
 it('navigates category and subcategory rails and reveals clipped selections without moving the page', () => {
   view();
@@ -329,7 +329,7 @@ it('shows only physically verified inventory on an international ready-to-ship d
   api.commerce.countryCode = 'TN';
   view('/shop/ready-to-ship');
   expect(screen.getByText(/inventory is held in Libya/i)).toBeVisible();
-  expect(cards()).toEqual(['top']);
+  expect(cards()).toEqual(['top', 'top']);
   click(/Filters/);
   expect(screen.queryByLabelText('Ready to Ship in Libya')).toBeNull();
   expect(screen.queryByRole('radio', { name: 'Ready to Ship' })).toBeNull();
@@ -339,7 +339,7 @@ it('keeps unavailable items out of ready inventory and restores the shop from an
   view('/shop/ready-to-ship');
   expect(screen.getByText(/No verified ready-to-ship stock/)).toBeVisible();
   click('Shop all');
-  expect(cards()).toHaveLength(3);
+  expect(cards()).toHaveLength(4);
 });
 const openDrawer = () => {
   click(/Filters/);
@@ -362,7 +362,7 @@ it('preserves a query across department changes while dropping obsolete local de
   expect(where()).toBe('/shop?sort=newest');
   click('Clear all filters', d);
   expect(where()).toBe('/shop');
-  click('Show 3 products', d);
+  click('Show 4 products', d);
   expect(screen.queryByRole('dialog')).toBeNull();
 });
 it('builds and removes URL-backed size, colour, brand, type, price, delivery and highlight filters', () => {
@@ -372,7 +372,7 @@ it('builds and removes URL-backed size, colour, brand, type, price, delivery and
   click('M', d);
   click('S', d);
   click('M', d);
-  click('Red', d);
+  click('Blue', d);
   toggle('Court');
   toggle('Jersey');
   change(d.getByLabelText('Min'), '40');
@@ -390,13 +390,13 @@ it('builds and removes URL-backed size, colour, brand, type, price, delivery and
   change(d.getByLabelText('Min'), '');
   change(d.getByLabelText('Max'), '');
   click('S', d);
-  click('Red', d);
+  click('Blue', d);
   toggle('Jersey');
   toggle('Court');
   for (const label of ['Ready to Ship in Libya', 'In stock only', 'Best sellers', 'Customizable'])
     toggle(label);
   expect(where()).toBe('/shop');
-  click('Show 3 products', d);
+  click('Show 4 products', d);
   expect(button('Filters')).toHaveFocus();
 });
 it('traps keyboard focus inside filters and restores it on Escape, scrim and close-button dismissal', async () => {
@@ -404,7 +404,7 @@ it('traps keyboard focus inside filters and restores it on Escape, scrim and clo
   const trigger = button('Filters');
   const d = openDrawer();
   const [scrim, close] = d.getAllByRole('button', { name: 'Close' });
-  const last = button('Show 3 products', d);
+  const last = button('Show 4 products', d);
   await waitFor(() => expect(close).toHaveFocus());
   fireEvent.keyDown(document, { key: 'Tab', shiftKey: true });
   expect(last).toHaveFocus();
@@ -640,7 +640,7 @@ it('opens the correct size chart and retains the selected colour and size after 
 });
 it('syncs favorites from the card to product detail and back and keeps comparisons independent', () => {
   view();
-  const card = within(screen.getByText('Club top').closest('article'));
+  const card = within(screen.getByText('Blue').closest('article'));
   click('Add to wishlist', card);
   fireEvent.click(card.getByText('Club top'));
   expect(button('Save product')).toHaveAttribute('aria-pressed', 'true');
@@ -652,7 +652,7 @@ it('syncs favorites from the card to product detail and back and keeps compariso
   expect(screen.queryByRole('link', { name: /Compare \(1\)/ })).toBeNull();
   fireEvent.click(screen.getByRole('link', { name: 'Shop' }));
   expect(
-    within(screen.getByText('Club top').closest('article')).getByRole('button', {
+    within(screen.getByText('Blue').closest('article')).getByRole('button', {
       name: 'Add to wishlist',
     }),
   ).toBeVisible();
@@ -782,55 +782,90 @@ it('waits for the first release before treating a dynamic product link as remove
 });
 
 it('expands a stable shop grid with no duplicate cards or blocks of future releases', () => {
-  const products = Array.from({ length: 25 }, (_, i) => ({
+  const products = Array.from({ length: 80 }, (_, i) => ({
     ...top,
     id: 'shirt-' + i,
     slug: 'shirt-' + i,
     name: { en: 'Shirt ' + i },
     image: '/images/products/shirt-' + i + '.webp',
-    comingSoon: i >= 15,
+    colors: [blue],
+    comingSoon: i >= 70,
   }));
   stock(products);
   view('/shop');
   const first = cards();
-  expect(first).toHaveLength(12);
+  expect(first).toHaveLength(36);
   const previews = (ids) =>
     ids.flatMap((id, i) => (products.find((p) => p.id === id).comingSoon ? [i] : []));
-  expect(previews(first)).toHaveLength(1);
+  expect(previews(first).length).toBeGreaterThan(0);
   click('Load More');
   const expanded = cards();
-  expect(expanded.slice(0, 12)).toEqual(first);
-  expect(expanded).toHaveLength(17);
-  expect(new Set(expanded).size).toBe(17);
+  expect(expanded.slice(0, first.length)).toEqual(first);
+  // The eight remaining cards belong with the second batch, without a third click.
+  expect(expanded).toHaveLength(80);
+  expect(new Set(expanded).size).toBe(80);
   const positions = previews(expanded);
-  expect(positions).toHaveLength(2);
+  expect(positions).toHaveLength(10);
   expect(positions[0]).toBeGreaterThanOrEqual(6);
-  expect(positions[1] - positions[0]).toBeGreaterThanOrEqual(7);
+  expect(positions.every((pos, i) => !i || pos - positions[i - 1] >= 7)).toBe(true);
   expect(where()).toBe('/shop');
   expect(screen.queryByRole('button', { name: 'Load More' })).toBeNull();
 });
 
-it('changes the complete listing in place when a customer selects a different bag colour', () => {
-  const navy = { ...bag, name: { en: 'Away bag — Navy' }, id: 'navy', slug: 'navy-one', price: 73 };
+it('shows both bag colourways with their own photos, prices and links without a style menu', () => {
+  const navy = {
+    ...bag,
+    name: { en: 'Away bag — Navy' },
+    id: 'navy',
+    image: '/navy.jpg',
+    slug: 'navy-one',
+    price: 73,
+  };
   const olive = {
     ...bag,
     name: { en: 'Away bag — Olive' },
     id: 'olive',
+    image: '/olive.jpg',
     slug: 'olive-one',
     price: 52,
   };
   stock([navy, olive]);
   view('/shop');
-  const picker = screen.getByRole('combobox', { name: /Choose style/ });
-  expect(cards()).toHaveLength(1);
+  expect(screen.queryByRole('combobox', { name: /Choose style/ })).toBeNull();
+  expect(cards().sort()).toEqual(['navy', 'olive']);
   for (const item of [navy, olive]) {
-    change(picker, item.id);
-    expect(cards()).toEqual([item.id]);
-    const card = screen.getByRole('article');
+    const card = screen.getByText(item.name.en).closest('article');
     expect(card.querySelector('.s2-product-card__name')).toHaveAttribute(
       'href',
       '/products/' + item.slug,
     );
     expect(card.querySelector('.price-now')).toHaveTextContent(String(item.price));
+    expect(card.querySelector('img').getAttribute('src').split('?')[0]).toBe(item.image);
   }
+});
+
+it('orders the photographed colour and never uses an unavailable size to price the card', () => {
+  stock([top]);
+  view('/shop');
+  const redCard = within(screen.getByText('Red').closest('article'));
+  expect(redCard.getByText('Club top')).toHaveAttribute('href', '/products/club-top?color=red');
+  expect(redCard.getByText('$50')).toBeVisible();
+  click(/Quick add/i, redCard);
+  expect(api.cart.addItem).toHaveBeenCalledWith(
+    expect.objectContaining({
+      id: 'top',
+      href: '/products/club-top?color=red',
+      sku: 'TOP-RED-M',
+      price: 50,
+      image: red.image,
+      color: 'red',
+      size: 'M',
+    }),
+  );
+});
+
+it('does not match a red photo against a size only sold in blue', () => {
+  stock([top]);
+  view('/shop?color=red&size=S');
+  expect(cards()).toEqual([]);
 });

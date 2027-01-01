@@ -3,6 +3,7 @@ import { useLocation, Link } from 'react-router-dom';
 import { browseProducts } from '../utils/productRotation';
 import Seo from '../components/common/Seo';
 import ProductCard from '../components/shop/ProductCard';
+import { cardKey } from '../utils/productCards';
 import EditorialMedia from '../components/common/EditorialMedia';
 import { useCatalog, type CatalogProduct } from '../context/CatalogContext';
 import { useLanguage } from '../context/LanguageContext';
@@ -37,7 +38,7 @@ export default function ReleasesPage(): ReactElement {
     .filter((entry) => entry.date.getTime() < now)
     .reverse()
     .slice(0, 12);
-  const recent = browseProducts(newArrivals(), visit).slice(0, 8);
+  const recent = browseProducts(newArrivals(), visit).slice(0, 12);
   const locale = lang === 'ar' ? 'ar' : 'en-US';
 
   return (
@@ -124,7 +125,7 @@ export default function ReleasesPage(): ReactElement {
           </div>
           <div className="s2-product-rail s2-container">
             {recent.map((product, index) => (
-              <ProductCard key={product.id} product={product} eager={index < 4} />
+              <ProductCard key={cardKey(product)} product={product} eager={index < 4} />
             ))}
           </div>
         </section>

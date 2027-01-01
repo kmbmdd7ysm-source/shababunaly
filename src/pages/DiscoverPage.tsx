@@ -1,9 +1,11 @@
 import type { ReactElement } from 'react';
-import { useLocation, Link, Navigate, useParams } from 'react-router-dom';
+import { Link, Navigate, useParams } from 'react-router-dom';
+import { useShopWindow } from '../hooks/useShopWindow';
 import { browseProducts } from '../utils/productRotation';
 import Seo from '../components/common/Seo';
 import EditorialMedia from '../components/common/EditorialMedia';
 import ProductCard from '../components/shop/ProductCard';
+import { cardKey } from '../utils/productCards';
 import EmptyState from '../components/common/EmptyState';
 import { useCatalog, type CatalogProduct } from '../context/CatalogContext';
 import { useLanguage } from '../context/LanguageContext';
@@ -51,7 +53,7 @@ function collectionProducts(
 }
 
 export default function DiscoverPage(): ReactElement {
-  const { key: visit } = useLocation();
+  const { visit, visibleCards, loadMore } = useShopWindow();
   const { slug } = useParams();
   const { pick } = useLanguage();
   const { products } = useCatalog();
@@ -140,7 +142,8 @@ export default function DiscoverPage(): ReactElement {
         ? []
         : products.filter((product) => product.featured || product.newArrival),
   );
-  const selected = browseProducts(candidates, visit).slice(0, 24);
+  const selected = browseProducts(candidates, visit);
+  const visible = visibleCards(selected);
   const related = visibleCollections
     .filter((collection) => collection.slug !== current.slug)
     .slice(0, 3);
@@ -181,9 +184,9 @@ export default function DiscoverPage(): ReactElement {
         </div>
         <div className="s2-container">
           {selected.length ? (
-            <div className="s2-product-grid">
-              {selected.map((product, index) => (
-                <ProductCard key={product.id} product={product} eager={index < 8} />
+            <div className="s2-product-grid" id="discover-products">
+              {visible.map((product, index) => (
+                <ProductCard key={cardKey(product)} product={product} eager={index < 8} />
               ))}
             </div>
           ) : (
@@ -198,6 +201,16 @@ export default function DiscoverPage(): ReactElement {
               })}
               action={{ label: pick({ en: 'Browse shop', ar: 'تصفح المتجر' }), to: '/shop' }}
             />
+          )}
+          {visible.length < selected.length && (
+            <button
+              type="button"
+              className="shop-load-more"
+              aria-controls="discover-products"
+              onClick={loadMore}
+            >
+              {pick({ en: 'Load More', ar: 'عرض المزيد' })}
+            </button>
           )}
         </div>
       </section>

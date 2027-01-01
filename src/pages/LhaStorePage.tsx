@@ -1,6 +1,7 @@
 import type { ReactElement } from 'react';
 import Seo from '../components/common/Seo';
 import ProductCard from '../components/shop/ProductCard';
+import { cardKey } from '../utils/productCards';
 import PublicPageHeader from '../components/content/PublicPageHeader';
 import { useCatalog } from '../context/CatalogContext';
 import { useLanguage } from '../context/LanguageContext';
@@ -11,8 +12,9 @@ import '../styles/catalog.css';
 export default function LhaStorePage(): ReactElement {
   const { lhaStoreProducts } = useCatalog();
   const { pick } = useLanguage();
-  const { visit, limit, loadMore } = useShopWindow();
+  const { visit, visibleCards, loadMore } = useShopWindow();
   const collection = browseProducts(lhaStoreProducts(), visit);
+  const visible = visibleCards(collection);
 
   return (
     <>
@@ -46,11 +48,11 @@ export default function LhaStorePage(): ReactElement {
             <span>{collection.length}</span>
           </div>
           <div className="cc-product-grid" id="lha-products">
-            {collection.slice(0, limit).map((product, index) => (
-              <ProductCard key={String(product.id)} product={product} eager={index < 4} />
+            {visible.map((product, index) => (
+              <ProductCard key={cardKey(product)} product={product} eager={index < 4} />
             ))}
           </div>
-          {collection.length > limit && (
+          {visible.length < collection.length && (
             <button
               type="button"
               className="shop-load-more"

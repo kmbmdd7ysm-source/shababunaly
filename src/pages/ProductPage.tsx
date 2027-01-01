@@ -16,6 +16,7 @@ import Badge from '../components/common/Badge';
 import Modal from '../components/common/Modal';
 import ShoeSize, { usSize } from '../components/shop/ShoeSize';
 import ProductCard from '../components/shop/ProductCard';
+import { cardKey } from '../utils/productCards';
 import { useCatalog } from '../context/CatalogContext';
 import { getCategory, getSubcategory } from '../data/categories';
 import { getSizeGuide } from '../data/sizeGuide';
@@ -853,7 +854,7 @@ export default function ProductPage(): ReactElement {
             </div>
             <div className="pdx-related-rail">
               {related.map((item) => (
-                <ProductCard key={String(item?.id)} product={item || {}} />
+                <ProductCard key={cardKey(item)} product={item} />
               ))}
             </div>
           </section>

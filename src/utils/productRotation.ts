@@ -1,4 +1,5 @@
 import type { CatalogProduct } from '../context/CatalogContext';
+import { colorCards, cardKey } from './productCards';
 
 // A reload starts a new rotation. The history entry keeps its order on Back,
 // even if inventory arrives in a different order or the customer changes language.
@@ -23,16 +24,13 @@ function titleOf(p: CatalogProduct): string {
     .toLowerCase();
 }
 
-// A product link may represent just one colour or edition. Keep whole
-// listings together, never combine SKUs, prices or stock across listings.
-export function modelKey(p: CatalogProduct, separateDesigns = false): string {
+// Use the model for spacing, never as a substitute for colour identity.
+export function modelKey(p: CatalogProduct): string {
   const title = titleOf(p);
   let model = String(p.modelId || p.model || '')
     .trim()
     .toLowerCase();
   if (p.kobeSeries) model = String(p.kobeSeries).toLowerCase();
-  else if (p.subcategory === 'boxer-briefs' && p.brand === 'PSD' && !separateDesigns)
-    model = 'psd-boxer-briefs';
   else if (p.category === 'basketballs') model = title.match(/\bbg\d{4}\b/)?.[0] || model;
   else if (p.subcategory === 'bags' || p.category === 'footwear')
     model ||= title.split(/\s+(?:[—–]|-|['‘“"])/)[0] || '';
@@ -54,66 +52,83 @@ export function productKind(p: CatalogProduct): string {
   return p.subcategory || p.productType || 'clothing';
 }
 
-function identities(p: CatalogProduct, separateDesigns: boolean): string[] {
-  const keys = ['id:' + p.id, 'model:' + modelKey(p, separateDesigns)];
-  if (p.slug) keys.push('slug:' + p.slug);
-  if (p.sourceSku) keys.push('source:' + p.brand + ':' + String(p.sourceSku).toLowerCase());
-  if (typeof p.image === 'string' && p.image)
-    keys.push('cover:' + p.category + ':' + p.image.split(/[?#]/)[0]);
-  return keys;
+// Distinct colourways may have their own URL or a shared slug with a
+// colour parameter. Never hide a colour because another one shares a series.
+function uniqueCards(products: CatalogProduct[], previous: CatalogProduct[]): CatalogProduct[] {
+  const seen = new Set<string>();
+  function include(p: CatalogProduct) {
+    const keys = ['id:' + cardKey(p)];
+    if (p.slug) keys.push('link:' + p.slug + ':' + String(p.listingColor || ''));
+    if (typeof p.image === 'string' && p.image)
+      keys.push('photo:' + p.category + ':' + p.image.split(/[?#]/)[0]);
+    if (keys.some((key) => seen.has(key))) return false;
+    for (const key of keys) seen.add(key);
+    return true;
+  }
+  previous.forEach(include);
+  return colorCards(products).filter(include);
 }
 
-function modelCards(
-  products: CatalogProduct[],
-  visit: string,
-  previous: CatalogProduct[],
-  separateDesigns: boolean,
-): CatalogProduct[] {
-  // Resolve aliases before picking a representative. A listing may match
-  // one record by model and another by cover, regardless of feed order.
-  const parents = new Map<string, string>();
-  function root(key: string): string {
-    const parent = parents.get(key);
-    if (!parent) return key;
-    const current = root(parent);
-    parents.set(key, current);
-    return current;
-  }
-  const shown = previous.flatMap((p) =>
-    Array.isArray(p.styleOptions) ? (p.styleOptions as CatalogProduct[]) : [p],
-  );
-  for (const p of [...shown, ...products]) {
-    const id = root('id:' + p.id);
-    for (const key of identities(p, separateDesigns)) {
-      const alias = root(key);
-      if (alias !== id) parents.set(alias, id);
+// The shoe feed labels every colour as "listed-colorway". Use the edition
+// names for those photos, then fall back to the ordinary swatch data.
+function palette(p: CatalogProduct): string {
+  const name = p.category === 'footwear' ? p.slug || '' : String(p.colors?.[0]?.key || '');
+  if (/reverse-grinch|total-orange|gym-red|rivalry|philippines|^red|university-red/.test(name))
+    return 'warm';
+  if (/grinch|emerald|girl-dad|venice-beach|green|teal/.test(name)) return 'green';
+  if (/x-ray|dodgers|philly|what-the-kobe|christmas|blue|royal/.test(name)) return 'blue';
+  if (/think-pink|warning-label|purple|pink/.test(name)) return 'pink';
+  if (/halo|sail|platinum|^white|cream|ivory/.test(name)) return 'light';
+  if (/black|mamba-day|masterpiece|gift-of-mamba|galaxy|navy/.test(name)) return 'dark';
+  return 'neutral';
+}
+
+function presentation(p: CatalogProduct, visit: string) {
+  const tone = palette(p);
+  const accent = ['warm', 'green', 'blue', 'pink'].includes(tone);
+  return { product: p, model: modelKey(p), tone, accent, order: score(visit + ':' + cardKey(p)) };
+}
+
+type Look = ReturnType<typeof presentation>;
+
+// Alternate eye-catching editions with lighter and darker neighbours. Keep
+// siblings apart even on a department page made entirely of one kind of item.
+function takeLook(queue: Look[], recent: Look[], index: number): CatalogProduct {
+  const opening = ['accent', 'dark', 'light', 'accent', 'neutral', 'accent', 'dark', 'light'];
+  const target = opening[index % opening.length];
+  // Reserve enough other models to separate editions in the last rows too.
+  const left = new Map<string, number>();
+  for (const look of queue) left.set(look.model, (left.get(look.model) || 0) + 1);
+  let best = -Infinity;
+  let selected = 0;
+  for (const [j, look] of queue.entries()) {
+    const sibling = recent.findIndex((other) => look.model === other.model);
+    const count = left.get(look.model) || 1;
+    const mustSpace = count > 1 && count * 2 >= queue.length;
+    const weight =
+      (sibling === 0 ? -400 : mustSpace ? 180 : sibling === -1 ? 0 : -100 + sibling * 5) +
+      (look.product.available === false && !isPreview(look.product) ? -50 : 0) +
+      (look.tone === recent[0]?.tone ? -12 : 0) +
+      (look.tone === target || (target === 'accent' && look.accent) ? 8 : 0) +
+      (look.accent && recent[1]?.tone === look.tone ? -3 : 0) +
+      look.order / 0x100000000;
+    if (weight > best) {
+      best = weight;
+      selected = j;
     }
   }
-  const used = new Set(shown.map((p) => root('id:' + p.id)));
-  const groups = new Map<string, CatalogProduct[]>();
-  const ranked = products
-    .map((p) => ({
-      p,
-      rank: isPreview(p) ? 2 : p.available === false ? 1 : 0,
-      order: score(visit + ':' + p.id),
-    }))
-    .sort((a, b) => a.rank - b.rank || a.order - b.order || a.p.id.localeCompare(b.p.id));
-  const seen = new Set<string>();
-  for (const { p } of ranked) {
-    const key = root('id:' + p.id);
-    if (used.has(key) || seen.has('id:' + p.id) || (p.slug && seen.has('slug:' + p.slug))) continue;
-    seen.add('id:' + p.id);
-    if (p.slug) seen.add('slug:' + p.slug);
-    const group = groups.get(key) ?? [];
-    group.push(p);
-    groups.set(key, group);
-  }
-  return [...groups.values()].flatMap((options) => {
-    const primary = options[0];
-    if (!primary) return [];
-    const choices = options.filter((item) => isPreview(item) === isPreview(primary));
-    return choices.length > 1 ? [{ ...primary, styleOptions: choices }] : [primary];
-  });
+  const chosen = queue.splice(selected, 1)[0];
+  if (!chosen) throw new Error('Empty product group');
+  recent.unshift(chosen);
+  if (recent.length > 8) recent.pop();
+  return chosen.product;
+}
+
+function openingPriority(kind: string, position: number): number {
+  const preferred = ['footwear', 'tees', 'bags', 'basketballs'];
+  if (kind === preferred[position]) return 80;
+  if (['game-jerseys', 'tees', 'shorts', 'tanks', 'bags', 'basketballs'].includes(kind)) return 30;
+  return 0;
 }
 
 // Separate the physical cut from the department. A tank and a pair of
@@ -128,14 +143,14 @@ function mix(
   visit: string,
   previous: CatalogProduct[],
 ): CatalogProduct[] {
-  const groups = new Map<string, CatalogProduct[]>();
+  const groups = new Map<string, Look[]>();
   const remaining = new Map<string, number>();
   for (const p of products) {
     const kind = productKind(p);
     remaining.set(kind, (remaining.get(kind) || 0) + 1);
     const key = department(p) + ':' + kind;
     const group = groups.get(key) ?? [];
-    group.push(p);
+    group.push(presentation(p, visit));
     groups.set(key, group);
   }
   const totals = new Map([...groups].map(([key, rows]) => [key, rows.length]));
@@ -146,6 +161,10 @@ function mix(
     lastCategory.set(p.category || '', index);
   }
   previous.forEach((p, i) => remember(p, i - previous.length));
+  const recent = previous
+    .slice(-8)
+    .reverse()
+    .map((p) => presentation(p, visit));
   const result: CatalogProduct[] = [];
   const shares = new Map<string, number>();
   const shown = new Map<string, number>();
@@ -155,7 +174,7 @@ function mix(
     // proportionally from here so a small one lasts through the final page.
     if (i === 4) {
       for (const queue of groups.values()) {
-        const item = queue[0];
+        const item = queue[0]?.product;
         if (!item) continue;
         const section = department(item);
         shares.set(section, (shares.get(section) || 0) + queue.length / (products.length - i));
@@ -164,7 +183,7 @@ function mix(
     let best = -Infinity;
     let next = '';
     for (const [key, queue] of groups) {
-      const item = queue[0];
+      const item = queue[0]?.product;
       if (!item) continue;
       const kind = productKind(item);
       const section = department(item);
@@ -176,10 +195,18 @@ function mix(
       // In small collections leave enough other cuts to separate the most common one.
       const count = remaining.get(kind) || 0;
       const urgent = i >= 4 && count > 1 && count * 2 >= products.length - i;
+      // A different tee is preferable to stacking two colours of the same
+      // long-sleeve top in one row, even if that repeats a cut.
+      const repeatsModel =
+        groups.size > 1 &&
+        queue.every((row) =>
+          recent.some((other, distance) => distance < 4 && other.model === row.model),
+        );
       const weight =
         (gap === 1 ? -1000 : 0) +
+        (repeatsModel ? -1600 : 0) +
         (urgent ? 500 : 0) +
-        (i < 4 ? Math.min(4, categoryGap) * 100 : sectionDue * 100) +
+        (i < 4 ? Math.min(4, categoryGap) * 150 + openingPriority(kind, i) : sectionDue * 100) +
         Math.min(4, gap) * 8 +
         Math.min(4, categoryGap) * 3 +
         (!lastKind.has(kind) ? 6 : 0) +
@@ -191,7 +218,7 @@ function mix(
       }
     }
     const queue = groups.get(next);
-    const product = queue?.shift();
+    const product = queue?.length ? takeLook(queue, recent, i) : undefined;
     if (!queue?.length) groups.delete(next);
     if (!product) break;
     remember(product, i);
@@ -206,29 +233,61 @@ function mix(
   return result;
 }
 
+// Keep the opening edit varied even when one collection has more prints
+// than the rest of the shop combined. Spread the remaining designs over all
+// later batches so every colour is reachable without a separate menu.
+function merchandise(
+  products: CatalogProduct[],
+  visit: string,
+  previous: CatalogProduct[],
+): CatalogProduct[] {
+  const prints = products.filter((p) => p.subcategory === 'boxer-briefs');
+  if (!prints.length || prints.length === products.length) return mix(products, visit, previous);
+  const main = mix(
+    products.filter((p) => p.subcategory !== 'boxer-briefs'),
+    visit,
+    previous,
+  );
+  const designs = mix(prints, visit, previous);
+  const front = Math.min(36, Math.floor(main.length / 3));
+  const lead = Math.min(designs.length, Math.floor(front / 12));
+  const rest = designs.length - lead;
+  const cards: CatalogProduct[] = [];
+  let a = 0,
+    b = 0;
+  for (let i = 0; i < products.length; i++) {
+    const desired =
+      i < front
+        ? Math.min(lead, Math.floor((i + 3) / 12))
+        : lead + Math.round(((i - front + 1) * rest) / (products.length - front));
+    const chosen = b < desired ? designs[b++] : main[a++];
+    if (chosen) cards.push(chosen);
+  }
+  return cards;
+}
+
 export function rotateProducts(
   products: CatalogProduct[],
   visit: string,
   previous: CatalogProduct[] = [],
 ): CatalogProduct[] {
-  return mix(modelCards(products, visit, previous, false), visit, previous);
+  return merchandise(uniqueCards(products, previous), visit, previous);
 }
 
 export function browseProducts(
   products: CatalogProduct[],
   visit: string,
   previous: CatalogProduct[] = [],
-  separateDesigns = false,
 ): CatalogProduct[] {
-  const cards = modelCards(products, visit, previous, separateDesigns);
-  const regular = mix(
+  const cards = uniqueCards(products, previous);
+  const regular = merchandise(
     cards.filter((p) => !isPreview(p)),
     visit,
     previous,
   );
   const previews = mix(cards.filter(isPreview), visit, []);
   if (!previews.length) return regular;
-  const count = Math.min(previews.length, Math.max(1, Math.floor(regular.length / 7)));
+  const count = Math.min(previews.length, Math.max(1, Math.floor(regular.length / 6)));
   const stride = Math.floor(regular.length / count);
   const start = Math.min(6, stride);
   const first = start + (score(visit + ':offset') % Math.min(4, stride - start + 1));
