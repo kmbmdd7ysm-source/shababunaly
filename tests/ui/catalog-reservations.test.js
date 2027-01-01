@@ -11,6 +11,7 @@ import { products as registry } from '../../api/_store-products';
 import { compressionReferences } from '../../api/_compression-products';
 import { psdReferences } from '../../api/_psd-products';
 import { pendingYouthSizes } from '../../api/_catalog-publication';
+import { SITE, storefrontOriginFor } from '../../src/config';
 
 const base = [...products, ...psdProducts, ...compressionProducts];
 const refs = [...registry, ...psdReferences, ...compressionReferences].filter(
@@ -20,6 +21,22 @@ const feed = refs.flatMap((p) =>
   p.skus.map((sku) => ({ slug: p.slug, sku, price: 25, preorder: true, available: null })),
 );
 const live = storeProducts(base, feed);
+it('uses the live product domain for the reservation catalog without changing unrelated URLs', () => {
+  for (const slug of [
+    'molten-bg5000',
+    'padded-hex-knee',
+    'compression-ls-101',
+    'psd-boxer-briefs-cotton',
+    'nike-kobe-3-protro-halo',
+    'under-armour-hustle-backpack',
+  ]) {
+    expect(storefrontOriginFor('/products/' + slug)).toBe('https://shababunaly.com');
+  }
+  for (const path of ['/search?q=nike-kobe-', '/products/nike-kobelike', '/shop/clothing']) {
+    expect(storefrontOriginFor(path)).toBe(SITE.storefrontOrigin);
+  }
+});
+
 it('joins each approved preorder to one static identity and keeps its size, price, photo and colour on cart refresh', () => {
   const checked = new Set();
   const ids = new Map(refs.map((p) => [p.slug, p.id]));

@@ -264,7 +264,7 @@ export function UserDataProvider({ children }: { children?: ReactNode }) {
         if (cloudResult.status === 'rejected') throw cloudResult.reason;
         const cloud = cloudResult.value || {};
         // An edit may arrive during either the initial read or the subsequent
-        // write. Preserve the remote changes as well as any newer local edits.
+        // write. Preserve both the remote changes and newer local edits.
         const sent = readySnapshot.current || local;
         const result = await synchronize(uid, sent, request.signal, cloud as Snapshot);
         if (request.signal.aborted || !result) return;
