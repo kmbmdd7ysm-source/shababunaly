@@ -1,3 +1,4 @@
+import { paddedProducts } from './paddedProducts.ts';
 import { moltenProducts } from './moltenProducts.ts';
 import { bagProducts as sourceBagProducts } from './bagProducts.ts';
 import { products as sourceLhaProducts } from './lhaProducts.ts';
@@ -1200,6 +1201,7 @@ export const catalogProducts = [
   ...lhaProducts,
   ...bagProducts,
   ...moltenProducts.map(normalizeCatalogProduct),
+  ...paddedProducts.map(normalizeCatalogProduct),
 ];
 export const products = catalogProducts.filter(isProductVisible);
 export const getProduct = (slug: string) => products.find((p) => p.slug === slug);

@@ -84,7 +84,7 @@ function render(route) {
   html = setMeta(html, 'property', 'og:description', description);
   html = setMeta(html, 'property', 'og:url', url);
   html = setMeta(html, 'property', 'og:image', esc(image));
-  if (image.includes('/images/products/molten/')) {
+  if (/\/images\/products\/(?:molten|padded)\//.test(image)) {
     html = html.replace(/<meta[^>]+property="og:image:(?:width|height)"[^>]*>/gi, '');
     html = setMeta(html, 'property', 'og:image:type', 'image/webp');
   }

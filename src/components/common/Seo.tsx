@@ -56,7 +56,7 @@ export default function Seo({
       'twitter:description': description,
       'twitter:image': absoluteImage,
     });
-    const moltenPhoto = absoluteImage.includes('/images/products/molten/');
+    const catalogWebp = /\/images\/products\/(?:molten|padded)\//.test(absoluteImage);
     set('property', {
       'og:site_name': siteName,
       'og:type': type,
@@ -66,11 +66,11 @@ export default function Seo({
       'og:image': absoluteImage,
       'og:image:width': '1200',
       'og:image:height': '630',
-      'og:image:type': moltenPhoto ? 'image/webp' : 'image/png',
+      'og:image:type': catalogWebp ? 'image/webp' : 'image/png',
       'og:locale': lang === 'ar' ? 'ar_AR' : 'en_US',
       'og:locale:alternate': lang === 'ar' ? 'en_US' : 'ar_AR',
     });
-    if (moltenPhoto) {
+    if (catalogWebp) {
       document.head
         .querySelectorAll('meta[property="og:image:width"], meta[property="og:image:height"]')
         .forEach((node) => node.remove());

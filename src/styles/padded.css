@@ -1,0 +1,12 @@
+.s2-product-card[data-product-id^='padded-'] .s2-product-card__media-link,
+.pdx-gallery-main:has(img[src*='/images/products/padded/']) {
+  background: #f5f5f5;
+}
+.s2-product-card[data-product-id^='padded-'] .s2-product-card__media-link img,
+.pdx-gallery-main img[src*='/images/products/padded/'] {
+  box-sizing: border-box;
+  object-fit: contain !important;
+  object-position: center;
+  padding: 6%;
+  mix-blend-mode: darken;
+}

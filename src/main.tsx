@@ -49,6 +49,7 @@ import './styles/commerce-premium-final.css';
 import './styles/arabic-hardening.css';
 import './styles/reservation-bags.css';
 import './styles/molten.css';
+import './styles/padded.css';
 import './styles/reservation-psd.css';
 
 installGlobalErrorMonitoring();
