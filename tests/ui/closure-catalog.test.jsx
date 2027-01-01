@@ -560,8 +560,12 @@ describe('Release calendar', () => {
       'lazy',
       'lazy',
     ]);
-    expect(rail.getByAltText('حذاء pair-0')).toBeVisible();
-    expect(rail.queryByText('حذاء pair-8')).toBeNull();
+    const selected = rail.getAllByRole('article').map((card) => card.dataset.productId);
+    expect(new Set(selected).size).toBe(8);
+    for (const id of selected) {
+      expect(id).toMatch(/^pair-[0-8]$/);
+      expect(rail.getByAltText('حذاء ' + id)).toBeVisible();
+    }
   });
 });
 
@@ -1141,7 +1145,7 @@ describe('Shop routing and filtering', () => {
       'href',
       '/discover/shababuna-selects',
     );
-    expect(screen.getAllByAltText('new')).toHaveLength(2);
+    expect(screen.getAllByAltText('new')).toHaveLength(1);
     expect(screen.getAllByAltText('regular')).toHaveLength(1);
     const trigger = button('Filters');
     fireEvent.click(trigger);

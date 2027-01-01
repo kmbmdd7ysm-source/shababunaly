@@ -1,5 +1,6 @@
 import type { ReactElement } from 'react';
-import { Link, Navigate, useParams } from 'react-router-dom';
+import { useLocation, Link, Navigate, useParams } from 'react-router-dom';
+import { browseProducts } from '../utils/productRotation';
 import Seo from '../components/common/Seo';
 import EditorialMedia from '../components/common/EditorialMedia';
 import ProductCard from '../components/shop/ProductCard';
@@ -50,6 +51,7 @@ function collectionProducts(
 }
 
 export default function DiscoverPage(): ReactElement {
+  const { key: visit } = useLocation();
   const { slug } = useParams();
   const { pick } = useLanguage();
   const { products } = useCatalog();
@@ -131,13 +133,14 @@ export default function DiscoverPage(): ReactElement {
   }
 
   const raw = collectionProducts(current, products);
-  const selected = uniqueProducts(
+  const candidates = uniqueProducts(
     raw.length
       ? raw
       : current.rule === 'ready'
         ? []
         : products.filter((product) => product.featured || product.newArrival),
-  ).slice(0, 24);
+  );
+  const selected = browseProducts(candidates, visit).slice(0, 24);
   const related = visibleCollections
     .filter((collection) => collection.slug !== current.slug)
     .slice(0, 3);
