@@ -7,6 +7,7 @@ import { hasRealProductMedia, isProductPurchasable } from '../src/utils/productE
 import { getSiteRateStorePrice } from '../src/utils/siteRatePricing.ts';
 
 const read = (path) => readFileSync(path, 'utf8');
+const original = (p) => !/^(bag|molten|padded)-/.test(p.id);
 const variantCount = (catalog) =>
   catalog.reduce((sum, product) => sum + (product.variants?.length || 0), 0);
 
@@ -60,8 +61,10 @@ describe('independent final hardening invariants', () => {
   });
 
   it('publishes only production-media products and leaves 44 incomplete masters hidden', () => {
-    expect(catalogProducts).toHaveLength(119);
-    expect(products).toHaveLength(75);
+    expect(catalogProducts.filter(original)).toHaveLength(119);
+    expect(products.filter(original)).toHaveLength(75);
+    expect(catalogProducts.filter((p) => !original(p))).toHaveLength(79);
+    expect(products.filter((p) => !original(p))).toHaveLength(79);
     expect(catalogProducts.length - products.length).toBe(44);
     expect(products.every(hasRealProductMedia)).toBe(true);
   });
@@ -92,12 +95,23 @@ describe('independent final hardening invariants', () => {
     );
   });
 
-  it('generates only trusted variants for the 75 published products', () => {
-    expect(variantCount(catalogProducts)).toBe(1282);
-    expect(variantCount(products)).toBe(586);
+  it('generates the original 586 trusted variants and exactly the 125 added reservations', () => {
+    expect(variantCount(catalogProducts.filter(original))).toBe(1282);
+    expect(variantCount(products.filter(original))).toBe(586);
+    expect(variantCount(catalogProducts)).toBe(1407);
+    expect(variantCount(products)).toBe(711);
     const generatedSql = read('supabase/generated/product_catalog.sql');
-    const sqlRows = generatedSql.split('\n').filter((line) => line.startsWith("('")).length;
-    expect(sqlRows).toBe(586);
+    const rows = generatedSql.split('\n').filter((line) => line.startsWith("('"));
+    const identities = rows.map((row) =>
+      row.match(/^\('([^']+)','([^']+)','([^']+)','([^']+)',/).slice(1),
+    );
+    const expected = products.flatMap((p) =>
+      p.variants.map(({ sku }) => [p.id + ':' + sku, p.id, p.slug, sku]),
+    );
+    expect(identities.filter(([, id]) => original({ id }))).toHaveLength(586);
+    expect(identities).toHaveLength(711);
+    expect(new Set(identities.map((row) => row[3])).size).toBe(711);
+    expect(identities.sort()).toEqual(expected.sort());
     expect(generatedSql).toContain('with pool_floor as');
     expect(generatedSql).toContain(
       "variant_data->>'inventorySource'='owner_confirmed_lha_color_stock'",
@@ -150,7 +164,26 @@ describe('independent final hardening invariants', () => {
 
   it('treats a successful cloud catalogue response as authoritative instead of resurrecting static archived products', () => {
     const source = read('src/context/CatalogContext.tsx');
-    expect(source.includes('storeProducts(BASE_PRODUCTS, result.variants)')).toBe(true);
+    expect(source).toMatch(
+      /const merged = readStoreProducts\(\s*\[\.\.\.BASE_PRODUCTS, \.\.\.psdProducts, \.\.\.compressionProducts\],\s*result\.variants,?\s*\);/,
+    );
+    expect(source).toContain('published.current = merged;');
+    expect(source).toContain('return storeProducts(base, feed);');
+    expect(source).toContain('if (rejected.has(slug)) continue;');
+    expect(source).toMatch(
+      /storeProducts\(product \? \[product\] : \[\], rows\);\s*safe\.push\(\.\.\.rows\);/,
+    );
+    expect(source).toMatch(
+      /if \(!safe\.length\) throw error;\s*return storeProducts\(base, safe\);/,
+    );
+    expect(source).toContain(
+      'const assortment = [...base, ...publishedProducts(base, records.values())];',
+    );
+    expect(source).toContain("const offer = records.get(product.slug + ':' + variant.sku);");
+    expect(source).toMatch(/if \(!offer \|\| .*variant\.active === false\)\s*return \[\];/);
+    expect(source).toContain(
+      'if (shared && !variants.length) return [failClosedTrackedInventory(product)];',
+    );
     expect(source.includes('if (!variants.length) return []')).toBe(true);
     expect(source.includes('return authoritative ? [] : baseProducts')).toBe(true);
   });
@@ -181,6 +214,7 @@ describe('independent final hardening invariants', () => {
 
   it('keeps every published primary product image local, present and byte-unique', () => {
     const hashes = new Set();
+    const originalHashes = new Set();
     for (const product of products) {
       const image = String(product.image || '');
       expect(image.startsWith('/')).toBe(true);
@@ -190,8 +224,16 @@ describe('independent final hardening invariants', () => {
       const hash = createHash('sha256').update(readFileSync(file)).digest('hex');
       expect(hashes.has(hash)).toBe(false);
       hashes.add(hash);
+      if (original(product)) originalHashes.add(hash);
+      else {
+        for (const angle of product.gallery) {
+          expect(angle).toMatch(/^\/images\/products\/(molten|padded)\/[a-z0-9.-]+\.webp$/i);
+          expect(readFileSync('public' + angle).length).toBeGreaterThan(0);
+        }
+      }
     }
-    expect(hashes.size).toBe(75);
+    expect(originalHashes.size).toBe(75);
+    expect(hashes.size).toBe(154);
     expect(read('src/services/operations.ts')).toContain('product_image_must_be_local');
   });
 });

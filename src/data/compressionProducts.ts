@@ -255,10 +255,15 @@ const details: Record<string, [string, string, string, string, string]> = {
   ],
 };
 
+function required<T>(value: T | undefined): T {
+  if (value === undefined) throw new Error('Missing compression catalogue reference');
+  return value;
+}
+
 // Only these photographed colourways can be paired with a current reservation offer.
 export const compressionProducts = compressionReferences.map(
   ({ id, slug, model, sku, colors: swatches, skus }) => {
-    const [en, ar, productType, descriptionEn, descriptionAr] = details[model]!;
+    const [en, ar, productType, descriptionEn, descriptionAr] = required(details[model]);
     const colors = swatches.map(({ key, views }) => {
       const gallery = Array.from(
         { length: views },
@@ -269,13 +274,13 @@ export const compressionProducts = compressionReferences.map(
         key,
         name: black ? { en: 'Black', ar: 'أسود' } : { en: 'White', ar: 'أبيض' },
         hex: black ? '#111111' : '#FFFFFF',
-        image: gallery[0]!,
+        image: required(gallery[0]),
         gallery,
       };
     });
     const variants = colors.flatMap((color, i) =>
       compressionSizes.map((size, j) => ({
-        sku: skus[i * compressionSizes.length + j]!,
+        sku: required(skus[i * compressionSizes.length + j]),
         color: color.key,
         size,
         active: true,
@@ -296,7 +301,7 @@ export const compressionProducts = compressionReferences.map(
       sizes: compressionSizes,
       colors,
       variants,
-      image: colors[0]!.image,
+      image: required(colors[0]).image,
       alt: { en, ar },
       mediaStatus: 'supplied',
       retailAvailable: true,

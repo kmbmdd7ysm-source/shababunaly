@@ -1245,8 +1245,8 @@ const designs: Design[] = [
   ['P2', 'Navy Bandana', 'باندانا كحلية', 'navy-blue', 'Navy / Blue', 'كحلي / أزرق', '#2D3556', ''],
   [
     'P3',
-    'Ape Floral',
-    'غوريلا وزهور',
+    'Red and Yellow Masks',
+    'أقنعة حمراء وصفراء',
     'black-red-yellow',
     'Black / Red / Yellow',
     'أسود / أحمر / أصفر',
@@ -2129,8 +2129,8 @@ const designs: Design[] = [
   ],
   [
     'P106',
-    'MAN Neon Type',
-    'حروف مان بألوان نيون',
+    'Neon Lettering',
+    'حروف نيون',
     'pink-blue-black',
     'Pink / Blue / Black',
     'وردي / أزرق / أسود',
@@ -2395,25 +2395,33 @@ const byCode = new Map(designs.map((row) => [row[0], row]));
 const picture = (code: string) => '/images/products/psd/' + code.toLowerCase() + '.webp';
 
 // Added to the live feed only. No static price, stock, preview or fallback ordering.
+function required<T>(value: T | undefined): T {
+  if (value === undefined) throw new Error('Missing PSD catalogue reference');
+  return value;
+}
 export const psdProducts = psdReferences.map(({ id, slug, codes, skus }) => {
   const cotton = codes.length > 1;
-  const styles = codes.map((code) => byCode.get(code)!);
-  const [code, label, arabic, , colorEn, colorAr, , alias] = styles[0]!;
+  const styles = codes.map((code) => required(byCode.get(code)));
+  const [code, label, arabic, , colorEn, colorAr, , alias] = required(styles[0]);
   const title =
     'PSD Boxer Briefs — ' +
     (cotton ? 'Solid Cotton' : label + ' · ' + code + (alias ? ' / ' + alias : ''));
   const colors = styles.map(([key, , , color, , , hex]) => {
-    const primary = color.split('-')[0]!;
+    const primary = required(color.split('-')[0]);
     return {
       key: primary,
-      name: { en: primary.charAt(0).toUpperCase() + primary.slice(1), ar: colorNames[primary]! },
+      name: {
+        en: primary.charAt(0).toUpperCase() + primary.slice(1),
+        ar: required(colorNames[primary]),
+      },
       hex,
       image: picture(key),
+      gallery: [picture(key)],
     };
   });
   const variants = colors.flatMap((color, i) =>
     psdSizes.map((size, j) => ({
-      sku: skus[i * psdSizes.length + j]!,
+      sku: required(skus[i * psdSizes.length + j]),
       size,
       color: color.key,
       active: true,

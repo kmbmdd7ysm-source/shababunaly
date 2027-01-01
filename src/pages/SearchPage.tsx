@@ -31,7 +31,7 @@ export default function SearchPage(): ReactElement {
   }, [params]);
 
   const results = useMemo(
-    () => searchSite(query, 999, { types, brands }, products),
+    () => searchSite(query, products.length || 999, { types, brands }, products),
     [query, types, brands, products],
   );
   const facets = useMemo(() => getSearchFacets(products), [products]);

@@ -1,4 +1,5 @@
 import { products as previewProducts } from './_store-products.js';
+import { pendingYouthSizes } from './_catalog-publication.js';
 import { compressionReferences } from './_compression-products.js';
 import { psdReferences } from './_psd-products.js';
 import { readBlobJson } from './_blob-store.js';
@@ -59,6 +60,7 @@ export async function createNativeOrder(req: Request, body: Row) {
     const mode = line.purchaseMode;
     if (
       !sku ||
+      pendingYouthSizes(product.slug) ||
       (mode !== 'retail' && mode !== 'wholesale') ||
       (mode === 'retail' && product.retailAvailable === false) ||
       // The backend verifies the published variant's live wholesale price and

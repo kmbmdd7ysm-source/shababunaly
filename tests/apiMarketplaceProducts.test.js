@@ -22,6 +22,7 @@ import catalog from '../api/kobe-marketplace-catalog.ts';
 import stockx from '../api/kobe-stockx-catalog.ts';
 import store from '../api/store-catalog.ts';
 import { products } from '../api/_store-products.ts';
+import { products as staticProducts } from '../src/data/products.ts';
 
 describe('Publication and marketplace product selection', () => {
   useMarketplaceFixtures();
@@ -504,9 +505,38 @@ describe('Publication and marketplace product selection', () => {
     assert.equal(call.init.headers.Authorization, 'Bearer ' + secret);
     assert.equal(call.init.cache, 'no-store');
     assert.equal(call.init.redirect, 'error');
-    assert.deepEqual(JSON.parse(call.init.body), {
-      reference: products.flatMap((p) => p.skus),
-    });
+    // The full checkout identity registry is larger than the preview contract.
+    // Derive its two partitions independently of the generated listing flags.
+    const eligible = staticProducts.filter(
+      (p) => !p.quoteOnly && !p.comingSoon && p.available !== false,
+    );
+    const requiresListing = (p) => ['molten', 'padded'].includes(p.collection);
+    const activeSkus = (p) => p.variants.filter((v) => v.active !== false).map((v) => v.sku);
+    assert.deepEqual(
+      products,
+      eligible.map((p) => ({
+        id: p.id,
+        slug: p.slug,
+        retailAvailable: p.retailAvailable !== false,
+        reservationAvailable: p.reservationAvailable === true,
+        ...(requiresListing(p) ? { listingRequired: true } : {}),
+        skus: activeSkus(p),
+      })),
+    );
+    const registered = products.flatMap((p) => p.skus);
+    const previews = eligible.filter((p) => !requiresListing(p)).flatMap(activeSkus);
+    const listingOnly = eligible.filter(requiresListing).flatMap(activeSkus);
+    assert.equal(products.length, 144);
+    assert.equal(registered.length, 579);
+    assert.equal(new Set(registered).size, 579);
+    assert.equal(listingOnly.length, 88);
+    assert.equal(previews.length, 491);
+    const request = JSON.parse(call.init.body);
+    assert.deepEqual(request, { reference: previews });
+    assert.ok(request.reference.length <= 500);
+    const sent = new Set(request.reference);
+    assert.ok(listingOnly.every((sku) => !sent.has(sku)));
+    assert.deepEqual(new Set([...sent, ...listingOnly]), new Set(registered));
   });
   test('a catalog outage, response version mismatch or malformed variants returns 503 without leaking provider details', async () => {
     enableCenter();

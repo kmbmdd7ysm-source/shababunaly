@@ -95,6 +95,7 @@ export default function ProductPage(): ReactElement {
   const { record } = useRecentlyViewed();
   const product = slug ? getProduct(String(slug)) : undefined;
 
+  const requestedColor = searchParams.get('color');
   const [color, setColor] = useState('');
   const [size, setSize] = useState('');
   const [purchaseMode, setPurchaseMode] = useState('retail');
@@ -114,10 +115,11 @@ export default function ProductPage(): ReactElement {
     });
     const colors = asColors(product);
     const sizes = asSizes(product);
-    const requestedColor = searchParams.get('color');
-    const initialColor = colors.some((entry) => entry.key === requestedColor)
-      ? String(requestedColor || '')
-      : String(colors[0]?.key || '');
+    const scoped = product.collection === 'psd' || product.collection === 'compression';
+    const initialColor =
+      requestedColor && (scoped || colors.some((c) => c.key === requestedColor))
+        ? requestedColor
+        : String(colors[0]?.key || '');
     setColor(initialColor);
     setSize(sizes.length === 1 ? String(sizes[0] || '') : '');
     setPurchaseMode('retail');
@@ -125,7 +127,7 @@ export default function ProductPage(): ReactElement {
     setActiveImg(0);
     setError('');
     // eslint-disable-next-line react-hooks/exhaustive-deps -- intentional dependency scope
-  }, [slug, product?.id, product?.revision]);
+  }, [slug, product?.id, product?.revision, requestedColor]);
 
   /* Verified photography and a concept plate need different stage treatments:
      a photograph shot on white should read as a print laid on the stage, a
@@ -155,7 +157,9 @@ export default function ProductPage(): ReactElement {
   const colors = asColors(product);
   const sizes = asSizes(product);
   const variants = asVariants(product);
-  const needsColor = colors.length > 1;
+  // A removed swatch must not select the only remaining colour on an old link.
+  const colorRemoved = !!color && !colors.some((entry) => entry.key === color);
+  const needsColor = colors.length > 1 || colorRemoved;
   const needsSize = !(sizes.length === 1 && sizes[0] === 'OS');
   const matchedVariant =
     variants.find(
@@ -228,7 +232,7 @@ export default function ProductPage(): ReactElement {
 
   const addToCart = () => {
     if (browsing || soldOut || comingSoon || quoteOnly || adding) return;
-    if (needsColor && !color) return setError(productCopy.chooseColor || '');
+    if (needsColor && (!color || colorRemoved)) return setError(productCopy.chooseColor || '');
     if (needsSize && !size) {
       setError(productCopy.chooseSize || pick({ en: 'Choose a size', ar: 'اختر المقاس' }));
       const control = document.querySelector<HTMLButtonElement>('.pdx-sizes button:enabled');
@@ -277,7 +281,7 @@ export default function ProductPage(): ReactElement {
         ? Number(matchedVariant.inventoryPoolStock)
         : undefined,
       minQuantity,
-      href: `/products/${product.slug}`,
+      href: `/products/${product.slug}${needsColor ? '?color=' + encodeURIComponent(color) : ''}`,
       quantity: qty,
       purchaseMode,
       readyToShip: matchedVariant.readyToShip === true,
@@ -366,6 +370,14 @@ export default function ProductPage(): ReactElement {
   );
   const selectedColor = colors.find((entry) => entry.key === color);
   const shareTitle = pick(product.name as { en?: string; ar?: string });
+  const imageLabel = [
+    pick((product.alt as { en?: string; ar?: string }) || {}) || shareTitle,
+    product.alt && selectedColor?.name && selectedColor.key !== 'listed-colorway'
+      ? pick(selectedColor.name)
+      : '',
+  ]
+    .filter(Boolean)
+    .join(' · ');
 
   return (
     <>
@@ -408,7 +420,7 @@ export default function ProductPage(): ReactElement {
                   >
                     <img
                       src={gallery[activeImg] || gallery[0]}
-                      alt={`${shareTitle} ${activeImg + 1}`}
+                      alt={`${imageLabel} ${activeImg + 1}`}
                       width="1200"
                       height="1500"
                       loading="eager"
@@ -620,12 +632,18 @@ export default function ProductPage(): ReactElement {
               </div>
             ) : null}
 
-            {purchasable &&
-            (colors.length > 1 || (colors.length === 1 && !reservationAvailable)) ? (
+            {purchasable && (needsColor || (colors.length === 1 && !reservationAvailable)) ? (
               <div className="pdx-option-block">
                 <div className="pdx-option-head">
                   <strong>{common.color || pick({ en: 'Color', ar: 'اللون' })}</strong>
-                  {selectedColor ? (
+                  {colorRemoved ? (
+                    <span role="status">
+                      {pick({
+                        en: 'This color is unavailable. Select another color.',
+                        ar: 'هذا اللون غير متوفر. اختر لونًا آخر.',
+                      })}
+                    </span>
+                  ) : selectedColor ? (
                     <span>
                       {pick(selectedColor.name || { en: selectedColor.key, ar: selectedColor.key })}
                     </span>

@@ -280,7 +280,12 @@ export default function ProductCard({
         </div>
       </div>
 
-      <QuickAddSheet product={p} open={sheetOpen && ordering} onClose={closeSheet} />
+      <QuickAddSheet
+        product={p}
+        initialColor={displayColor}
+        open={sheetOpen && ordering}
+        onClose={closeSheet}
+      />
     </article>
   );
 }

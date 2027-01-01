@@ -459,8 +459,18 @@ describe('global catalog normalizer and selectors exhaustive', () => {
   });
 
   it('executes all global catalog selectors and ordering', () => {
-    expect(catalogProducts.length).toBe(119);
-    expect(products.length).toBe(75);
+    const original = (p) => !['bags', 'molten', 'padded'].includes(p.collection);
+    expect(catalogProducts.filter(original).length).toBe(119);
+    expect(products.filter(original).length).toBe(75);
+    const added = catalogProducts.filter((p) => !original(p));
+    expect(added).toHaveLength(79);
+    expect(products.filter((p) => !original(p))).toEqual(added);
+    for (const product of added) {
+      expect(getProduct(product.slug)).toBe(product);
+      expect(getProductById(product.id)).toBe(product);
+      expect(productsByCategory(product.category)).toContain(product);
+      expect(productsBySubcategory(product.category, product.subcategory)).toContain(product);
+    }
     expect(catalogProducts.filter((product) => !products.includes(product))).toHaveLength(44);
     const first = products[0];
     expect(getProduct(first.slug).id).toBe(first.id);

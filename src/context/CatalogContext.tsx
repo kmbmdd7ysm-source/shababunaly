@@ -19,6 +19,7 @@ import {
 import { spaldingOfficialProducts } from '../data/spaldingOfficialProducts.ts';
 import { compressionProducts } from '../data/compressionProducts.ts';
 import { psdProducts } from '../data/psdProducts.ts';
+import { pendingYouthSizes } from '../../api/_catalog-publication.js';
 import { publishedProducts } from '../utils/centerVisionCatalog';
 import { getRelatedProducts } from '../utils/relatedProducts.ts';
 import {
@@ -191,7 +192,7 @@ function failClosedTrackedInventory(product: CatalogProduct): CatalogProduct {
 // production after sales have occurred. Until the cloud catalogue answers,
 // tracked inventory fails closed instead of momentarily resurrecting five.
 const SAFE_FALLBACK_PRODUCTS = import.meta.env.PROD
-  ? BASE_PRODUCTS.map(failClosedTrackedInventory)
+  ? BASE_PRODUCTS.filter((p) => !pendingYouthSizes(p.slug)).map(failClosedTrackedInventory)
   : BASE_PRODUCTS;
 
 const asRecord = (value: unknown): Record<string, unknown> =>
@@ -596,13 +597,14 @@ export function storeProducts(base: CatalogProduct[], feed: unknown[]): CatalogP
   return assortment.flatMap((product): CatalogProduct[] => {
     // A reviewed merchant identity replaces the historical colour pool only
     // for exact SKU + size + colour matches. Unmapped sizes stay unavailable.
+    if (pendingYouthSizes(product.slug)) return [];
     const shared = product.legacyLha === true;
     const variants = (product.variants || []).flatMap((variant) => {
       const offer = records.get(product.slug + ':' + variant.sku);
       if (!offer || (offer.preorder && !product.reservationAvailable) || variant.active === false)
         return [];
       if (
-        product.collection === 'compression' &&
+        (product.collection === 'compression' || product.collection === 'psd') &&
         (offer.preorder !== true || offer.quoteOnly || offer.displayOnly)
       )
         return [];
@@ -655,7 +657,7 @@ export function storeProducts(base: CatalogProduct[], feed: unknown[]): CatalogP
     if (shared && !variants.length) return [failClosedTrackedInventory(product)];
     if (!variants.length) return [];
     const liveColors =
-      product.collection === 'compression'
+      product.collection === 'compression' || product.collection === 'psd'
         ? product.colors?.filter((color) => variants.some((v) => v.color === color.key))
         : undefined;
     const stock = variants.reduce((sum, v) => sum + v.stock, 0);
@@ -718,6 +720,57 @@ export function storeProducts(base: CatalogProduct[], feed: unknown[]): CatalogP
   });
 }
 
+// Keep the strict decoder for the normal path. On validation failure retry
+// whole product groups, never individual sizes of a conflicting publication.
+export function readStoreProducts(base: CatalogProduct[], feed: unknown[]) {
+  try {
+    return storeProducts(base, feed);
+  } catch (error) {
+    const validation = (value: unknown) =>
+      value instanceof Error &&
+      ['invalid_catalog', 'duplicate_variant', 'invalid_publication'].includes(value.message);
+    if (!validation(error)) throw error;
+    const groups = new Map<string, Record<string, unknown>[]>();
+    const owners = new Map<string, string>();
+    const rejected = new Set<string>();
+    const slugs = new Map(base.map((p) => [p.slug, p]));
+    for (const raw of feed) {
+      const row = asRecord(raw);
+      const slug = row.slug;
+      if (typeof slug !== 'string') continue;
+      const group = groups.get(slug) ?? [];
+      group.push(row);
+      groups.set(slug, group);
+      const id = asRecord(row.product).id;
+      for (const key of [
+        'sku:' + String(row.sku),
+        ...(typeof id === 'string' ? ['id:' + id] : []),
+      ]) {
+        const owner = owners.get(key);
+        if (owner !== undefined && owner !== slug) {
+          rejected.add(owner);
+          rejected.add(slug);
+        }
+        owners.set(key, slug);
+      }
+    }
+    const safe: unknown[] = [];
+    for (const [slug, rows] of groups) {
+      if (rejected.has(slug)) continue;
+      const product = slugs.get(slug);
+      try {
+        if (rows.some((r) => r.product !== undefined)) publishedProducts(base, rows);
+        storeProducts(product ? [product] : [], rows);
+        safe.push(...rows);
+      } catch (cause) {
+        if (!validation(cause)) throw cause;
+      }
+    }
+    if (!safe.length) throw error;
+    return storeProducts(base, safe);
+  }
+}
+
 export function CatalogProvider({ children }: { children?: ReactNode }) {
   const commerce = useCommerce();
   const { pathname } = useLocation();
@@ -765,7 +818,7 @@ export function CatalogProvider({ children }: { children?: ReactNode }) {
         if (!response.ok) throw new Error('catalog_unavailable');
         const result = await response.json();
         if (!result.ok || !Array.isArray(result.variants)) throw new Error('catalog_unavailable');
-        const merged = storeProducts(
+        const merged = readStoreProducts(
           [...BASE_PRODUCTS, ...psdProducts, ...compressionProducts],
           result.variants,
         );

@@ -42,6 +42,7 @@ type VariantLike = {
 
 type QuickAddSheetProps = {
   product: unknown;
+  initialColor?: string | null;
   open: boolean;
   onClose: () => void;
 };
@@ -53,6 +54,7 @@ function positivePrice(value: unknown): number | null {
 
 export default function QuickAddSheet({
   product: productInput,
+  initialColor,
   open,
   onClose,
 }: QuickAddSheetProps): ReactElement | null {
@@ -85,7 +87,8 @@ export default function QuickAddSheet({
       };
     });
   }, [product.colors, variants]);
-  const [color, setColor] = useState(String(colors[0]?.key || ''));
+  const [chosenColor, setColor] = useState<string>();
+  const color = chosenColor ?? initialColor ?? String(colors[0]?.key || '');
   const sizes = useMemo(
     () => [
       ...new Set(
@@ -103,7 +106,7 @@ export default function QuickAddSheet({
 
   useEffect(() => {
     if (!visible) return undefined;
-    setColor(String(colors[0]?.key || ''));
+    setColor(undefined);
     setStatus('idle');
     const unlock = lockDocumentScroll();
     const onKey = (event: KeyboardEvent) => {
@@ -116,7 +119,7 @@ export default function QuickAddSheet({
       document.removeEventListener('keydown', onKey);
       unlock();
     };
-  }, [visible, onClose, colors]);
+  }, [visible, onClose, product.id, initialColor]);
 
   useEffect(() => {
     if (!sizes.includes(size)) setSize(String(sizes[0] || ''));
@@ -156,7 +159,7 @@ export default function QuickAddSheet({
       inventoryPoolStock: Number.isFinite(Number(selected.inventoryPoolStock))
         ? Number(selected.inventoryPoolStock)
         : undefined,
-      href: `/products/${String(product.slug || '')}`,
+      href: `/products/${String(product.slug || '')}${colors.length > 1 ? '?color=' + encodeURIComponent(color) : ''}`,
       quantity: 1,
       purchaseMode: 'retail',
       readyToShip: selected.readyToShip === true,
@@ -215,7 +218,7 @@ export default function QuickAddSheet({
           </button>
         </div>
 
-        {colors.length > 1 && (
+        {(colors.length > 1 || (colors.length === 1 && colors[0]?.key !== color)) && (
           <div
             className="gw-quick-sheet-row"
             role="radiogroup"

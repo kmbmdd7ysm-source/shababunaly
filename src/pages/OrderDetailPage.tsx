@@ -1,3 +1,4 @@
+import { orderLineProduct } from '../utils/orderLineProduct';
 import BankTransfer from '../components/account/BankTransfer';
 import ShippingQuote from '../components/account/ShippingQuote';
 import { readPrivateSession, savePrivateSession } from '../services/privateSession';
@@ -471,15 +472,25 @@ function VerifiedDetail(): ReactElement {
                 ).map((item, index) => {
                   const unit = Number(item.displayUnitPrice ?? item.unitPrice) || 0;
                   const line = Number(item.displayLineTotal ?? item.lineTotal) || 0;
-                  const variantLabel = orderVariantLabel(item.variant, lang);
+                  const matched = orderLineProduct(item);
+                  const variantLabel = orderVariantLabel(item.variant ?? matched, lang);
                   return (
                     <li key={`${String(item.id || item.sku || index)}-${index}`}>
                       <div className="order-detail-item__icon" aria-hidden="true">
-                        <Icon name="bag" size={21} strokeWidth={1.75} />
+                        {matched ? (
+                          <img src={matched.image} width="40" height="40" alt="" />
+                        ) : (
+                          <Icon name="bag" size={21} strokeWidth={1.75} />
+                        )}
                       </div>
                       <div>
                         <strong>{String(item.name || '')}</strong>
                         {variantLabel ? <small>{variantLabel}</small> : null}
+                        {matched ? (
+                          <small>
+                            <bdi dir="ltr">{String(item.sku)}</bdi>
+                          </small>
+                        ) : null}
                       </div>
                       <span className="order-detail-item__quantity">
                         {Number(item.quantity) || 0} × {unit.toFixed(2)}{' '}
