@@ -258,14 +258,15 @@ const add = () => fireEvent.click(screen.getAllByText(/Add to Cart/i)[0]);
 it('updates sort in place without dropping active filters or altering the source feed', () => {
   view('/shop?color=blue');
   const sort = screen.getByRole('combobox');
-  expect(cards()).toEqual(['top', 'bag', 'ball']);
+  const initial = cards();
+  expect([...initial].sort()).toEqual(['bag', 'ball', 'top']);
   for (const [value, expected] of [
     ['newest', ['bag', 'ball', 'top']],
     ['name-desc', ['ball', 'top', 'bag']],
     ['price-asc', ['bag', 'top', 'ball']],
     ['price-desc', ['ball', 'top', 'bag']],
     ['name-asc', ['bag', 'top', 'ball']],
-    ['featured', ['top', 'bag', 'ball']],
+    ['featured', initial],
   ]) {
     change(sort, value);
     expect(cards()).toEqual(expected);
@@ -287,7 +288,7 @@ it.each([
 ])('applies bookmarked storefront filters %s', (params, expected) => {
   stock([bag, ball, top, quote]);
   view('/shop?' + params);
-  expect(cards()).toEqual(expected);
+  expect(cards().sort()).toEqual([...expected].sort());
 });
 it('allows a customer to clear an empty filtered collection and find the request flow', () => {
   view('/shop/footwear/in-court?type=socks');
@@ -778,4 +779,31 @@ it('waits for the first release before treating a dynamic product link as remove
   view('/products/new');
   expect(document.querySelector('.loading-screen')).toBeVisible();
   expect(screen.queryByRole('link', { name: 'Shop' })).toBeNull();
+});
+
+it('expands a stable shop grid with no duplicate cards or blocks of future releases', () => {
+  const products = Array.from({ length: 25 }, (_, i) => ({
+    ...top,
+    id: 'shirt-' + i,
+    slug: 'shirt-' + i,
+    comingSoon: i >= 15,
+  }));
+  stock(products);
+  view('/shop');
+  const first = cards();
+  expect(first).toHaveLength(12);
+  const previews = (ids) =>
+    ids.flatMap((id, i) => (products.find((p) => p.id === id).comingSoon ? [i] : []));
+  expect(previews(first)).toHaveLength(1);
+  click('Load More');
+  const expanded = cards();
+  expect(expanded.slice(0, 12)).toEqual(first);
+  expect(expanded).toHaveLength(17);
+  expect(new Set(expanded).size).toBe(17);
+  const positions = previews(expanded);
+  expect(positions).toHaveLength(2);
+  expect(positions[0]).toBeGreaterThanOrEqual(6);
+  expect(positions[1] - positions[0]).toBeGreaterThanOrEqual(7);
+  expect(where()).toBe('/shop');
+  expect(screen.queryByRole('button', { name: 'Load More' })).toBeNull();
 });

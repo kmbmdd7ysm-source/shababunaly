@@ -2,6 +2,7 @@ import type { ReactElement } from 'react';
 import type { CatalogProduct } from '../context/CatalogContext';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useParams, Link, useSearchParams } from 'react-router-dom';
+import { browseProducts } from '../utils/productRotation';
 import { useLanguage } from '../context/LanguageContext';
 import { useCommerce } from '../context/CommerceContext';
 import { useCart, type CartItem, cartKey } from '../context/CartContext';
@@ -310,7 +311,7 @@ export default function ProductPage(): ReactElement {
   };
 
   const guide = product.sizeGuide ? getSizeGuide(String(product.sizeGuide || '')) : null;
-  const related = relatedProducts(product) as CatalogProduct[];
+  const related = browseProducts(relatedProducts(product, 12), product.id).slice(0, 4);
   const shippingCopy = reservationAvailable
     ? pick({
         en: 'We’ll confirm your size and delivery date.',
