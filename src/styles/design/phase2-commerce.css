@@ -243,14 +243,14 @@
   aspect-ratio: 1;
 }
 .s2-product-card .s2-product-card__media-link {
-  background: #f2f2f2;
+  background: var(--sh-product-card-ground);
 }
 .s2-product-card .s2-product-card__image {
   background: transparent;
   mix-blend-mode: darken;
 }
 .s2-product-card__edition {
-  color: var(--sh-ink-70, #525252);
+  color: var(--sh-ink-70);
   font-weight: 500;
   line-height: 1.35;
 }
