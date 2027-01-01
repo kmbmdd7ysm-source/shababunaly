@@ -51,7 +51,9 @@ export function createProductSchema(product) {
       availability:
         product.availability === 'sold-out'
           ? 'https://schema.org/OutOfStock'
-          : 'https://schema.org/InStock',
+          : product.subcategory === 'bags' && product.availability === 'preorder'
+            ? 'https://schema.org/PreOrder'
+            : 'https://schema.org/InStock',
       url: `${SITE.storefrontOrigin}/products/${product.slug}`,
     },
   };
