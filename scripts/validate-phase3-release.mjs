@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import { buildCatalog } from './catalog/build-catalog.mjs';
 import { catalogProducts, products, readyToShipProducts } from '../src/data/products.ts';
 import { commerceConfig, roundStorePrice } from '../src/config/commerce.ts';
 import { hasRealProductMedia } from '../src/utils/productEligibility.ts';
@@ -294,9 +295,50 @@ const masterVariantCount = catalogProducts.reduce(
   0,
 );
 const trustedCatalogSql = read('supabase/generated/product_catalog.sql');
-const trustedRowCount = trustedCatalogSql
-  .split('\n')
-  .filter((line) => line.startsWith("('")).length;
+const trustedVariants = buildCatalog(products);
+const publishedIds = new Set(products.map((p) => p.id));
+record(
+  'catalog:stable-product-identities',
+  new Set(catalogProducts.map((p) => p.id)).size === 198 &&
+    publishedIds.size === 154 &&
+    catalogProducts.every((p) => publishedIds.has(p.id) === (p.collection !== 'shababuna')),
+);
+for (const [collection, category, subcategory, count, variants] of [
+  ['kobe', 'footwear', 'in-court', 50, 300],
+  ['lha', null, null, 25, 286],
+  ['bags', 'accessories', 'bags', 37, 37],
+  ['molten', 'basketballs', 'indoor', 15, 19],
+  ['molten', 'basketballs', 'indoor-outdoor', 21, 39],
+  ['padded', 'clothing', 'compression', 6, 30],
+]) {
+  const batch = products.filter(
+    (p) =>
+      p.collection === collection &&
+      (!category || p.category === category) &&
+      (!subcategory || p.subcategory === subcategory),
+  );
+  const total = batch.reduce((sum, p) => sum + p.variants.length, 0);
+  record(
+    `catalog:${collection}:${subcategory || 'all'}`,
+    batch.length === count && total === variants,
+    `found ${batch.length} products / ${total} variants`,
+  );
+}
+
+const sqlRows = trustedCatalogSql.split('\n').filter((line) => line.startsWith("('"));
+const trustedRowCount = sqlRows.length;
+record(
+  'catalog:trusted-row-identities',
+  trustedVariants.length === 711 &&
+    sqlRows.length === trustedVariants.length &&
+    trustedVariants.every(({ variant_id, product_id, canonical_slug, sku }, index) => {
+      const key = [variant_id, product_id, canonical_slug, sku]
+        .map((value) => `'${value.replaceAll("'", "''")}'`)
+        .join(',');
+      return sqlRows[index].startsWith(`(${key},`);
+    }),
+);
+
 const lhaSource = read('src/data/lhaProducts.ts');
 const commerceContext = read('src/context/CommerceContext.tsx');
 const catalogContext = read('src/context/CatalogContext.tsx');
@@ -316,11 +358,11 @@ const poolReconciliationMigration = read(
 const trustedStaticCatalog = read('api/_trusted-static-catalog.ts');
 
 record(
-  'independent:catalog-master-119',
-  catalogProducts.length === 119,
+  'independent:catalog-master-198',
+  catalogProducts.length === 198,
   `found ${catalogProducts.length}`,
 ); // 1
-record('independent:catalog-published-75', products.length === 75, `found ${products.length}`); // 2
+record('independent:catalog-published-154', products.length === 154, `found ${products.length}`); // 2
 record(
   'independent:catalog-hidden-44',
   catalogProducts.length - products.length === 44,
@@ -328,14 +370,18 @@ record(
 ); // 3
 record('independent:published-media-real', products.every(hasRealProductMedia)); // 4
 record(
-  'independent:master-variants-1282',
-  masterVariantCount === 1282,
+  'independent:master-variants-1407',
+  masterVariantCount === 1407,
   `found ${masterVariantCount}`,
 ); // 5
-record('independent:trusted-variants-586', trustedRowCount === 586, `found ${trustedRowCount}`); // 6
 record(
-  'independent:generated-trusted-rows-586',
-  trustedRowCount === 586 && trustedCatalogSql.includes('insert into public.product_catalog'),
+  'independent:trusted-variants-711',
+  trustedVariants.length === 711,
+  `found ${trustedVariants.length}`,
+); // 6
+record(
+  'independent:generated-trusted-rows-711',
+  trustedRowCount === 711 && trustedCatalogSql.includes('insert into public.product_catalog'),
 ); // 7
 record(
   'independent:deploy-preserves-tracked-inventory',
@@ -422,7 +468,22 @@ record(
 ); // 24
 record(
   'independent:cloud-catalog-authoritative',
-  catalogContext.includes('storeProducts(BASE_PRODUCTS, result.variants)') &&
+  catalogContext
+    .replace(/\s+/g, '')
+    .includes(
+      'readStoreProducts([...BASE_PRODUCTS,...psdProducts,...compressionProducts],result.variants,)',
+    ) &&
+    catalogContext.includes('return storeProducts(base, feed)') &&
+    catalogContext.includes('if (!validation(error)) throw error') &&
+    catalogContext.includes('if (rejected.has(slug)) continue') &&
+    catalogContext.includes('if (!safe.length) throw error') &&
+    catalogContext.includes('return storeProducts(base, safe)') &&
+    catalogContext.includes(
+      'BASE_PRODUCTS.filter((p) => !pendingYouthSizes(p.slug)).map(failClosedTrackedInventory)',
+    ) &&
+    catalogContext.includes(
+      'published.current?.map(failClosedTrackedInventory) ?? SAFE_FALLBACK_PRODUCTS',
+    ) &&
     catalogContext.includes('if (!variants.length) return []'),
 ); // 25
 record(
