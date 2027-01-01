@@ -13,12 +13,16 @@ export const references = products
     slug: p.slug,
     retailAvailable: p.retailAvailable !== false,
     reservationAvailable: p.reservationAvailable === true,
+    ...(p.listingRequired === true ? { listingRequired: true } : {}),
     skus: p.variants.filter((v) => v.active !== false).map((v) => v.sku),
   }));
 const skus = references.flatMap((p) => p.skus);
+// The catalog API caps preview requests, not the checkout identity registry.
+// Items requiring live listings must never be restored as legacy previews.
+const previews = references.filter((p) => !p.listingRequired).flatMap((p) => p.skus);
 assert.ok(
   skus.length > 0 &&
-    skus.length <= 500 &&
+    previews.length <= 500 &&
     skus.every((s) => typeof s === 'string' && s.length > 0 && s.length <= 160),
 );
 assert.equal(new Set(skus).size, skus.length);

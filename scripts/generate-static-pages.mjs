@@ -4,7 +4,7 @@ import { existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { SITE } from '../src/config.ts';
+import { SITE, storefrontOriginFor } from '../src/config.ts';
 import { products } from '../src/data/products.ts';
 import { spaldingOfficialProducts } from '../src/data/spaldingOfficialProducts.ts';
 import { hasRealProductMedia } from '../src/utils/productEligibility.ts';
@@ -32,7 +32,7 @@ const esc = (value = '') =>
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;');
 const en = (value) => (value && typeof value === 'object' ? (value.en ?? '') : (value ?? ''));
-const ABS = (path) => `${SITE.storefrontOrigin}${path === '/' ? '' : path}`;
+const ABS = (path) => `${storefrontOriginFor(path)}${path === '/' ? '' : path}`;
 const OG = SITE.defaultOg.startsWith('http')
   ? SITE.defaultOg
   : `${SITE.storefrontOrigin}${SITE.defaultOg}`;
@@ -52,7 +52,7 @@ function render(route) {
   const image = route.image
     ? route.image.startsWith('http')
       ? route.image
-      : `${SITE.storefrontOrigin}${route.image}`
+      : `${storefrontOriginFor(route.path)}${route.image}`
     : OG;
   const description = esc(route.description || '');
   let html = template;
@@ -84,6 +84,10 @@ function render(route) {
   html = setMeta(html, 'property', 'og:description', description);
   html = setMeta(html, 'property', 'og:url', url);
   html = setMeta(html, 'property', 'og:image', esc(image));
+  if (image.includes('/images/products/molten/')) {
+    html = html.replace(/<meta[^>]+property="og:image:(?:width|height)"[^>]*>/gi, '');
+    html = setMeta(html, 'property', 'og:image:type', 'image/webp');
+  }
   html = setMeta(html, 'property', 'og:type', route.type || 'website');
   html = setMeta(html, 'name', 'twitter:title', esc(title));
   html = setMeta(html, 'name', 'twitter:description', description);

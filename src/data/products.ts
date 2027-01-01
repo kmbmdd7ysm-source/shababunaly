@@ -1,3 +1,4 @@
+import { moltenProducts } from './moltenProducts.ts';
 import { bagProducts as sourceBagProducts } from './bagProducts.ts';
 import { products as sourceLhaProducts } from './lhaProducts.ts';
 import { kobeGoatProducts as sourceKobeGoatProducts } from './kobeGoatProducts.ts';
@@ -1198,6 +1199,7 @@ export const catalogProducts = [
   ...kobeGoatProducts,
   ...lhaProducts,
   ...bagProducts,
+  ...moltenProducts.map(normalizeCatalogProduct),
 ];
 export const products = catalogProducts.filter(isProductVisible);
 export const getProduct = (slug: string) => products.find((p) => p.slug === slug);

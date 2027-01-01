@@ -1,4 +1,4 @@
-import { SITE } from '../src/config.ts';
+import { SITE, storefrontOriginFor } from '../src/config.ts';
 
 export function createHomeSchema() {
   return {
@@ -33,6 +33,7 @@ export function createHomeSchema() {
 
 export function createProductSchema(product) {
   if (!product || product.quoteOnly) return null;
+  const origin = storefrontOriginFor('/products/' + product.slug);
   const en = (value) => (value && typeof value === 'object' ? (value.en ?? '') : (value ?? ''));
   return {
     '@context': 'https://schema.org',
@@ -40,9 +41,7 @@ export function createProductSchema(product) {
     name: en(product.name),
     description: en(product.description),
     sku: product.sku,
-    image: product.image.startsWith('http')
-      ? product.image
-      : `${SITE.storefrontOrigin}${product.image}`,
+    image: product.image.startsWith('http') ? product.image : `${origin}${product.image}`,
     brand: { '@type': 'Brand', name: product.brand || SITE.name },
     offers: {
       '@type': 'Offer',
@@ -51,10 +50,11 @@ export function createProductSchema(product) {
       availability:
         product.availability === 'sold-out'
           ? 'https://schema.org/OutOfStock'
-          : product.subcategory === 'bags' && product.availability === 'preorder'
+          : (product.subcategory === 'bags' || product.listingRequired) &&
+              product.availability === 'preorder'
             ? 'https://schema.org/PreOrder'
             : 'https://schema.org/InStock',
-      url: `${SITE.storefrontOrigin}/products/${product.slug}`,
+      url: `${origin}/products/${product.slug}`,
     },
   };
 }

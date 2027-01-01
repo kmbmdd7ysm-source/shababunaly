@@ -56,7 +56,9 @@ export default async function handler(req: Request, res: Response) {
         throw new Error('invalid_revision');
       return res.status(200).json({ ok: true, revision });
     }
-    const reference = products.flatMap((p) => p.skus);
+    // Center Vision already includes every live listing. Only legacy items
+    // without a listing need to be requested as display-only previews.
+    const reference = products.filter((p) => !p.listingRequired).flatMap((p) => p.skus);
     const { variants, policy, capabilities, site, revision } = await store('catalog', {
       reference,
     });

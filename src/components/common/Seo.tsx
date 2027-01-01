@@ -1,6 +1,6 @@
 import { useLayoutEffect } from 'react';
 import { useEdition } from '../../context/SiteContent';
-import { SITE } from '../../config.ts';
+import { SITE, storefrontOriginFor } from '../../config.ts';
 import { useLanguage } from '../../context/LanguageContext';
 
 type SeoProps = {
@@ -27,8 +27,8 @@ export default function Seo({
     description = lang === 'ar' ? seo.ar : seo.en;
     image = seo.poster || image;
   }
-  const canonical = `${SITE.storefrontOrigin}${path === '/' ? '' : path}`;
-  const absoluteImage = image?.startsWith('http') ? image : `${SITE.storefrontOrigin}${image}`;
+  const canonical = `${storefrontOriginFor(path)}${path === '/' ? '' : path}`;
+  const absoluteImage = image?.startsWith('http') ? image : `${storefrontOriginFor(path)}${image}`;
   const siteName = lang === 'ar' ? SITE.nameAr : SITE.name;
   const fullTitle =
     title?.includes(SITE.name) || title?.includes(SITE.nameAr) ? title : `${title} | ${siteName}`;
@@ -56,6 +56,7 @@ export default function Seo({
       'twitter:description': description,
       'twitter:image': absoluteImage,
     });
+    const moltenPhoto = absoluteImage.includes('/images/products/molten/');
     set('property', {
       'og:site_name': siteName,
       'og:type': type,
@@ -65,10 +66,15 @@ export default function Seo({
       'og:image': absoluteImage,
       'og:image:width': '1200',
       'og:image:height': '630',
-      'og:image:type': 'image/png',
+      'og:image:type': moltenPhoto ? 'image/webp' : 'image/png',
       'og:locale': lang === 'ar' ? 'ar_AR' : 'en_US',
       'og:locale:alternate': lang === 'ar' ? 'en_US' : 'ar_AR',
     });
+    if (moltenPhoto) {
+      document.head
+        .querySelectorAll('meta[property="og:image:width"], meta[property="og:image:height"]')
+        .forEach((node) => node.remove());
+    }
     const [first, ...extra] =
       document.head.querySelectorAll<HTMLLinkElement>('link[rel="canonical"]');
     extra.forEach((el) => el.remove());

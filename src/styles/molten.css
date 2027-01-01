@@ -1,0 +1,25 @@
+/* Preserve the full outline even in portrait card slots. */
+.s2-product-card[data-product-id^='molten-'] .s2-product-card__media-link,
+.pdx-gallery-main:has(img[src^='/images/products/molten/']) {
+  background: #f5f5f5;
+}
+.s2-product-card[data-product-id^='molten-'] .s2-product-card__media-link img,
+.pdx-gallery-main img[src^='/images/products/molten/'] {
+  object-fit: contain !important;
+  object-position: center;
+  padding: 6%;
+  box-sizing: border-box;
+  mix-blend-mode: darken;
+}
+/* Frame the circular packshots inside the square source and portrait card. */
+img:is(
+  [src*='/molten/bg5000-1.webp'],
+  [src*='/molten/bg4500-1.webp'],
+  [src*='/molten/bg3800-1.webp'],
+  [src*='/molten/bg3800-w2a-1.webp'],
+  [src*='/molten/bg3800-e2g-1.webp'],
+  [src*='/molten/bg2000-e2g-1.webp'],
+  [src*='/molten/bg2000-q2z-1.webp']
+) {
+  mask: radial-gradient(circle closest-side, #000 85%, transparent 86%) content-box;
+}

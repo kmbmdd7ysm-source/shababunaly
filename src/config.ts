@@ -39,6 +39,10 @@ export const SITE = {
   legalUpdated: { en: 'July 31, 2026', ar: '31 يوليو 2026' },
 };
 
+// The Molten product links and sharing images use the live storefront domain.
+export const storefrontOriginFor = (path: string) =>
+  path.startsWith('/products/molten-bg') ? 'https://shababunaly.com' : SITE.storefrontOrigin;
+
 export const STORAGE_KEYS = {
   language: 'shababuna-language',
   cart: 'shababuna-cart',
