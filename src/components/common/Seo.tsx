@@ -56,7 +56,7 @@ export default function Seo({
       'twitter:description': description,
       'twitter:image': absoluteImage,
     });
-    const catalogWebp = /\/images\/products\/(?:molten|padded)\//.test(absoluteImage);
+    const catalogWebp = /\/images\/products\/(?:molten|padded|compression)\//.test(absoluteImage);
     set('property', {
       'og:site_name': siteName,
       'og:type': type,

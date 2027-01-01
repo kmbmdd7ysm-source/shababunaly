@@ -37,6 +37,7 @@ type ColorEntry = {
   hex?: string;
   name?: { en?: string; ar?: string };
   image?: string;
+  gallery?: string[];
 };
 type SizeEntry = string;
 type VariantEntry = Record<string, unknown> & {
@@ -135,6 +136,8 @@ export default function ProductPage(): ReactElement {
     if (!product) return [] as string[];
     const colors = asColors(product);
     const selected = colors.find((entry) => entry.key === color);
+    const scoped = (selected ?? colors[0])?.gallery;
+    if (scoped?.length) return scoped;
     return [
       selected?.image || product.image,
       ...colors.map((entry) => entry.image).filter(Boolean),
@@ -376,7 +379,7 @@ export default function ProductPage(): ReactElement {
             '',
         )}
         path={`/products/${String(product.slug || '')}`}
-        image={String(product.socialImage || product.image || '')}
+        image={String(product.socialImage || selectedColor?.gallery?.[0] || product.image || '')}
         type="product"
       />
 
@@ -505,6 +508,14 @@ export default function ProductPage(): ReactElement {
                   <h1 id="pdx-product-title">
                     <bdi>{shareTitle}</bdi>
                   </h1>
+                  {product.collection === 'compression' ? (
+                    <p className="pdx-color-name">
+                      {pick({
+                        en: 'Preorder only. Photos are for reference. We confirm style and size availability before fulfilment.',
+                        ar: 'متاح بالحجز فقط. الصور للمرجع، ونؤكد معك تفاصيل الموديل وتوفّر المقاس قبل التجهيز.',
+                      })}
+                    </p>
+                  ) : null}
                   {selectedColor &&
                   (!purchasable || (colors.length === 1 && reservationAvailable)) &&
                   selectedColor.key !== 'listed-colorway' ? (

@@ -17,6 +17,7 @@ import {
 } from '../data/products.ts';
 
 import { spaldingOfficialProducts } from '../data/spaldingOfficialProducts.ts';
+import { compressionProducts } from '../data/compressionProducts.ts';
 import { psdProducts } from '../data/psdProducts.ts';
 import { publishedProducts } from '../utils/centerVisionCatalog';
 import { getRelatedProducts } from '../utils/relatedProducts.ts';
@@ -600,6 +601,11 @@ export function storeProducts(base: CatalogProduct[], feed: unknown[]): CatalogP
       const offer = records.get(product.slug + ':' + variant.sku);
       if (!offer || (offer.preorder && !product.reservationAvailable) || variant.active === false)
         return [];
+      if (
+        product.collection === 'compression' &&
+        (offer.preorder !== true || offer.quoteOnly || offer.displayOnly)
+      )
+        return [];
       if (shared) {
         if (
           offer.sharedStock !== true ||
@@ -648,6 +654,10 @@ export function storeProducts(base: CatalogProduct[], feed: unknown[]): CatalogP
     });
     if (shared && !variants.length) return [failClosedTrackedInventory(product)];
     if (!variants.length) return [];
+    const liveColors =
+      product.collection === 'compression'
+        ? product.colors?.filter((color) => variants.some((v) => v.color === color.key))
+        : undefined;
     const stock = variants.reduce((sum, v) => sum + v.stock, 0);
     const preorder = variants.some((v) => v.availabilityState === 'preorder');
     const quoteOnly = variants.some((v) => v.quoteOnly);
@@ -663,6 +673,13 @@ export function storeProducts(base: CatalogProduct[], feed: unknown[]): CatalogP
     return [
       {
         ...product,
+        ...(liveColors
+          ? {
+              colors: liveColors,
+              image: liveColors[0]?.image,
+              sizes: product.sizes?.filter((size) => variants.some((v) => v.size === size)),
+            }
+          : {}),
         ...(shared
           ? {
               legacyLha: false,
@@ -748,7 +765,10 @@ export function CatalogProvider({ children }: { children?: ReactNode }) {
         if (!response.ok) throw new Error('catalog_unavailable');
         const result = await response.json();
         if (!result.ok || !Array.isArray(result.variants)) throw new Error('catalog_unavailable');
-        const merged = storeProducts([...BASE_PRODUCTS, ...psdProducts], result.variants);
+        const merged = storeProducts(
+          [...BASE_PRODUCTS, ...psdProducts, ...compressionProducts],
+          result.variants,
+        );
         if (current !== revision.current) return published.current ?? SAFE_FALLBACK_PRODUCTS;
         acceptPolicy(result.policy);
         const content = readEdition(result.site);

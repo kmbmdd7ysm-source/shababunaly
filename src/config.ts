@@ -41,7 +41,9 @@ export const SITE = {
 
 // New product links and sharing images use the live storefront domain.
 export const storefrontOriginFor = (path: string) =>
-  path.startsWith('/products/molten-bg') || path.startsWith('/products/padded-')
+  path.startsWith('/products/molten-bg') ||
+  path.startsWith('/products/padded-') ||
+  path.startsWith('/products/compression-')
     ? 'https://shababunaly.com'
     : SITE.storefrontOrigin;
 

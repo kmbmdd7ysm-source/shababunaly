@@ -28,6 +28,10 @@ export function reviewCart(
       (product.revision && (variant.size !== item.size || variant.color !== item.color))
     )
       return { ...item, unavailable: true, maxStock: 0, offer: null };
+    const selectedColor =
+      product.collection === 'compression' && Array.isArray(product.colors)
+        ? product.colors.find((color) => color.key === variant.color)
+        : undefined;
     const wholesale = item.purchaseMode === 'wholesale';
     const retailPrice = Number(variant.unitPrice ?? product.price);
     const wholesalePrice = Number(variant.wholesalePrice ?? product.wholesalePrice ?? 0);
@@ -43,9 +47,9 @@ export function reviewCart(
     return {
       ...item,
       name: product.name as CartItem['name'],
-      image: String(product.image || item.image || ''),
+      image: String(selectedColor?.image || product.image || item.image || ''),
       slug: String(product.slug || ''),
-      href: `/products/${product.slug}`,
+      href: `/products/${product.slug}${selectedColor ? '?color=' + encodeURIComponent(selectedColor.key) : ''}`,
       retailPrice,
       wholesalePrice: wholesalePrice > 0 ? wholesalePrice : null,
       minQuantity: wholesale
