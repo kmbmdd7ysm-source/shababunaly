@@ -71,7 +71,6 @@ a.product-card-name {
   color: var(--sh-chalk);
 }
 
-
 /* Phase G — image-first fashion/sports retail cards */
 article.product-card.product-card {
   border: 0;
@@ -114,7 +113,7 @@ a.product-card-name {
 .gw-quick-sheet {
   position: fixed;
   inset: 0;
-  z-index: 80;
+  z-index: 1000;
   display: grid;
   place-items: end center;
 }
@@ -228,5 +227,7 @@ a.product-card-name {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .gw-quick-sheet-panel { transition: none; }
+  .gw-quick-sheet-panel {
+    transition: none;
+  }
 }

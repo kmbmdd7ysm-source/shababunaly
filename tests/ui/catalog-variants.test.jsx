@@ -336,6 +336,22 @@ describe('Quick add during catalog updates', () => {
       { sku: 'SHIRT-M', size: 'M', stock: 2 },
     ],
   };
+  it('mounts the active dialog outside card stacking contexts and removes it on close', () => {
+    const close = vi.fn();
+    const view = (open) => (
+      <article>
+        <QuickAddSheet product={shirt} open={open} onClose={close} />
+      </article>
+    );
+    const { rerender } = render(view(true));
+    const dialog = screen.getByRole('dialog');
+    expect(dialog.closest('article')).toBeNull();
+    expect(dialog).toHaveFocus();
+    fireEvent.keyDown(dialog, { key: 'Escape' });
+    expect(close).toHaveBeenCalledOnce();
+    rerender(view(false));
+    expect(dialog).not.toBeInTheDocument();
+  });
   it('withdraws the selected SKU when approved media disappears during a catalog refresh', () => {
     const close = vi.fn();
     const sheet = (product) => <QuickAddSheet product={product} open onClose={close} />;

@@ -1,4 +1,5 @@
 import type { ReactElement } from 'react';
+import { createPortal } from 'react-dom';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useLanguage } from '../../context/LanguageContext';
 import { useCart, cartKey } from '../../context/CartContext';
@@ -184,7 +185,8 @@ export default function QuickAddSheet({
     }, 180);
   };
 
-  return (
+  // Cards create stacking contexts below the mobile navigation. Keep the dialog above both.
+  return createPortal(
     <div className="gw-quick-sheet" role="presentation">
       <button
         type="button"
@@ -282,6 +284,7 @@ export default function QuickAddSheet({
           </button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
