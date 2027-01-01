@@ -307,7 +307,7 @@ export default function ProductPage(): ReactElement {
   };
 
   const guide = product.sizeGuide ? getSizeGuide(String(product.sizeGuide || '')) : null;
-  const related = browseProducts(relatedProducts(product, 12), product.id).slice(0, 4);
+  const related = browseProducts(relatedProducts(product, 48), product.id, [product]).slice(0, 4);
   const shippingCopy = reservationAvailable
     ? pick({
         en: 'We’ll confirm your size and delivery date.',

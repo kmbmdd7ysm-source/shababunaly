@@ -1,5 +1,11 @@
 import { expect, it } from 'vitest';
-import { browseProducts, isPreview, rotateProducts } from '../../src/utils/productRotation';
+import {
+  browseProducts,
+  isPreview,
+  rotateProducts,
+  modelKey,
+  productKind,
+} from '../../src/utils/productRotation';
 
 const available = Array.from({ length: 15 }, (_, i) => ({ id: 'p' + i }));
 const previews = Array.from({ length: 10 }, (_, i) => ({
@@ -32,4 +38,57 @@ it('keeps small and preview-only collections usable without a wall of future rel
   expect(browseProducts(previews, 'page')).toHaveLength(1);
   expect(browseProducts([available[0], ...previews], 'page')[0]).toBe(available[0]);
   expect(browseProducts(available, 'page')).toHaveLength(available.length);
+});
+
+it('balances the real assortment even when one supplier has far more listings', async () => {
+  const { products } = await import('../../src/data/products');
+  const { psdProducts } = await import('../../src/data/psdProducts');
+  const { compressionProducts } = await import('../../src/data/compressionProducts');
+  const pool = [...products, ...psdProducts, ...compressionProducts];
+  const seen = new Set();
+  for (let n = 0; n < 30; n++) {
+    const key = 'catalog-' + n;
+    const cards = browseProducts(pool, key);
+    const kinds = cards.map(productKind);
+    expect(new Set(cards.slice(0, 4).map((p) => p.category)).size).toBe(4);
+    expect(new Set(kinds.slice(0, 12)).size).toBeGreaterThanOrEqual(6);
+    expect(kinds.filter((kind) => kind === 'boxer-briefs')).toHaveLength(1);
+    expect(new Set(cards.map((p) => modelKey(p))).size).toBe(cards.length);
+    expect(cards.slice(0, 12).filter(isPreview).length).toBeLessThanOrEqual(1);
+    expect(cards.slice(-12).some((p) => p.category !== 'clothing')).toBe(true);
+    const positions = cards.flatMap((p, i) => (isPreview(p) ? [i] : []));
+    expect(positions.every((pos, i) => !i || pos - positions[i - 1] >= 7)).toBe(true);
+    seen.add(cards[0].category);
+  }
+  expect(seen.size).toBeGreaterThan(1);
+  expect(browseProducts(psdProducts, 'designs', [], true)).toHaveLength(psdProducts.length);
+});
+
+it('keeps one card for a model across highlights, the grid and the detail page', () => {
+  const bag = {
+    category: 'accessories',
+    subcategory: 'bags',
+    brand: 'Nike',
+    id: 'bag-black',
+    name: { en: 'Varsity Elite — Black' },
+    image: '/bag-1.jpg',
+  };
+  const second = {
+    ...bag,
+    id: 'bag-blue',
+    name: { en: 'Varsity Elite — Blue' },
+    image: '/bag-2.jpg',
+  };
+  const shadow = {
+    ...second,
+    id: 'another',
+    name: { en: 'Another listing' },
+    image: '/bag-2.jpg?size=small',
+  };
+  const set = [bag, second, shadow, bag];
+  const cards = browseProducts(set, 'mix');
+  expect(cards).toHaveLength(1);
+  expect(cards[0].styleOptions).toHaveLength(3);
+  expect(browseProducts([second], 'page', [bag])).toEqual([]);
+  expect(rotateProducts([bag], 'other', [second])).toEqual([]);
 });
