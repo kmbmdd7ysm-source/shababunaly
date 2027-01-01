@@ -42,13 +42,14 @@ export function modelKey(p: CatalogProduct, separateDesigns = false): string {
 export function productKind(p: CatalogProduct): string {
   if (p.category !== 'clothing')
     return p.category === 'accessories' ? p.subcategory || 'accessories' : p.category || 'other';
+  if (p.subcategory === 'boxer-briefs') return 'boxer-briefs';
   const name = titleOf(p);
   if (/long sleeve/.test(name)) return 'long-sleeves';
   if (/tights/.test(name)) return 'tights';
   if (/tank|sleeveless/.test(name)) return 'tanks';
   if (/shorts/.test(name)) return 'shorts';
   if (/compression shirt/.test(name)) return 'compression-shirts';
-  if (/tee|t-shirt/.test(name)) return 'tees';
+  if (/\b(?:tee|t-shirt)\b/.test(name)) return 'tees';
   if (/crewneck/.test(name)) return 'sweatshirts';
   return p.subcategory || p.productType || 'clothing';
 }
@@ -115,56 +116,78 @@ function modelCards(
   });
 }
 
-// Choose the department before choosing a style. A supplier with hundreds
-// of colourways gets the same first-row opportunity as a small department.
+// Separate the physical cut from the department. A tank and a pair of
+// tights can be different shapes but still belong to the same compression line.
+function department(p: CatalogProduct): string {
+  if (p.category !== 'clothing') return 'gear';
+  return p.subcategory === 'compression' ? 'compression' : 'apparel';
+}
+
 function mix(
   products: CatalogProduct[],
   visit: string,
   previous: CatalogProduct[],
 ): CatalogProduct[] {
   const groups = new Map<string, CatalogProduct[]>();
+  const remaining = new Map<string, number>();
   for (const p of products) {
     const kind = productKind(p);
-    const group = groups.get(kind) ?? [];
+    remaining.set(kind, (remaining.get(kind) || 0) + 1);
+    const key = department(p) + ':' + kind;
+    const group = groups.get(key) ?? [];
     group.push(p);
-    groups.set(kind, group);
+    groups.set(key, group);
   }
-  const totals = new Map([...groups].map(([kind, items]) => [kind, items.length]));
+  const totals = new Map([...groups].map(([key, rows]) => [key, rows.length]));
   const lastKind = new Map<string, number>();
-  const lastDepartment = new Map<string, number>();
+  const lastCategory = new Map<string, number>();
   function remember(p: CatalogProduct, index: number) {
     lastKind.set(productKind(p), index);
-    lastDepartment.set(p.category || '', index);
+    lastCategory.set(p.category || '', index);
   }
   previous.forEach((p, i) => remember(p, i - previous.length));
   const result: CatalogProduct[] = [];
+  const shares = new Map<string, number>();
+  const shown = new Map<string, number>();
   while (groups.size) {
     const i = result.length;
+    // The opening row is a cross-section. Pace each remaining department
+    // proportionally from here so a small one lasts through the final page.
+    if (i === 4) {
+      for (const queue of groups.values()) {
+        const item = queue[0];
+        if (!item) continue;
+        const section = department(item);
+        shares.set(section, (shares.get(section) || 0) + queue.length / (products.length - i));
+      }
+    }
     let best = -Infinity;
     let next = '';
-    for (const [kind, queue] of groups) {
+    for (const [key, queue] of groups) {
       const item = queue[0];
       if (!item) continue;
+      const kind = productKind(item);
+      const section = department(item);
       const gap = i - (lastKind.get(kind) ?? -Infinity);
-      const departmentGap = i - (lastDepartment.get(item.category || '') ?? -Infinity);
-      // Give each department a place in the opening row, then pace the
-      // remaining styles across the catalogue instead of spending scarce
-      // categories early and leaving a long, monotonous final page.
-      const total = totals.get(kind) || queue.length;
+      const categoryGap = i - (lastCategory.get(item.category || '') ?? -Infinity);
+      const total = totals.get(key) || queue.length;
       const due = ((i + 1) * total) / products.length - (total - queue.length);
-      const urgent = i >= 4 && queue.length > 1 && queue.length * 2 >= products.length - i;
+      const sectionDue = (i - 3) * (shares.get(section) || 0) - (shown.get(section) || 0);
+      // In small collections leave enough other cuts to separate the most common one.
+      const count = remaining.get(kind) || 0;
+      const urgent = i >= 4 && count > 1 && count * 2 >= products.length - i;
       const weight =
         (gap === 1 ? -1000 : 0) +
         (urgent ? 500 : 0) +
-        (gap >= 4 ? 100 : gap * 10) +
-        (i < 4 ? (departmentGap >= 4 ? 40 : departmentGap * 4) : Math.min(4, departmentGap) * 0.3) +
-        (!lastKind.has(kind) ? 20 : 0) +
-        (i >= 4 && i < 12 && departmentGap >= 3 ? 24 : 0) +
+        (i < 4 ? Math.min(4, categoryGap) * 100 : sectionDue * 100) +
+        Math.min(4, gap) * 8 +
+        Math.min(4, categoryGap) * 3 +
+        (!lastKind.has(kind) ? 6 : 0) +
         (i >= 4 ? Math.max(-3, Math.min(3, due)) * 2 : 0) +
-        score(visit + ':' + i + ':' + kind) / 0x100000000;
+        (score(visit + ':' + i + ':' + key) / 0x100000000) * 3;
       if (weight > best) {
         best = weight;
-        next = kind;
+        next = key;
       }
     }
     const queue = groups.get(next);
@@ -172,6 +195,12 @@ function mix(
     if (!queue?.length) groups.delete(next);
     if (!product) break;
     remember(product, i);
+    const kind = productKind(product);
+    remaining.set(kind, (remaining.get(kind) || 1) - 1);
+    if (i >= 4) {
+      const section = department(product);
+      shown.set(section, (shown.get(section) || 0) + 1);
+    }
     result.push(product);
   }
   return result;
