@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { storeProducts } from '../../src/context/CatalogContext';
+import { readStoreProducts, storeProducts } from '../../src/context/CatalogContext';
 
 const base = [
   { id: 'shirt', slug: 'shirt', stock: 5, inventoryTracking: true, variants: [{ sku: 'S' }] },
@@ -289,5 +289,42 @@ describe('Center Vision publications without a compiled product', () => {
       quoteOnly: true,
       wholesaleAvailable: false,
     });
+  });
+});
+
+describe('partial catalog recovery', () => {
+  it('quarantines both slugs of a reused product or SKU and retains independent size runs', () => {
+    const other = { ...listing, sku: 'AWAY-L', slug: 'away-starter' };
+    const next = { ...listing, size: 'XL', sku: 'COUNTER-XL' };
+    for (const conflict of [
+      other,
+      { ...other, sku: listing.sku, product: { ...listing.product, id: 'cv-SH-PRD-2027' } },
+    ]) {
+      for (const group of [
+        [listing, next, conflict],
+        [conflict, listing, next],
+      ]) {
+        expect(readStoreProducts(base, [offer, ...group])).toEqual(storeProducts(base, [offer]));
+      }
+    }
+    const unverified = {
+      ...other,
+      product: { ...listing.product, id: 'cv-SH-PRD-2028', image: '' },
+    };
+    const healthy = [offer, listing, next];
+    expect(readStoreProducts(base, [...healthy, unverified])).toEqual(storeProducts(base, healthy));
+  });
+
+  it('does not misreport reader failures as missing products during either pass', () => {
+    const error = new TypeError('catalog price read failure');
+    const broken = {
+      ...offer,
+      get price() {
+        throw error;
+      },
+    };
+    for (const rows of [[broken], [null, listing, broken]]) {
+      expect(() => readStoreProducts(base, rows)).toThrow(error);
+    }
   });
 });

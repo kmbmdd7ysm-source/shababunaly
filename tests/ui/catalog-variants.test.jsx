@@ -526,3 +526,31 @@ describe('Product information and quantity controls', () => {
     expect(onClose).toHaveBeenCalledExactlyOnceWith();
   });
 });
+
+it('requires a new selection for a removed cotton color and carries the replacement photo through checkout review', async () => {
+  const slug = 'psd-boxer-briefs-cotton';
+  const sku = 'SH-PSD-COT-06-XXL';
+  currentFeed.variants = [{ slug, sku, preorder: true, available: null, price: 10 }];
+  await renderStore('/products/' + slug + '?color=retired');
+  expect(screen.getByText('This color is unavailable. Select another color.')).toBeVisible();
+  expect(button('Purple')).toHaveAttribute('aria-pressed', 'false');
+  expect(button('XXL')).toBeDisabled();
+  expect(boundary.addItem).not.toHaveBeenCalled();
+  fireEvent.click(button('Purple'));
+  expect(button('XXL')).toBeEnabled();
+  expect(screen.getByTestId('catalog-route')).toHaveTextContent('?color=purple');
+  const image = document.querySelector('.pdx-gallery-main img');
+  expect(image).toHaveAttribute('src', '/images/products/psd/cot-06.webp');
+  expect(image.alt).toContain('Purple');
+  fireEvent.click(button('XXL'));
+  fireEvent.click(document.querySelector('.pdx-add'));
+  expect(boundary.addItem).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({
+      sku,
+      image: image.getAttribute('src'),
+      size: 'XXL',
+      color: 'purple',
+      price: 10,
+    }),
+  );
+});

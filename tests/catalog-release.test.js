@@ -52,6 +52,56 @@ test('invalid publication and grade-school mismatches cannot disable unrelated l
   assert.equal(calls.length, 1);
 });
 
+test('held youth editions stay unavailable in a mixed cart even when a client changes the slug, mode or identity', async (t) => {
+  const held = products.filter((p) => pendingYouthSizes(p.slug));
+  const active = products.find(
+    (p) => p.retailAvailable && p.reservationAvailable && !pendingYouthSizes(p.slug),
+  );
+  const line = (p) => ({
+    productId: p.id,
+    variantId: p.id + ':' + p.skus[0],
+    slug: p.slug,
+    purchaseMode: 'retail',
+    quantity: 1,
+    priceMinor: 13500,
+  });
+  const calls = isolate(t, isolatedStore, ({ path }) =>
+    path.endsWith('/catalog')
+      ? Response.json({
+          version: 1,
+          variants: held.map((p) => ({ slug: p.slug, sku: p.skus[0], preorder: true })),
+        })
+      : undefined,
+  );
+  const result = await invoke(catalog, { method: 'GET' });
+  assert.equal(result.code, 200);
+  assert.equal(result.data.ok, true);
+  assert.deepEqual(result.data.variants, []);
+  const submit = (item) =>
+    createNativeOrder(
+      { headers: {} },
+      {
+        guestContext,
+        items: [line(active), item],
+        paymentMethod: 'cash',
+        shipping: { country: 'LY' },
+      },
+    );
+  for (const p of held) {
+    await assert.rejects(
+      submit({ ...line(p), slug: active.slug, purchaseMode: 'wholesale', preorder: false }),
+      /invalid_items/,
+    );
+    const dynamic = { ...line(p), productId: 'cv-SHOE', productRevision: 1 };
+    await assert.rejects(submit({ ...dynamic, variantId: 'cv-SHOE:OTHER-SKU' }), /invalid_product/);
+    await assert.rejects(
+      submit({ ...dynamic, slug: 'other-shoe', variantId: 'cv-SHOE:' + p.skus[0] }),
+      /invalid_product/,
+    );
+  }
+  assert.equal(calls.length, 1);
+});
+
 test('preorder links and social photos use the shop domain without declaring ready stock', () => {
   const origin = 'https://shababunaly.com';
   const reservations = storefront.filter(

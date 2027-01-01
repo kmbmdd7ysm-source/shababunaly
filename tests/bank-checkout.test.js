@@ -3,6 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createSessionToken } from '../api/_customer-session.ts';
 import { accountPrincipal } from '../api/_store.ts';
+import { publicationCategories } from '../api/_catalog-publication.ts';
 import { products } from '../api/_store-products.ts';
 import { createNativeOrder, legacyHistory, readNativeOrder } from '../api/_native-orders.ts';
 import intake from '../api/order-intake.ts';
@@ -692,6 +693,83 @@ const currentPublication = {
   minimum: null,
   wholesale: null,
 };
+
+test('a malformed size hides its entire edition regardless of order, then a corrected feed restores it', async (t) => {
+  const sibling = { ...currentPublication, size: 'M', sku: 'SH-COURT-M' };
+  const other = {
+    ...currentPublication,
+    slug: 'practice-top',
+    sku: 'SH-PRACTICE-L',
+    product: { ...currentPublication.product, id: 'cv-PRACTICE' },
+  };
+  const malformed = [
+    { size: '' },
+    { color: 'White' },
+    { colorName: null },
+    { colorHex: '#xyzxyz' },
+    { sku: 'SH COURT-M' },
+    { price: '69.99' },
+    { price: 69.999 },
+    { price: Number.MAX_SAFE_INTEGER },
+    { sharedStock: true },
+    { displayOnly: true },
+    ...[
+      { revision: 0 },
+      { revision: 1.5 },
+      { id: 'missing-prefix' },
+      { subcategory: 'in-court' },
+      { image: '/images/products/../private.webp' },
+      { name: { en: '123', ar: 'قميص' } },
+      { description: { en: 'Training jersey', ar: 'قميص'.repeat(301) } },
+    ].map((patch) => ({ product: { ...sibling.product, ...patch } })),
+  ];
+  let variants;
+  isolate(t, isolatedStore, ({ path }) =>
+    path.endsWith('/catalog') ? Response.json({ version: 1, variants }) : undefined,
+  );
+  const get = () => invoke(catalog, { method: 'GET' });
+  for (const patch of malformed) {
+    const bad = { ...sibling, ...patch };
+    for (const edition of [
+      [bad, currentPublication],
+      [currentPublication, bad],
+    ]) {
+      variants = [...edition, other];
+      const result = await get();
+      assert.equal(result.code, 200);
+      assert.deepEqual(result.data.variants, [other]);
+    }
+  }
+  variants = [currentPublication, { ...sibling, price: 69.999 }];
+  const rejected = await get();
+  assert.equal(rejected.code, 503);
+  assert.deepEqual(rejected.data, { ok: false });
+  variants = [currentPublication, sibling];
+  assert.deepEqual((await get()).data.variants, [currentPublication, sibling]);
+});
+
+test('an unexpected category lookup failure cannot publish a partial catalog revision', async (t) => {
+  const preview = { slug: 'other-shirt', sku: 'OTHER-M', price: 18, available: 2 };
+  isolate(t, isolatedStore, () =>
+    Response.json({
+      version: 1,
+      revision: 'd'.repeat(64),
+      variants: [preview, currentPublication],
+    }),
+  );
+  const lookup = t.mock.method(publicationCategories, 'get', () => {
+    throw new Error('category_lookup_unavailable');
+  });
+  const failed = await invoke(catalog, { method: 'GET' });
+  assert.equal(failed.code, 503);
+  assert.deepEqual(failed.data, { ok: false });
+  assert.equal(failed.headers['cache-control'], 'no-store');
+  lookup.mock.restore();
+  const recovered = await invoke(catalog, { method: 'GET' });
+  assert.equal(recovered.code, 200);
+  assert.deepEqual(recovered.data.variants, [preview, currentPublication]);
+  assert.equal(recovered.data.revision, 'd'.repeat(64));
+});
 
 test('signed catalog lookup only returns approved merchandising fields and lightweight committed revisions', async (t) => {
   const revision = 'a'.repeat(64);
