@@ -1,0 +1,14 @@
+/* Keep the full front view in the same frame on the grid and product page. */
+.s2-product-card[data-product-id^='bag-'] .s2-product-card__media-link,
+.pdx-gallery-main:has(img[src^='/images/products/bags/']) {
+  background: #f2f2f2;
+}
+
+.s2-product-card[data-product-id^='bag-'] .s2-product-card__media-link img,
+.pdx-gallery-main img[src^='/images/products/bags/'] {
+  box-sizing: border-box;
+  padding: 7% 5%;
+  object-fit: contain !important;
+  object-position: center;
+  mix-blend-mode: darken;
+}

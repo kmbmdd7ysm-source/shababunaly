@@ -1,3 +1,4 @@
+import { bagProducts as sourceBagProducts } from './bagProducts.ts';
 import { products as sourceLhaProducts } from './lhaProducts.ts';
 import { kobeGoatProducts as sourceKobeGoatProducts } from './kobeGoatProducts.ts';
 import { isProductVisible, isReadyToShipEligible } from '../utils/productEligibility.ts';
@@ -1190,7 +1191,14 @@ const kobeGoatProducts = (sourceKobeGoatProducts as Array<Record<string, unknown
   normalizeCatalogProduct,
 );
 
-export const catalogProducts = [...shababunaProducts, ...kobeGoatProducts, ...lhaProducts];
+const bagProducts = sourceBagProducts.map(normalizeCatalogProduct);
+
+export const catalogProducts = [
+  ...shababunaProducts,
+  ...kobeGoatProducts,
+  ...lhaProducts,
+  ...bagProducts,
+];
 export const products = catalogProducts.filter(isProductVisible);
 export const getProduct = (slug: string) => products.find((p) => p.slug === slug);
 export const getProductById = (id: string) => products.find((p) => p.id === id);

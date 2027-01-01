@@ -47,6 +47,7 @@ import './styles/commerce-premium-final.css';
 /* Locale hardening is intentionally last so later route/polish sheets cannot
    reintroduce Latin tracking, compressed leading or uppercase into Arabic. */
 import './styles/arabic-hardening.css';
+import './styles/reservation-bags.css';
 
 installGlobalErrorMonitoring();
 
