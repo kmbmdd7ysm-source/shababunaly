@@ -1,4 +1,5 @@
-import { products } from './_store-products.js';
+import { products as previewProducts } from './_store-products.js';
+import { psdReferences } from './_psd-products.js';
 import { readBlobJson } from './_blob-store.js';
 import { orderPath, userOrderIndexPath } from './_customer-session.js';
 import {
@@ -11,6 +12,8 @@ import {
   type Request,
 } from './_store.js';
 
+// Explicit listings are checked at checkout and need no preview SKU request.
+const products = [...previewProducts, ...psdReferences];
 type Row = Record<string, unknown>;
 // The slug and revision are customer expectations, never proof of price or stock.
 // Center Vision matches all three identifiers and the revision under lock before

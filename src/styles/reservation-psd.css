@@ -1,0 +1,13 @@
+/* Keep each supplied front view fully visible across both catalog formats. */
+.s2-product-card[data-product-id^='psd-'] .s2-product-card__media-link,
+.pdx-gallery-main:has(img[src*='/images/products/psd/']) {
+  background: #f6f6f6;
+}
+.s2-product-card[data-product-id^='psd-'] .s2-product-card__media-link img,
+.pdx-gallery-main img[src*='/images/products/psd/'] {
+  box-sizing: border-box;
+  object-position: center;
+  object-fit: contain !important;
+  padding: 8%;
+  mix-blend-mode: darken;
+}

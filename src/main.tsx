@@ -48,6 +48,7 @@ import './styles/commerce-premium-final.css';
    reintroduce Latin tracking, compressed leading or uppercase into Arabic. */
 import './styles/arabic-hardening.css';
 import './styles/reservation-bags.css';
+import './styles/reservation-psd.css';
 
 installGlobalErrorMonitoring();
 

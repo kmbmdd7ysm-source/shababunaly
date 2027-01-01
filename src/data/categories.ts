@@ -15,6 +15,7 @@ export const categories = [
     {slug:'pants',name:{en:'Pants',ar:'سراويل'},image:E.lebronFullBody},
     {slug:'tracksuits',name:{en:'Tracksuits',ar:'بدلات رياضية'},image:E.franceGroup},
     {slug:'compression',name:{en:'Compression',ar:'ملابس ضاغطة'},image:E.lebronUsa},
+    {slug:'boxer-briefs',name:{en:'Boxer Briefs',ar:'بوكسرات'},image:'/images/products/psd/d06.webp'},
     {slug:'socks',name:{en:'Socks',ar:'جوارب'},image:E.curryPatternRear},
   ]},
   { slug:'footwear', name:{en:'Footwear',ar:'الأحذية'}, image:E.redShoe, subcategories:[

@@ -17,6 +17,7 @@ import {
 } from '../data/products.ts';
 
 import { spaldingOfficialProducts } from '../data/spaldingOfficialProducts.ts';
+import { psdProducts } from '../data/psdProducts.ts';
 import { publishedProducts } from '../utils/centerVisionCatalog';
 import { getRelatedProducts } from '../utils/relatedProducts.ts';
 import {
@@ -747,7 +748,7 @@ export function CatalogProvider({ children }: { children?: ReactNode }) {
         if (!response.ok) throw new Error('catalog_unavailable');
         const result = await response.json();
         if (!result.ok || !Array.isArray(result.variants)) throw new Error('catalog_unavailable');
-        const merged = storeProducts(BASE_PRODUCTS, result.variants);
+        const merged = storeProducts([...BASE_PRODUCTS, ...psdProducts], result.variants);
         if (current !== revision.current) return published.current ?? SAFE_FALLBACK_PRODUCTS;
         acceptPolicy(result.policy);
         const content = readEdition(result.site);

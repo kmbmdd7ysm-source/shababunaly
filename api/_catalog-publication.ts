@@ -14,6 +14,7 @@ export const publicationCategories: ReadonlyMap<string, readonly string[]> = new
       'pants',
       'tracksuits',
       'compression',
+      'boxer-briefs',
       'socks',
     ],
   ],
