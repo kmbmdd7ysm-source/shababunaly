@@ -508,7 +508,14 @@ export default function ProductPage(): ReactElement {
                   <h1 id="pdx-product-title">
                     <bdi>{shareTitle}</bdi>
                   </h1>
-                  {product.collection === 'compression' ? (
+                  {product.sku === 'SH-CMP-LS-101-3' && color === 'white' ? (
+                    <p className="pdx-color-name">
+                      {pick({
+                        en: 'White 101-3 is by size request. Its size chart is pending, so we will confirm your measurements before fulfilment.',
+                        ar: 'مقاس 101-3 الأبيض حسب الطلب. جدول المقاسات غير متوفر حاليًا، ونؤكد معك القياسات قبل التجهيز.',
+                      })}
+                    </p>
+                  ) : product.collection === 'compression' ? (
                     <p className="pdx-color-name">
                       {pick({
                         en: 'Preorder only. Photos are for reference. We confirm style and size availability before fulfilment.',
